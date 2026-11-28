@@ -252,13 +252,13 @@ pub async fn analytics(
     let top: Vec<TopPost> = db::all(
         &state.db,
         &format!(
-            "SELECT p.id, p.kind, p.words, p.created_at, \
+            "SELECT * FROM (SELECT p.id, p.kind, p.words, p.created_at, \
                (SELECT count(*) FROM messaging_channel_post_views v WHERE v.post_id = p.id AND v.viewed_at >= $2 AND v.viewed_at < $3) AS views, \
                (SELECT count(*) FROM messaging_channel_reactions r WHERE r.post_id = p.id AND r.reacted_at >= $2 AND r.reacted_at < $3) AS reactions, \
                (SELECT count(DISTINCT v.principal_id) FROM messaging_channel_poll_votes v WHERE v.post_id = p.id AND v.voted_at >= $2 AND v.voted_at < $3) AS voters, \
                (SELECT coalesce(sum(f.recipients), 0)::bigint FROM messaging_channel_forwards f WHERE f.post_id = p.id AND f.occurred_at >= $2 AND f.occurred_at < $3) AS forwards \
-             FROM messaging_channel_posts p WHERE p.channel_id = $1 AND p.created_at < $3 \
-             ORDER BY views + reactions + voters + forwards DESC, p.created_at DESC LIMIT {TOP_POSTS}"
+             FROM messaging_channel_posts p WHERE p.channel_id = $1 AND p.created_at < $3) t \
+             ORDER BY t.views + t.reactions + t.voters + t.forwards DESC, t.created_at DESC LIMIT {TOP_POSTS}"
         ),
         vec![id.into(), start.into(), end.into()],
     )
