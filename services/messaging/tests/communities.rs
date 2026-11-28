@@ -1050,6 +1050,9 @@ async fn members_page_and_the_chat_list_preference_is_per_person() {
     let Some(w) = world().await else { return };
     let owner = w.person();
     let (id, _) = w.community(owner, "OPEN").await;
+    // The page is oldest first; the harness clock stands still unless advanced, so the
+    // members must join after the owner for the owner to lead.
+    w.h.clock.advance(chrono::Duration::seconds(1));
     for _ in 0..3 {
         w.member_of(owner, id).await;
     }

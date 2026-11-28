@@ -1192,9 +1192,6 @@ pub async fn ban(
 ) -> Result<Value> {
     let me = acting.principal_id;
     let target = request.principal_id;
-    if target == me {
-        return Err(Error::validation("you cannot ban yourself"));
-    }
     let ctx2 = ctx.clone();
     let st = state.clone();
     state
@@ -1203,6 +1200,9 @@ pub async fn ban(
             Box::pin(async move {
                 let now = st.now();
                 let (c, m) = as_member(txn, &ctx2, id, me, true).await?;
+                if target == me {
+                    return Err(Error::validation("you cannot ban yourself"));
+                }
                 let t = membership_of(txn, id, target).await?.filter(MemberRow::is_active);
                 may_moderate(&m, t.as_ref().map(|x| x.role.as_str()))?;
                 db::exec(

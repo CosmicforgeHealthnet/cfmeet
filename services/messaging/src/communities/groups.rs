@@ -171,7 +171,7 @@ async fn link_in<C: ConnectionTrait>(
     }
     let position = db::scalar_i64(
         txn,
-        "SELECT COALESCE(max(position), 0) + 1 FROM messaging_community_groups WHERE community_id = $1",
+        "SELECT (COALESCE(max(position), 0) + 1)::bigint FROM messaging_community_groups WHERE community_id = $1",
         vec![community.id.into()],
     )
     .await?;

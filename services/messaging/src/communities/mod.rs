@@ -1433,9 +1433,6 @@ pub async fn remove(
     target: Uuid,
 ) -> Result<Value> {
     let me = acting.principal_id;
-    if target == me {
-        return Err(Error::validation("use leave to leave a community"));
-    }
     let ctx2 = ctx.clone();
     let st = state.clone();
     state
@@ -1444,6 +1441,9 @@ pub async fn remove(
             Box::pin(async move {
                 let now = st.now();
                 let (c, m) = as_member(txn, &ctx2, id, me, true).await?;
+                if target == me {
+                    return Err(Error::validation("use leave to leave a community"));
+                }
                 let t = membership_of(txn, id, target)
                     .await?
                     .filter(MemberRow::is_active)
@@ -1485,9 +1485,6 @@ pub async fn transfer(
 ) -> Result<Value> {
     let me = acting.principal_id;
     let to = request.principal_id;
-    if to == me {
-        return Err(Error::validation("you already own this community"));
-    }
     let ctx2 = ctx.clone();
     let st = state.clone();
     state
@@ -1495,8 +1492,13 @@ pub async fn transfer(
         .transaction::<_, (), Error>(move |txn| {
             Box::pin(async move {
                 let now = st.now();
+                // Membership, then ownership, then the request: a non-member learns nothing
+                // (404) and a member who is not the owner gets 403, whatever they ask for.
                 let (c, m) = as_member(txn, &ctx2, id, me, true).await?;
                 require_owner(&m)?;
+                if to == me {
+                    return Err(Error::validation("you already own this community"));
+                }
                 membership_of(txn, id, to)
                     .await?
                     .filter(MemberRow::is_active)

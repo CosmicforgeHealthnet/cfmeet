@@ -1505,7 +1505,10 @@ pub async fn invite_in<C: ConnectionTrait>(
     if existing.as_ref().is_some_and(Membership::is_active) {
         return Ok((200, member_row(txn, conversation.id, principal_id).await?));
     }
-    if banned(txn, conversation.id, principal_id).await? {
+    if banned(txn, conversation.id, principal_id).await?
+        // ADR 0073: a community ban also keeps the person out of the community's groups.
+        || crate::communities::banned_from_conversation(txn, conversation.id, principal_id).await?
+    {
         return Err(Error::reason(
             ErrorCode::PrincipalNotAuthorized,
             "PRINCIPAL_BANNED",
@@ -1705,7 +1708,9 @@ pub async fn answer_invitation(
                 let inviter=inviter.unwrap_or(conversation.owner_principal_id);
                 if conversation.context_class=="GROUP" && inviter!=acting.principal_id {crate::communications::require(&st,&ctx,cf_communications_policy::Action::GroupInvitation,inviter,acting.principal_id).await?;}
                 if conversation.context_class=="DIRECT" {crate::communications::require(&st,&ctx,cf_communications_policy::Action::DirectConversation,conversation.owner_principal_id,acting.principal_id).await?;}
-                if banned(txn, conversation_id, acting.principal_id).await? {
+                if banned(txn, conversation_id, acting.principal_id).await?
+                    || crate::communities::banned_from_conversation(txn, conversation_id, acting.principal_id).await?
+                {
                     return Err(Error::reason(ErrorCode::PrincipalNotAuthorized, "PRINCIPAL_BANNED"));
                 }
                 let (_, view) = activate(txn, &st, &ctx, &invitee, &conversation, acting.principal_id, &role,
