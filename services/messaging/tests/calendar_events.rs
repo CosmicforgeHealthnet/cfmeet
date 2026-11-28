@@ -71,6 +71,18 @@ async fn eligible(
     Json(json!({ "schemaVersion": 1, "contacts": contacts }))
 }
 
+/// Communications' person-to-person policy check, which creating a conversation asks once
+/// Communications is configured. These tests are about who may see an event, not about who
+/// may talk to whom, so every pair is allowed.
+async fn policy_check(Json(_body): Json<Value>) -> Json<Value> {
+    Json(json!({
+        "schemaVersion": 1,
+        "allowed": true,
+        "reason": "ALLOWED",
+        "policyVersion": 1,
+    }))
+}
+
 struct World {
     h: Harness,
     c: Customer,
@@ -85,6 +97,10 @@ async fn world() -> Option<World> {
         .route(
             "/internal/v1/communications/contacts/eligible",
             post(eligible),
+        )
+        .route(
+            "/internal/v1/communications/policy/check",
+            post(policy_check),
         )
         .with_state(hub.clone());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
