@@ -1429,6 +1429,52 @@ class OwnerDeliveredLinks(unittest.TestCase):
 ORIGINAL_SEALED = cr._sealed
 
 
+class MessagingNotices(unittest.TestCase):
+    """activate-messaging-notices: Messaging's event / status / community notice switches, only
+    after the relay to the Notification Service and the category's IN_APP routing row."""
+
+    def run_op(self, confirm, env=None, modes=None):
+        applied, asked = [], []
+        env = {'CF_NOTIFICATIONS_BASE_URL': 'https://n'} if env is None else env
+        modes = modes or {}
+
+        def row(_cr, category, channel):
+            asked.append((category, channel))
+            return {'mode': modes.get(category, 'ACTIVE'), 'version': 1}
+
+        with patch.object(cr, 'env_of', lambda name: env),                 patch.object(cr.notif_ops, 'routing_row', row),                 patch.object(cr, 'apply_activation', lambda *a, **k: applied.append(a)):
+            cr.activate_messaging_notices(SHA, '9-1', confirm)
+        return applied, asked
+
+    def test_switches_on_only_the_named_notices(self):
+        applied, asked = self.run_op('events,status,communities')
+        self.assertEqual(applied, [('activate-messaging-notices', SHA, '9-1', [('messaging', {
+            'MESSAGING_EVENT_NOTICES': 'on', 'MESSAGING_STATUS_NOTICES': 'on',
+            'MESSAGING_COMMUNITY_NOTICES': 'on'})])])
+        self.assertEqual(asked, [('MESSAGING_EVENTS', 'IN_APP'), ('MESSAGING_STATUS', 'IN_APP'),
+                                 ('MESSAGING_COMMUNITIES', 'IN_APP')])
+        applied, _ = self.run_op('status')
+        self.assertEqual(applied[0][3], [('messaging', {'MESSAGING_STATUS_NOTICES': 'on'})])
+
+    def test_refuses_without_the_relay_or_before_routing(self):
+        with self.assertRaisesRegex(RuntimeError, 'CF_NOTIFICATIONS_BASE_URL'):
+            self.run_op('events', env={})
+        with self.assertRaisesRegex(RuntimeError, 'messaging-status-in-app-active'):
+            self.run_op('events,status', modes={'MESSAGING_STATUS': 'SHADOW'})
+        for bad in ('', 'off', 'chats', 'events,events', 'Events'):
+            with self.assertRaisesRegex(RuntimeError, 'confirm must name'):
+                self.run_op(bad)
+
+    def test_off_needs_no_relay_or_routing(self):
+        applied, asked = self.run_op('communities,off', env={})
+        self.assertEqual(applied[0][3], [('messaging', {'MESSAGING_COMMUNITY_NOTICES': 'off'})])
+        self.assertEqual(asked, [])
+
+    def test_offered_after_messaging_publications(self):
+        self.assertEqual(cr.ACTIVATIONS['activate-messaging-notices'][0], ('activate-messaging-publications',))
+        self.assertIn('MESSAGING_STATUS_NOTICES', cr.FLAGS)
+
+
 class SocialChannelsCopy(unittest.TestCase):
     """ADR 0069 "Rollout" 2, in the style of org-cutover-export / org-cutover-import: the Meeting
     backend image exports, messaging-admin imports twice (all unchanged), the snapshot is shredded."""
