@@ -218,8 +218,39 @@ async function call<T>(method: Method, path: string, body?: unknown, idempotency
 
 const names = new Map<string, string>();
 
-/** Display names come from the existing profile / contact names API (display-only). */
+/**
+ * Profile photos of the caller's mutual contacts (Messaging 1.34.0: the audience picker's
+ * `avatarUrl`, the Hub's avatar reference — the same photo the caller's own contact list
+ * shows). Only those contacts have one here; everybody else shows initials. Refreshed at
+ * most every five minutes.
+ */
+const avatars = new Map<string, string>();
+const AVATAR_TTL_MS = 5 * 60_000;
+let avatarsAt = 0;
+let avatarsLoading: Promise<void> | null = null;
+
+function rememberAvatars(contacts: { principalId: string; avatarUrl?: string | null }[]): void {
+  avatars.clear();
+  for (const c of contacts) if (c.avatarUrl && /^https:\/\//.test(c.avatarUrl)) avatars.set(c.principalId, c.avatarUrl);
+  avatarsAt = Date.now();
+}
+
+async function eligibleWire(): Promise<{ principalId: string; avatarUrl?: string | null }[]> {
+  const r = await call<{ contacts: { principalId: string; avatarUrl?: string | null }[] }>("GET", `${S}/eligible-contacts`);
+  rememberAvatars(r.contacts);
+  return r.contacts;
+}
+
+/** Loads the photos once per AVATAR_TTL_MS; a failure leaves initials and never fails a screen. */
+function loadAvatars(): Promise<void> {
+  if (Date.now() - avatarsAt < AVATAR_TTL_MS) return Promise.resolve();
+  avatarsLoading ??= eligibleWire().then(() => undefined, () => { avatarsAt = Date.now(); }).finally(() => { avatarsLoading = null; });
+  return avatarsLoading;
+}
+
+/** Display names come from the existing profile / contact names API (display-only); photos from the contacts above. */
 async function people(principals: string[]): Promise<Map<string, PersonView>> {
+  if (principals.length) await loadAvatars();
   const wanted = [...new Set(principals.filter((p) => p && !names.has(p)))];
   for (let i = 0; i < wanted.length; i += 256) {
     try {
@@ -233,7 +264,7 @@ async function people(principals: string[]): Promise<Map<string, PersonView>> {
 }
 
 function person(p: string, fallback = "Contact"): PersonView {
-  return { userId: p, principalId: p, name: names.get(p) ?? fallback, avatarUrl: null };
+  return { userId: p, principalId: p, name: names.get(p) ?? fallback, avatarUrl: avatars.get(p) ?? null };
 }
 
 // ------------------------------------------------------------------------------ mapping
@@ -511,9 +542,9 @@ export const socialService = {
   putAudience: (body: { mode: AudienceMode; principalIds?: string[]; listId?: string; allowSharing?: boolean }) => call<AudiencePreference>("PUT", `${S}/audience`, body),
   /** The audience picker: mutual, unblocked contacts (named through the existing names API). */
   eligibleContacts: async (): Promise<PersonView[]> => {
-    const r = await call<{ contacts: { principalId: string }[] }>("GET", `${S}/eligible-contacts`);
-    const who = await people(r.contacts.map((c) => c.principalId));
-    return r.contacts.map((c) => who.get(c.principalId)!);
+    const contacts = await eligibleWire();
+    const who = await people(contacts.map((c) => c.principalId));
+    return contacts.map((c) => who.get(c.principalId)!);
   },
   closeFriends: async () => (await call<{ memberPrincipalIds: string[] }>("GET", `${S}/close-friends`)).memberPrincipalIds,
   setCloseFriends: async (memberPrincipalIds: string[]) => (await call<{ memberPrincipalIds: string[] }>("PUT", `${S}/close-friends`, { memberPrincipalIds })).memberPrincipalIds,

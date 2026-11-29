@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  audienceButtonLabel, audienceMembers, audienceShortLabel, canShare, deselectAll, insertMention, matchContacts, mentionQuery,
+  audienceButtonLabel, audienceMembers, audienceShortLabel, canShare, contactPrincipals, deselectAll, insertMention, mentionQuery,
   mentionsInText, mentionsWithinAudience, normalizeSelection, reactionSummary, ringArcs, ringBatches, ringLook, searchPeople,
   searchStatusAuthors, selectAll, selectionToChoice, snapshotLabel, timeLeft, toggle, uniqueViewers,
 } from "../src/lib/status-privacy.ts";
@@ -104,23 +104,21 @@ test("rings: none when nothing is visible, segmented, unseen / seen, close frien
   assert.deepEqual(batches.map((b) => b.length), [200, 50], "unique, at most 200 per request");
 });
 
-test("contacts match principals only when the name is unambiguous", () => {
+test("contacts get rings by their principal id, never by name", () => {
   const contacts = [
-    { cfMeetId: "CF-1", displayName: "Ada Lovelace", alias: null },
-    { cfMeetId: "CF-2", displayName: "Sam", alias: null },
-    { cfMeetId: "CF-3", displayName: "Sam", alias: null },
-    { cfMeetId: "CF-4", displayName: "Bo", alias: "Bobby" },
+    { cfMeetId: "CF-1", displayName: "Sam", alias: null, principalId: "p-sam-1" },
+    { cfMeetId: "CF-2", displayName: "Sam", alias: null, principalId: "p-sam-2" },
+    { cfMeetId: "CF-3", displayName: "Bo", alias: "Bobby", principalId: null },
+    { cfMeetId: "CF-4", displayName: "Ada", alias: null },
   ];
-  const principals = [
-    { principalId: "pa", displayName: "ada lovelace" },
-    { principalId: "ps", displayName: "Sam" },
-    { principalId: "pb", displayName: "Bo", alias: "Bobby" },
-    { principalId: "pb2", displayName: "Bo" },
-  ];
-  const m = matchContacts(contacts, principals);
-  assert.equal(m.get("CF-1"), "pa");
-  assert.equal(m.get("CF-2"), undefined, "two contacts named Sam: no ring rather than a wrong one");
-  assert.equal(m.get("CF-4"), "pb");
+  const m = contactPrincipals(contacts);
+  // Two contacts with the same name each get their own ring (the old name match showed none).
+  assert.equal(m.get("CF-1"), "p-sam-1");
+  assert.equal(m.get("CF-2"), "p-sam-2");
+  // No principal (not connected, or an older Hub): no ring rather than a guess.
+  assert.equal(m.get("CF-3"), undefined);
+  assert.equal(m.get("CF-4"), undefined);
+  assert.equal(m.size, 2);
 });
 
 test("status search and sharing", () => {
@@ -167,6 +165,33 @@ test("the queue sends the chosen audience with every split segment, mentions wit
   assert.deepEqual(creates[0].mentions, ["bo"]);
   assert.equal(creates[1].mentions, undefined);
   assert.equal(creates[0].caption, "hi @Bo");
+  q.stop();
+});
+
+test("a text status carries its @mentions (the same rules as captions)", async () => {
+  const creates = [];
+  const transport = {
+    capabilities: { listParts: true, idempotentCreate: true, cancelUpload: true },
+    async startUpload() { return { uploadId: "u", partSize: 1024, partCount: 1 }; },
+    async storedParts() { return []; },
+    async uploadPart() {},
+    async completeUpload() { return { mediaId: "m" }; },
+    async cancelUpload() {},
+    async createStatus(req) { creates.push(req); return { postId: "s" }; },
+  };
+  // What the text editor hands over: the people picked with "@", kept only while their
+  // "@Name" is still in the text and only inside the chosen audience.
+  const picked = [{ principalId: "bo", name: "Bo" }, { principalId: "cara", name: "Cara" }, { principalId: "dan", name: "Dan" }];
+  const text = "Lunch with @Bo and @Dan";
+  const mentions = mentionsWithinAudience(mentionsInText(text, picked), ["bo", "cara"]);
+  assert.deepEqual(mentions, ["bo"], "Cara's name was deleted; Dan is outside the audience");
+  const q = new StatusQueue({ storage: new MemoryQueueStorage(), transport, persistent: false });
+  await q.start("owner", true);
+  const done = new Promise((resolve) => q.onEvent((e) => { if (e.type === "published") resolve(e.job); }));
+  await q.enqueue({ items: [{ kind: "TEXT", text, mentions }], audience: { mode: "ONLY", principalIds: ["bo", "cara"] } });
+  await done;
+  assert.equal(creates[0].kind, "TEXT");
+  assert.deepEqual(creates[0].mentions, ["bo"]);
   q.stop();
 });
 

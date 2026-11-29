@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Clock, Copy, FileText, Flag, Forward, MoreVertical, Pencil, Pin, PinOff, SmilePlus, Star, StarOff, Trash2 } from "lucide-react";
+import { Clock, Copy, FileText, FileX, Flag, Forward, MoreVertical, Pencil, Pin, PinOff, ShieldCheck, SmilePlus, Star, StarOff, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/toast";
 import { useMediaUrl } from "@/hooks/v2/useSocial";
@@ -21,8 +21,29 @@ function size(bytes: number): string {
 
 function Media({ post }: { post: Post }) {
   const m = post.media;
-  const { url, failed } = useMediaUrl(m ? mediaView(m) : null);
+  // A document is read only once its malware scan is CLEAN (ADR 0072, amended).
+  const checking = m?.kind === "DOCUMENT" && m.scanStatus === "PENDING";
+  const { url, failed } = useMediaUrl(m && !checking ? mediaView(m) : null);
+  if (post.mediaRemoved) {
+    return (
+      <div className="m-2 flex items-center gap-3 rounded-xl bg-muted px-3 py-3 text-muted-foreground" data-testid="channel-document-removed">
+        <FileX className="size-8 shrink-0" />
+        <span className="text-sm">This file was removed because it failed a security check.</span>
+      </div>
+    );
+  }
   if (!m) return null;
+  if (checking) {
+    return (
+      <div className="m-2 flex items-center gap-3 rounded-xl bg-muted px-3 py-3" data-testid="channel-document-checking">
+        <ShieldCheck className="size-8 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{m.fileName ?? "Document"}</span>
+          <span className="block text-xs text-muted-foreground">Checking the file for viruses…</span>
+        </span>
+      </div>
+    );
+  }
   if (m.kind === "DOCUMENT") {
     return (
       <a href={url ?? undefined} download={m.fileName ?? "document"} aria-disabled={!url}

@@ -77,6 +77,81 @@ export function removalPlan(pending: string[], inTree: ReadonlySet<string>, self
   return { remove: pending.filter((d) => inTree.has(d)), attest: [...pending] };
 }
 
+/** The Delivery Service's view of a chat's MLS group (`GET .../mls/state`), as far as commits need it. */
+export type MlsGroupStateLike = {
+  mlsEpoch: number;
+  pendingRemovals: { deviceId: string }[];
+  groupInfo?: string | null;
+  groupInfoEpoch?: number | null;
+};
+
+/**
+ * A fingerprint of the server's group state: the epoch and the pending removals. A commit the
+ * Delivery Service refused (409) is not attempted again while the fingerprint is unchanged.
+ */
+export function mlsStateFingerprint(state: MlsGroupStateLike): string {
+  return `${state.mlsEpoch}:${state.pendingRemovals.map((p) => p.deviceId).sort().join(",")}`;
+}
+
+/**
+ * Whether a group change may be submitted now (checked against the CURRENT server state,
+ * before any commit is built): never one the server is certain to refuse.
+ *
+ * * `refusedAt`: the fingerprint at which this chat's last commit was refused; the same
+ *   state means the same answer, so nothing is sent until the group moves on.
+ * * An external commit (`external`: this device joins by itself) needs the current
+ *   epoch's GroupInfo. (Pending removals do not stop the first attempt: the server drops
+ *   those of devices outside the GroupInfo's tree; any other refuses the join, and that
+ *   refusal is remembered through `refusedAt`.)
+ * * A member's commit must be made in the server's current epoch (a device whose local
+ *   group is behind, e.g. stuck after a commit it could not process, never commits) and
+ *   must carry every pending removal.
+ */
+export function mayCommit(input: {
+  external: boolean;
+  localEpoch: number | null;
+  state: MlsGroupStateLike | null;
+  refusedAt?: string | null;
+  removes?: readonly string[];
+}): boolean {
+  const { external, localEpoch, state, refusedAt, removes = [] } = input;
+  if (!state) return false;
+  if (refusedAt && refusedAt === mlsStateFingerprint(state)) return false;
+  const pendingCovered = state.pendingRemovals.every((p) => removes.includes(p.deviceId));
+  if (external) return !!state.groupInfo && (state.groupInfoEpoch == null || state.groupInfoEpoch === state.mlsEpoch);
+  return localEpoch !== null && localEpoch === state.mlsEpoch && pendingCovered;
+}
+
+/**
+ * What to do after the Delivery Service refused a commit with 409 (`EPOCH_MISMATCH`: another
+ * commit won the epoch; `MLS_REKEY_REQUIRED`: removals must be committed first). The refused
+ * commit is rolled back and NEVER resent as it is; the current state (`state`, fetched after
+ * the refusal) decides:
+ *
+ * * `"rejoin"`: an external join lost the race: join once more from the NEW GroupInfo.
+ * * `"catch-up"`: a member device is behind: process the pending commits (sync); a new
+ *   commit is built only if `mayCommit` allows it afterwards.
+ * * `"stop"`: nothing this device can do now (no state, removals a member must commit, a
+ *   local group that cannot catch up, or a second refusal): remember the state's fingerprint
+ *   and do not try again until the group moves on.
+ */
+export function afterCommitConflict(input: {
+  code: string;
+  external: boolean;
+  localEpoch: number | null;
+  state: MlsGroupStateLike | null;
+  retried: boolean;
+}): "rejoin" | "catch-up" | "stop" {
+  const { code, external, localEpoch, state, retried } = input;
+  if (!state || retried) return "stop";
+  if (external) {
+    if (code === "MLS_REKEY_REQUIRED") return "stop";
+    return mayCommit({ external: true, localEpoch: null, state }) ? "rejoin" : "stop";
+  }
+  if (code === "MLS_REKEY_REQUIRED") return localEpoch === state.mlsEpoch && state.pendingRemovals.length ? "catch-up" : "stop";
+  return localEpoch !== null && localEpoch < state.mlsEpoch ? "catch-up" : "stop";
+}
+
 /** The worker's joiner-policy entry for a verified device: `"<device id>:<hex key>"`. */
 export function joinerEntry(deviceId: string, signatureKey: Uint8Array): string {
   return `${deviceId}:${Array.from(signatureKey, (b) => b.toString(16).padStart(2, "0")).join("")}`;

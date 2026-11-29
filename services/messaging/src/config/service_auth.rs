@@ -14,6 +14,7 @@
 //! | `CF_CALLING_BASE_URL` | no | Calling's platform-event ingress (customer webhooks); unset: relayed events wait PENDING |
 //! | `CF_DEVELOPER_PLATFORM_BASE_URL` | with `MESSAGING_PUBLIC_EVENTS_DESTINATION` `developer-platform` / `both` | the Developer Platform's central event ingestion (`developer-event.publish`, Part VI §53) |
 //! | `CF_NOTIFICATIONS_BASE_URL` | no | the Notification Service's I1 (`notifications-event.publish`, roadmap N7): the relay of `messaging_notification_publications` runs only when set; unset: nothing is sent |
+//! | `CF_ORGANIZATIONS_BASE_URL` | no | the Organizations Service's membership resolution (`organization.read`, ADR 0071): ORGANIZATION events are available only when set; unset: creating one is refused (422) |
 //! | `CF_ADMIN_BRIDGE_BASE_URL` | no | the HQ admin bridge's private event listener (`hq-bridge-events.publish`, ADR 0068 A7): owner events (`abuse.report.changed.v1`, `incident.changed.v1`) are stored and relayed only when set; unset: nothing is stored or sent |
 //!
 //! Inbound, every `/internal/v1` route requires a service token whose issuer Messaging's
@@ -132,6 +133,9 @@ const TARGETS: &[(&str, &str)] = &[
     // ADR 0068 A7: the admin bridge's event listener (`hq-bridge-events.publish`); unset:
     // owner events are neither stored nor sent.
     ("CF_ADMIN_BRIDGE_BASE_URL", services::ADMIN_BRIDGE),
+    // ADR 0071 (organization events): the Organizations Service's membership resolution
+    // (`organization.read`); unset: ORGANIZATION events are refused (422).
+    ("CF_ORGANIZATIONS_BASE_URL", services::ORGANIZATIONS),
 ];
 
 #[derive(Debug, Clone)]

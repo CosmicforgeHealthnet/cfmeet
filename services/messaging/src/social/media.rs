@@ -14,6 +14,14 @@
 //! * **Cancel** (`DELETE …/media/{id}`): the owner removes an upload no live status / post uses.
 //! * **Read** (`POST …/media/{id}/download-grants`): short-lived signed reads of every part,
 //!   minted only after the reader passed the same gate as the status or channel post.
+//! * **Scan** (ADR 0072, amended): a channel DOCUMENT is sent to the shared security scan
+//!   gateway ([`crate::attachments::scanner`], the scanner of MANAGED attachments) when its
+//!   upload completes. It can be posted while `PENDING`, but nobody (its owner included) gets
+//!   a read until the scan is `CLEAN`; `INFECTED` documents lose their bytes, can no longer be
+//!   posted, and a post that carries one shows a removed placeholder. An unavailable scanner
+//!   leaves the document `PENDING` (fail closed) and the sweep retries it ([`scan_due`]).
+//!   Photos, videos and voice notes are recognised by content and shown, never opened as
+//!   files: they are `NOT_REQUIRED`.
 //!
 //! The sweep removes uploads not completed within 24 hours, completed media no live status
 //! (or channel post) uses after 24 hours, and status media as soon as its last status ends.
@@ -204,6 +212,8 @@ pub struct MediaRow {
     pub created_at: DateTime<Utc>,
     pub completed_at: Option<DateTime<Utc>>,
     pub file_name: Option<String>,
+    /// `NOT_REQUIRED`, `PENDING`, `CLEAN` or `INFECTED` (ADR 0072, amended).
+    pub scan_status: String,
 }
 
 impl MediaRow {
@@ -215,6 +225,16 @@ impl MediaRow {
         MediaKind::parse(&self.kind)
     }
 
+    /// Complete and, where a scan is required, scanned CLEAN: only then is it ever read.
+    pub fn readable_bytes(&self) -> bool {
+        self.complete() && matches!(self.scan_status.as_str(), SCAN_NOT_REQUIRED | SCAN_CLEAN)
+    }
+
+    /// Scanned and found infected: its bytes are gone and a post shows a placeholder.
+    pub fn infected(&self) -> bool {
+        self.scan_status == SCAN_INFECTED
+    }
+
     fn part_size(&self, part: i32) -> i64 {
         if part == self.part_count - 1 {
             self.size_bytes - self.part_bytes as i64 * (self.part_count as i64 - 1)
@@ -224,9 +244,21 @@ impl MediaRow {
     }
 }
 
-const COLUMNS: &str =
+/// The columns of a [`MediaRow`] (also selected by the channel and status reads).
+pub(crate) const COLUMNS: &str =
     "id, tenant_id, application_id, environment_id, owner_principal_id, purpose, kind, \
-    media_type, size_bytes, part_bytes, part_count, duration_ms, state, created_at, completed_at, file_name";
+    media_type, size_bytes, part_bytes, part_count, duration_ms, state, created_at, completed_at, file_name, \
+    scan_status";
+
+pub const SCAN_NOT_REQUIRED: &str = "NOT_REQUIRED";
+pub const SCAN_PENDING: &str = "PENDING";
+pub const SCAN_CLEAN: &str = "CLEAN";
+pub const SCAN_INFECTED: &str = "INFECTED";
+
+/// Whether media of `kind` must be scanned before anyone reads it: channel documents.
+pub fn scan_required(kind: MediaKind) -> bool {
+    kind == MediaKind::Document
+}
 
 pub fn object_key(environment_id: Uuid, media_id: Uuid, part: i32) -> String {
     format!(
@@ -249,6 +281,7 @@ pub fn view(row: &MediaRow, stored_parts: Option<&[i32]>) -> Value {
         "state": row.state,
         "complete": row.complete(),
         "createdAt": rfc3339(row.created_at),
+        "scanStatus": row.scan_status,
     });
     if let Some(name) = &row.file_name {
         v["fileName"] = json!(name);
@@ -376,8 +409,8 @@ pub async fn create(
     db::exec(
         &state.db,
         "INSERT INTO messaging_social_media (id, tenant_id, application_id, environment_id, owner_principal_id, purpose, \
-           kind, media_type, size_bytes, part_bytes, part_count, duration_ms, state, created_at, file_name) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'UPLOADING', $13, $14)",
+           kind, media_type, size_bytes, part_bytes, part_count, duration_ms, state, created_at, file_name, scan_status) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'UPLOADING', $13, $14, $15)",
         vec![
             id.into(),
             ctx.scope.tenant_id.into(),
@@ -393,6 +426,12 @@ pub async fn create(
             req.duration_ms.into(),
             now.into(),
             file_name.into(),
+            if scan_required(req.kind) {
+                SCAN_PENDING
+            } else {
+                SCAN_NOT_REQUIRED
+            }
+            .into(),
         ],
     )
     .await?;
@@ -452,6 +491,13 @@ pub async fn usable<C: ConnectionTrait>(
             ErrorCode::AttachmentNotReady,
             "MEDIA_NOT_COMPLETE",
         ));
+    }
+    if row.infected() {
+        return Err(Error::Code {
+            code: ErrorCode::ContentRejected,
+            reason: Some("MALWARE_DETECTED"),
+            message: Some("This file failed the security check and can't be posted".into()),
+        });
     }
     Ok(row)
 }
@@ -673,15 +719,143 @@ pub async fn complete(
     }
     db::exec(
         &state.db,
-        "UPDATE messaging_social_media SET state = 'COMPLETE', completed_at = $2 WHERE id = $1 AND state = 'UPLOADING'",
+        "UPDATE messaging_social_media SET state = 'COMPLETE', completed_at = $2, \
+           next_scan_at = CASE WHEN scan_status = 'PENDING' THEN $2 END \
+         WHERE id = $1 AND state = 'UPLOADING'",
         vec![row.id.into(), state.now().into()],
     )
     .await?;
-    let row = load(&state.db, ctx.scope.environment_id, id)
+    let mut row = load(&state.db, ctx.scope.environment_id, id)
         .await?
         .ok_or_else(not_found)?;
+    if row.scan_status == SCAN_PENDING {
+        // First attempt now; an unavailable scanner leaves it PENDING for the sweep.
+        scan(state, &row).await?;
+        row = load(&state.db, ctx.scope.environment_id, id)
+            .await?
+            .ok_or_else(not_found)?;
+    }
     let all: Vec<i32> = (0..row.part_count).collect();
     Ok(view(&row, Some(&all)))
+}
+
+/// Reads every part of `row` back (each checked against its declared SHA-256) and
+/// concatenates them. `None`: the store did not give them all back intact (retried later).
+async fn read_all(state: &AppState, row: &MediaRow) -> Result<Option<Vec<u8>>> {
+    let declared = parts(&state.db, row.id).await?;
+    if declared.len() != row.part_count as usize {
+        return Ok(None);
+    }
+    let mut bytes = Vec::with_capacity(row.size_bytes.max(0) as usize);
+    for p in declared {
+        let got = match state
+            .storage
+            .get(
+                &object_key(row.environment_id, row.id, p.part),
+                p.size_bytes.max(0) as usize,
+            )
+            .await
+        {
+            Ok(Some(b)) => b,
+            _ => return Ok(None),
+        };
+        if cf_object_storage::sha256_hex(&got) != p.sha256 {
+            return Ok(None);
+        }
+        bytes.extend_from_slice(&got);
+    }
+    Ok(Some(bytes))
+}
+
+/// One scan of a PENDING document: CLEAN: readable; INFECTED: its bytes are deleted and it
+/// is never read or posted again; scanner unavailable (or the bytes not readable from the
+/// store): still PENDING, retried with back-off (fail closed). The scanner is the one of
+/// MANAGED attachments (the shared scan gateway in production).
+pub async fn scan(state: &AppState, row: &MediaRow) -> Result<&'static str> {
+    use crate::attachments::scanner::ScanOutcome;
+    if row.scan_status != SCAN_PENDING || !row.complete() {
+        return Ok("skipped");
+    }
+    let now = state.now();
+    let outcome = if row.size_bytes as usize > state.attachments.managed_scan_max_bytes {
+        ScanOutcome::Unavailable("larger than the scanner accepts".into())
+    } else {
+        match read_all(state, row).await? {
+            Some(bytes) => state.scanner.scan(&bytes).await,
+            None => ScanOutcome::Unavailable("bytes not readable".into()),
+        }
+    };
+    let result = match outcome {
+        ScanOutcome::Clean => {
+            db::exec(
+                &state.db,
+                "UPDATE messaging_social_media SET scan_status = 'CLEAN', scanned_at = $2, next_scan_at = NULL, \
+                   scan_attempts = scan_attempts + 1 WHERE id = $1 AND scan_status = 'PENDING'",
+                vec![row.id.into(), now.into()],
+            )
+            .await?;
+            "clean"
+        }
+        ScanOutcome::Infected(_) => {
+            db::exec(
+                &state.db,
+                "UPDATE messaging_social_media SET scan_status = 'INFECTED', scanned_at = $2, next_scan_at = NULL, \
+                   scan_attempts = scan_attempts + 1 WHERE id = $1 AND scan_status = 'PENDING'",
+                vec![row.id.into(), now.into()],
+            )
+            .await?;
+            // The bytes go; the row stays so a post shows the removed placeholder.
+            if state.storage.configured() {
+                for part in 0..row.part_count {
+                    if let Err(e) = state
+                        .storage
+                        .delete(&object_key(row.environment_id, row.id, part))
+                        .await
+                    {
+                        tracing::warn!(error = %e, "infected channel document part not deleted yet");
+                    }
+                }
+            }
+            "infected"
+        }
+        ScanOutcome::Unavailable(_) => {
+            db::exec(
+                &state.db,
+                "UPDATE messaging_social_media SET scan_attempts = scan_attempts + 1, \
+                   next_scan_at = $2 + make_interval(secs => LEAST(30 * power(2, LEAST(scan_attempts, 6)), 3600)) \
+                 WHERE id = $1 AND scan_status = 'PENDING'",
+                vec![row.id.into(), now.into()],
+            )
+            .await?;
+            "unavailable"
+        }
+    };
+    crate::metrics::inc("messaging_social_media_scans_total", &[("result", result)]);
+    Ok(result)
+}
+
+/// The sweep's scan pass: PENDING documents whose next attempt is due (at most `limit`).
+/// They stay PENDING, never readable, for as long as the scanner is unavailable. Returns
+/// how many were settled (CLEAN or INFECTED).
+pub async fn scan_due(state: &AppState, now: DateTime<Utc>, limit: i64) -> Result<u64> {
+    let rows: Vec<MediaRow> = db::all(
+        &state.db,
+        &format!(
+            "SELECT {COLUMNS} FROM messaging_social_media \
+              WHERE scan_status = 'PENDING' AND state = 'COMPLETE' \
+                AND (next_scan_at IS NULL OR next_scan_at <= $1) \
+              ORDER BY next_scan_at NULLS FIRST LIMIT $2"
+        ),
+        vec![now.into(), limit.into()],
+    )
+    .await?;
+    let mut n = 0;
+    for row in rows {
+        if matches!(scan(state, &row).await?, "clean" | "infected") {
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 /// Whether media is used by a live status (or a channel post, or an event's cover).
@@ -810,11 +984,11 @@ pub async fn readable(
     viewer: Uuid,
     row: &MediaRow,
 ) -> Result<bool> {
-    if !row.complete() {
+    if !row.readable_bytes() {
         return Ok(false);
     }
     if row.purpose == Purpose::Event.as_str() {
-        return crate::calendar::cover_readable(state, row.environment_id, viewer, row.id).await;
+        return crate::calendar::cover_readable(state, ctx, viewer, row.id).await;
     }
     if row.purpose == Purpose::Channel.as_str() {
         return super::channels::media_readable(state, ctx, viewer, row.id).await;
@@ -842,7 +1016,8 @@ pub async fn download_grants(
         .filter(|m| m.purpose == purpose.as_str())
         .ok_or_else(not_found)?;
     let allowed = if row.owner_principal_id == acting.principal_id {
-        row.complete()
+        // The owner too: a document is read by nobody until it is scanned CLEAN.
+        row.readable_bytes()
     } else {
         readable(state, ctx, acting.principal_id, &row).await?
     };

@@ -160,3 +160,20 @@ full CI, and nothing orders the two.
   their own changes, at most every one to two minutes while visible); the Messaging
   WebSocket's per-principal events are the natural later channel.
 * Channel owners' names resolve only for colleagues / contacts (the names API's rules).
+
+## Amendment (29 Nov 2026): rings by id and contacts' photos
+
+* **Contacts page rings are matched by principal id.** The Hub's contact list already
+  carries each CONNECTED contact's principal (`Contact.principalId`, the id statuses and
+  rings are keyed by). The web Contacts page asks for rings with those ids and maps them
+  back exactly; the earlier name / nickname match (which showed no ring for two contacts
+  with the same name) is removed. No contract change.
+* **Status screens show profile photos.** Communications `contacts/eligible` answers each
+  contact's `avatarReference` (communications-internal 1.13.0): the Account profile's
+  `https://` avatar address the actor's own contact list already shows, or null. Messaging
+  passes it to the audience picker as `avatarUrl` (`GET /v1/messaging/status/eligible-contacts`,
+  http-api 1.34.0, common 1.46.0), keeping only plain `https://` addresses. The web client
+  uses those photos for the picker, rings, viewers, replies and My status, with initials as
+  the fallback. Only the caller's mutual, unblocked contacts carry a photo here (the same
+  people whose statuses it may see); everybody else keeps initials. The Meeting Service
+  names API is unchanged.

@@ -1,4 +1,4 @@
-//! The closed event catalogue (Document 4 §5.2): 50 inbound types (30 core, the optional
+//! The closed event catalogue (Document 4 §5.2): 51 inbound types (30 core, the optional
 //! `operator.alert.fired` approved under D-15, since contract 1.2.0 the three
 //! passwordless account codes #32–#34 of PR #97, since 1.3.0 the four account notices
 //! #35–#38: welcome, new sign-in, email-in-use and email-changed, since 1.4.0 the
@@ -6,8 +6,9 @@
 //! Developer Platform's first-party workspace owner invitation #41, since 1.7.0 the
 //! organization export notice #42, since 1.8.0 the Messaging event notices #43–#45:
 //! invited, cancelled and reminder, since 1.9.0 the Messaging status notices #46–#47:
-//! mentioned and shared, and since 1.10.0 the Messaging community notices #48–#50: invited,
-//! join requested and request approved) and the control event
+//! mentioned and shared, since 1.10.0 the Messaging community notices #48–#50: invited,
+//! join requested and request approved, and since 1.11.0 the Messaging channel notice #51:
+//! post published) and the control event
 //! `notifications.cancel`. It mirrors `x-cfmeet-catalogue` in the contract
 //! `packages/contracts/notifications/events/v1.schema.json`; `tests/contract.rs` fails if
 //! the two ever differ.
@@ -435,8 +436,9 @@ const CREDENTIAL: &[&str] = &["applicationId", "credentialId", "expiresAt"];
 const MESSAGING_EVENT: &[&str] = &["eventId"];
 const MESSAGING_STATUS: &[&str] = &["statusId"];
 const MESSAGING_COMMUNITY: &[&str] = &["communityId"];
+const MESSAGING_CHANNEL: &[&str] = &["channelId", "postId"];
 
-/// The catalogue, in contract order (#1–#50, then the control event).
+/// The catalogue, in contract order (#1–#51, then the control event).
 pub const CATALOGUE: &[EventSpec] = &[
     EventSpec {
         optional_data: &["role"],
@@ -1060,6 +1062,22 @@ pub const CATALOGUE: &[EventSpec] = &[
             "GROUP_INVITATIONS",
             "COMMUNITY",
             MESSAGING_COMMUNITY,
+        )
+    },
+    // ADR 0072 (contract 1.11.0): Channels in Messaging. One notice per follower's CF Meet
+    // account (exactly one cfmeet-user recipient), ids only, nothing sealed; the CHANNEL
+    // subject is the channel. Only followers who have not muted the channel, never the
+    // author or the channel's owner and admins; the group-message preference.
+    EventSpec {
+        recipient: Some(RecipientKind::Account),
+        ..e(
+            51,
+            "messaging.channel.post_published",
+            MSG,
+            Normal,
+            "GROUP_MESSAGES",
+            "CHANNEL",
+            MESSAGING_CHANNEL,
         )
     },
     EventSpec {

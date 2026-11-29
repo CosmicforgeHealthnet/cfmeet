@@ -354,9 +354,10 @@ async fn render(state: &AppState, viewer: Uuid, rows: &[StatusRow]) -> Result<Ve
     } else {
         db::all::<MediaRow, _>(
             &state.db,
-            "SELECT id, tenant_id, application_id, environment_id, owner_principal_id, purpose, kind, media_type, \
-               size_bytes, part_bytes, part_count, duration_ms, state, created_at, completed_at, file_name \
-               FROM messaging_social_media WHERE id = ANY($1)",
+            &format!(
+                "SELECT {} FROM messaging_social_media WHERE id = ANY($1)",
+                media::COLUMNS
+            ),
             vec![media_ids.into()],
         )
         .await?

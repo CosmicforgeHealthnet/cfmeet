@@ -124,8 +124,79 @@ analytics, reports, and verification and moderation that only HQ decides.
 ## Known limitations
 
 * Channel content is stored server-side (not end-to-end encrypted), like statuses.
-* No push notifications for new channel posts yet (clients poll; mute is honoured by
-  clients). A notification catalogue type would be a later, separately activated step.
-* Document media is recognised by content but not virus-scanned (as status media, ADR 0069
-  decision 5); the existing attachment scanner could be added later.
+* ~~No push notifications for new channel posts yet~~ — closed by amendment 1 below.
+* ~~Document media is not virus-scanned~~ — closed by amendment 2 below. Photos, videos and
+  voice notes are still recognised by content and not scanned (they are shown, never opened
+  as files; scanning them would hold every photo while the scanner is down).
+* New-post notices reach at most 10,000 followers per post (amendment 1).
 * Trending is ranked rather than keyset-paged (at most 200 entries).
+
+## Amendment 1 (2026-11-29) — new-post notices to followers
+
+Messaging tells a channel's followers about a new post through the Notification Service,
+in the same way as the status (ADR 0069), event (ADR 0071) and community (ADR 0073) notices:
+
+* **Catalogue.** `messaging.channel.post_published`, catalogue **#51**
+  (`cfmeet.notifications.event` 1.11.0, `cfmeet.notifications.common` 1.10.0): producer
+  `cfmeet.messaging`, NORMAL, preference category `GROUP_MESSAGES`, new subject kind
+  `CHANNEL` (the channel), exactly one `cfmeet-user` recipient, nothing sealed, data
+  `channelId` and `postId` (ids only, never the post's words). The Notification Service
+  routes it under the new routing category **`MESSAGING_CHANNELS`** (IN_APP and PUSH, both
+  seeded OFF by its migration `m20261224_000001_messaging_channel_notices`), with the
+  template `channel.post_published` and the new inbox action **`OPEN_CHANNEL`** (ref = the
+  channel id), which the web bell opens as `/dashboard/updates/channels/{id}`.
+* **Who.** One notice per follower who has not muted the channel. Never the post's author,
+  the channel's owner or its admins, and never a follower with a Messaging block (either
+  way) with the author or the owner. Nothing for a SUSPENDED or BANNED channel.
+* **When.** In the publishing transaction (`messaging_channel_notices`, social migration
+  `m20261224_000052_channel_scans`): a post published now, or a scheduled post when the
+  sweep publishes it (the scheduled post keeps the poster's authenticated scope for this;
+  posts scheduled before the migration publish without notices). Re-checked when relayed:
+  a notice whose post was deleted, whose follower unfollowed, muted, became an admin or
+  blocked, or whose channel was suspended is `SKIPPED`. A post whose document is still
+  waiting for its malware scan is held until the scan is CLEAN (amendment 2); an INFECTED
+  one is skipped.
+* **Fan-out bound.** The notices of one post are written by ONE `INSERT … SELECT` (batched
+  in the database) and capped at **10,000 followers per post**, the most recently active
+  first (latest read). Followers beyond the cap get no push for that post; their unread
+  count still shows it. Paging the whole follower list through the worker was rejected for
+  now: it needs a resumable cursor per post and gives channels with very large audiences a
+  push storm the routing rows cannot pace. The relay resolves CF Meet accounts once per
+  batch and scope (never a request per follower) and sends 100 envelopes per Notification
+  Service call, up to 20 batches per tick.
+* **Switch.** Messaging writes and relays them only while `MESSAGING_CHANNEL_NOTICES=on`
+  with `CF_NOTIFICATIONS_BASE_URL` (default off: nothing is written).
+
+## Amendment 2 (2026-11-29) — channel documents are scanned for malware
+
+* A channel DOCUMENT is sent to the shared security scan gateway (the scanner MANAGED
+  attachments use, `MESSAGING_SCAN_GATEWAY_*`; a dedicated clamd only locally) when its
+  upload completes, and retried by the social sweep with back-off (30 s doubling, at most
+  an hour). `messaging_social_media.scan_status` is `PENDING` until a signed CLEAN verdict
+  (`CLEAN`) or a finding (`INFECTED`); photos, videos and voice notes are `NOT_REQUIRED`.
+  Documents stored before the migration become `PENDING` and are scanned too.
+* A PENDING document can be posted, but **nobody, its owner included, gets a download
+  grant until it is CLEAN**. When the scanner is unavailable or not configured, documents
+  stay PENDING (fail closed).
+* An INFECTED document's bytes are deleted, it can no longer be posted (`422
+  CONTENT_REJECTED`, reason `MALWARE_DETECTED`) and a post that already carries it answers
+  `media: null, mediaRemoved: true`; clients show a removed placeholder.
+* Contract: `cfmeet.messaging.http-api` 1.33.0 and `cfmeet.messaging.common` 1.45.0
+  (`SocialMedia.scanStatus`, `ChannelPost.mediaRemoved`); additive.
+
+### Activation of the amendments
+
+1. Deploy. Scanning is on at once wherever the scan gateway is configured for Messaging
+   (production already has it for MANAGED attachments); without a scanner, documents stay
+   PENDING and unreadable.
+2. Switch the routing rows on in the Notification Service first:
+   `activate-notifications-routing` with `messaging-channels-in-app-active` (and
+   `messaging-channels-push-active` for push).
+3. Then `activate-messaging-notices` with confirm `channels` (needs
+   `activate-messaging-publications`, i.e. `CF_NOTIFICATIONS_BASE_URL`, and refuses while
+   the MESSAGING_CHANNELS IN_APP row is not ACTIVE); `channels,off` switches them off.
+
+Rollback note: the migration joins the social history (`messaging_social_seaql_migrations`),
+which the previous image knows; an image older than this one refuses to start on a schema
+with this migration applied (fail-closed unknown-migration check), so a rollback of the
+image needs the migration rolled back first (`down` drops only what it added).

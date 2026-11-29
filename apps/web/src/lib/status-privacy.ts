@@ -273,28 +273,15 @@ export function ringBatches(ids: (string | null | undefined)[], size = 200): str
 }
 
 /**
- * Contacts (known by CF Meet ID) to Messaging principals (known by the names API), display-only:
- * a contact is matched only when exactly one principal carries the same name (and nickname),
- * and that principal matches no other contact. Ambiguous names get no ring rather than a wrong one.
+ * Contacts to the Messaging principals rings are keyed by (cfMeetId -> principalId), exactly:
+ * the Hub's contact list carries each CONNECTED contact's principal (`principalId`, the
+ * stable id statuses and rings know people by). A contact without one (not connected, or an
+ * older Hub) gets no ring. Rings then come back only for people whose statuses the caller
+ * may see (the server decides).
  */
-export function matchContacts(
-  contacts: { cfMeetId: string; displayName: string; alias: string | null }[],
-  principals: { principalId: string; displayName: string; alias?: string | null }[],
-): Map<string, string> {
-  const key = (name: string, alias: string | null | undefined) => `${fold(name)}\u0000${fold(alias ?? "")}`;
-  const byKey = new Map<string, string[]>();
-  for (const p of principals) {
-    const k = key(p.displayName, p.alias);
-    byKey.set(k, [...(byKey.get(k) ?? []), p.principalId]);
-  }
-  const contactKeys = new Map<string, number>();
-  for (const c of contacts) contactKeys.set(key(c.displayName, c.alias), (contactKeys.get(key(c.displayName, c.alias)) ?? 0) + 1);
+export function contactPrincipals(contacts: { cfMeetId: string; principalId?: string | null }[]): Map<string, string> {
   const out = new Map<string, string>();
-  for (const c of contacts) {
-    const k = key(c.displayName, c.alias);
-    const hits = byKey.get(k) ?? [];
-    if (hits.length === 1 && contactKeys.get(k) === 1) out.set(c.cfMeetId, hits[0]);
-  }
+  for (const c of contacts) if (c.principalId) out.set(c.cfMeetId, c.principalId);
   return out;
 }
 

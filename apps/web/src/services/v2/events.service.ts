@@ -9,6 +9,7 @@
  * object storage through a signed single-object upload, then `complete`.
  */
 import { messagingService, relay } from "./messaging.service";
+import { organizationsService } from "./organizations.service";
 import { MessagingApiError } from "@/lib/messaging/errors";
 import type { MessagingMethod } from "@/lib/messaging/routes";
 import {
@@ -21,6 +22,7 @@ import {
   type EventPage,
   type EventRole,
   type EventUpdateRequest,
+  type OccurrenceUpdateRequest,
   type RsvpResponse,
 } from "@/lib/events/core";
 
@@ -41,6 +43,8 @@ export interface EventAttendee {
 export interface EventAttendees { attendees: EventAttendee[]; counts: EventCounts | null }
 export interface EventCalendarFile { filename: string; contentType: string; content: string }
 export interface CoverMedia { mediaId: string; contentType: string; sizeBytes: number; partBytes: number; partCount: number; complete: boolean; storedParts?: number[] }
+/** An organization the viewer belongs to, and whether they may create its events (OWNER / ADMIN). */
+export interface EventOrganization { organizationId: string; name: string; canOrganize: boolean }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Wire = any;
@@ -188,9 +192,17 @@ export const eventsService = {
   create: (body: EventCreateRequest, idempotencyKey: string = crypto.randomUUID()) => call<CalendarEvent>("POST", E, body, idempotencyKey),
   get: (eventId: string) => call<CalendarEvent>("GET", `${E}/${seg(eventId)}`),
   update: (eventId: string, body: EventUpdateRequest) => call<CalendarEvent>("PATCH", `${E}/${seg(eventId)}`, body),
+  /** Change ONE occurrence of a repeating event ("This event"). */
+  updateOccurrence: (eventId: string, body: OccurrenceUpdateRequest) => call<CalendarEvent>("PATCH", `${E}/${seg(eventId)}`, body),
   remove: (eventId: string) => call<{ eventId: string; deleted?: boolean }>("DELETE", `${E}/${seg(eventId)}`),
-  cancel: (eventId: string, reason?: string) => call<CalendarEvent>("POST", `${E}/${seg(eventId)}/cancel`, reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
-  respond: (eventId: string, response: RsvpResponse) => call<CalendarEvent>("PUT", `${E}/${seg(eventId)}/rsvp`, { response }),
+  /** Cancel the event, or with `occurrenceStartsAt` only that occurrence ("This event"). */
+  cancel: (eventId: string, reason?: string, occurrenceStartsAt?: string | null) => call<CalendarEvent>("POST", `${E}/${seg(eventId)}/cancel`, {
+    ...(reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
+    ...(occurrenceStartsAt ? { occurrenceStartsAt } : {}),
+  }),
+  /** Answer for the whole series, or with `occurrenceStartsAt` for that date only ("This event"). */
+  respond: (eventId: string, response: RsvpResponse, occurrenceStartsAt?: string | null) =>
+    call<CalendarEvent>("PUT", `${E}/${seg(eventId)}/rsvp`, occurrenceStartsAt ? { response, occurrenceStartsAt } : { response }),
   attendees: async (eventId: string) => mapAttendees(await call<Wire>("GET", `${E}/${seg(eventId)}/attendees`)),
   invite: async (eventId: string, principalIds: string[]) => mapAttendees(await call<Wire>("POST", `${E}/${seg(eventId)}/invitations`, { principalIds })),
   removeInvitee: async (eventId: string, principalId: string) => mapAttendees(await call<Wire>("DELETE", `${E}/${seg(eventId)}/invitations/${seg(principalId)}`)),
@@ -203,6 +215,15 @@ export const eventsService = {
     const r = await call<{ contacts: { principalId: string }[] }>("GET", "v1/messaging/status/eligible-contacts");
     const who = await resolveNames(r.contacts.map((c) => c.principalId));
     return r.contacts.map((c) => ({ principalId: c.principalId, name: who.get(c.principalId) ?? "Contact" }));
+  },
+  /** The viewer's organizations (the Meeting Service's own list), for organization events. */
+  organizations: async (): Promise<EventOrganization[]> => {
+    const mine = await organizationsService.mine();
+    return (mine ?? []).map((m) => {
+      // The full role once Organizations is authoritative (`role` shows MANAGER as MEMBER).
+      const role = String((m as { organizationRole?: string | null }).organizationRole ?? m.role ?? "").toUpperCase();
+      return { organizationId: m.organization.id, name: m.organization.name || "Organization", canOrganize: role === "OWNER" || role === "ADMIN" };
+    });
   },
   names: resolveNames,
   uploadCover,
@@ -217,6 +238,12 @@ export function eventErrorMessage(error: unknown, fallback = "Something went wro
     if (error.code === "VERSION_CONFLICT" || (error.status === 409 && error.reason === "VERSION_CONFLICT")) return "Someone else changed this event while you were editing. Reload it to see their changes, then edit again.";
     if (error.reason === "EVENT_SCOPE_NOT_AVAILABLE") return "Organization events aren't available yet. Create a personal event, an event in a chat or a community event.";
     if (error.reason === "NOT_COMMUNITY_ADMIN") return "Only the community's admins can create its events.";
+    if (error.reason === "NOT_ORGANIZATION_ADMIN") return "Only the organization's owners and admins can create its events.";
+    if (error.reason === "ORGANIZATION_EVENT_HAS_NO_INVITEES") return "Everyone in the organization can already see and answer this event.";
+    if (error.reason === "ORGANIZATIONS_UNAVAILABLE") return "Organizations are temporarily unavailable. Try again in a moment.";
+    if (error.reason === "OCCURRENCE_CANCELLED") return "This date was cancelled, so it can't be changed or answered.";
+    if (error.reason === "OCCURRENCE_TIME_TAKEN") return "Another date of this event already starts at that time. Choose another time.";
+    if (error.reason === "OCCURRENCE_NOT_FOUND") return "That date isn't part of this event any more. Reload the event and try again.";
     if (error.status === 404) return "This event isn't available.";
     if (error.status === 409) return error.message && !/^[A-Z_0-9]+$/.test(error.message) ? error.message : "This event has been cancelled or has ended, so it can't be changed.";
     if (error.status === 503) return "Contacts are temporarily unavailable. Try again in a moment.";

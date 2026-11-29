@@ -1474,6 +1474,18 @@ class MessagingNotices(unittest.TestCase):
         self.assertEqual(cr.ACTIVATIONS['activate-messaging-notices'][0], ('activate-messaging-publications',))
         self.assertIn('MESSAGING_STATUS_NOTICES', cr.FLAGS)
 
+    def test_channels_switch_new_post_notices_after_their_routing(self):
+        applied, asked = self.run_op('channels')
+        self.assertEqual(applied, [('activate-messaging-notices', SHA, '9-1', [('messaging', {
+            'MESSAGING_CHANNEL_NOTICES': 'on'})])])
+        self.assertEqual(asked, [('MESSAGING_CHANNELS', 'IN_APP')])
+        with self.assertRaisesRegex(RuntimeError, 'messaging-channels-in-app-active'):
+            self.run_op('channels', modes={'MESSAGING_CHANNELS': 'OFF'})
+        applied, asked = self.run_op('channels,off', env={})
+        self.assertEqual(applied[0][3], [('messaging', {'MESSAGING_CHANNEL_NOTICES': 'off'})])
+        self.assertEqual(asked, [])
+        self.assertIn('MESSAGING_CHANNEL_NOTICES', cr.FLAGS)
+
 
 class SocialChannelsCopy(unittest.TestCase):
     """ADR 0069 "Rollout" 2, in the style of org-cutover-export / org-cutover-import: the Meeting

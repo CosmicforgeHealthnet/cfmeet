@@ -18,6 +18,7 @@ import { canProcessVideo, probeVideo, type VideoEdit, type VideoProbe } from "@/
 import { enqueueStatus } from "@/lib/status-publisher/client";
 import type { MusicAttachment, StatusItemInput } from "@/lib/status-publisher/types";
 import { MUSIC_BLOB, VIDEO_EDIT_PROCESSOR, type VideoEditParams } from "@/lib/status-publisher/video-edit-processor";
+import { mentionsInText, mentionsWithinAudience } from "@/lib/status-privacy";
 import { errorText } from "./shared";
 import { textStatusItem } from "./status-adapter";
 import { AudienceButton, useStatusAudience, type StatusAudienceHandle } from "./audience";
@@ -229,12 +230,15 @@ function TextStep({ audience, onCancel, onPost }: { audience: StatusAudienceHand
   const [picking, setPicking] = useState(false);
   return (
     <>
-      <TextStatusEditor onCancel={onCancel}
+      <TextStatusEditor onCancel={onCancel} mentionPeople={audience.mentionable}
         toolbarExtra={<MusicButton music={music} onClick={() => setPicking(true)} />}
         footer={<div className="flex flex-wrap items-center gap-2"><AudienceButton audience={audience} />{music ? <MusicChip choice={music} onClick={() => setPicking(true)} /> : null}</div>}
-        onDone={async (s) => {
+        onDone={async (s, picked) => {
           try {
-            onPost({ ...textStatusItem(s), music: await musicClip(music) });
+            // @mentions in the text: the same rules as captions (only people the chosen
+            // audience reaches; the server keeps a mention only inside the snapshot).
+            const mentions = mentionsWithinAudience(mentionsInText(s.text, picked), audience.members);
+            onPost({ ...textStatusItem(s), music: await musicClip(music), ...(mentions.length ? { mentions } : {}) });
           } catch {
             toast("The music couldn't be prepared. Try again.", "error");
           }

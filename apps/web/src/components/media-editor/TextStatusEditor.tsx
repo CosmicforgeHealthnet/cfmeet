@@ -8,14 +8,23 @@ import {
   defaultTextStatus, GRADIENT_BACKGROUNDS, gradientCss, normalizeTextStatus, SOLID_BACKGROUNDS, TEXT_COLORS, TEXT_SIZE_STEPS, TEXT_STATUS_MAX_LENGTH,
   type TextStatus, type TextStatusAlign,
 } from "@/lib/media-editor/text-status";
+import { insertMention, mentionQuery, searchPeople, type Named } from "@/lib/status-privacy";
+import type { PersonView } from "@/services/v2/social.service";
+import { PersonAvatar } from "@/components/updates/shared";
 import EmojiPicker from "./EmojiPicker";
 import TextStatusView, { textStatusTextStyle, type TextStatusInput } from "./TextStatusView";
 import { RoundButton } from "./ui";
 
 export interface TextStatusEditorProps {
   initial?: TextStatusInput;
-  /** Called with the finished status (text trimmed); a returned promise keeps Done busy. */
-  onDone: (status: TextStatus) => void | Promise<void>;
+  /**
+   * Called with the finished status (text trimmed) and the people picked with "@" (the caller
+   * keeps those whose "@Name" is still in the text and who are in the audience); a returned
+   * promise keeps Done busy.
+   */
+  onDone: (status: TextStatus, picked: Named[]) => void | Promise<void>;
+  /** The people "@" may mention (the chosen audience); without it there is no @ picker. */
+  mentionPeople?: PersonView[];
   onCancel: () => void;
   toolbarExtra?: ReactNode;
   /** Shown left of the Done button (e.g. mode tabs). */
@@ -33,12 +42,17 @@ const ALIGNS: TextStatusAlign[] = ["center", "left", "right"];
  * size steps, text colour and emoji. Renders through TextStatusView, so the result looks the
  * same in the viewer.
  */
-export default function TextStatusEditor({ initial, onDone, onCancel, toolbarExtra, footer, doneLabel = "Post status", doneIcon, maxLength = TEXT_STATUS_MAX_LENGTH }: TextStatusEditorProps) {
+export default function TextStatusEditor({ initial, onDone, onCancel, toolbarExtra, footer, doneLabel = "Post status", doneIcon, maxLength = TEXT_STATUS_MAX_LENGTH, mentionPeople }: TextStatusEditorProps) {
   const [status, setStatus] = useState<TextStatus>(() => (initial ? normalizeTextStatus(initial) : defaultTextStatus()));
   const [panel, setPanel] = useState<Panel>("none");
   const [busy, setBusy] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const caret = useRef<number | null>(null);
+  // @mentions (the same rules as captions): typing "@" lists the audience's people only.
+  const [cursor, setCursor] = useState(0);
+  const [picked, setPicked] = useState<Named[]>([]);
+  const query = mentionPeople ? mentionQuery(status.text, cursor) : null;
+  const matches = query && mentionPeople ? searchPeople(mentionPeople, query.query).slice(0, 6) : [];
 
   const set = (patch: Partial<TextStatus>) => setStatus((s) => ({ ...s, ...patch }));
 
@@ -72,12 +86,23 @@ export default function TextStatusEditor({ initial, onDone, onCancel, toolbarExt
     set({ text: next });
   };
 
+  const pickMention = (p: PersonView) => {
+    const next = insertMention(status.text, cursor, p.name);
+    const id = p.principalId ?? p.userId;
+    if (!picked.some((x) => x.principalId === id)) setPicked([...picked, { principalId: id, name: p.name }]);
+    const text = next.text.slice(0, maxLength);
+    caret.current = Math.min(next.caret, text.length);
+    setCursor(caret.current);
+    set({ text });
+    area.current?.focus();
+  };
+
   const done = async () => {
     const text = status.text.trim();
     if (!text || busy) return;
     setBusy(true);
     const { background, backgroundGradient, ...rest } = status;
-    try { await onDone({ ...rest, text, ...(backgroundGradient ? { backgroundGradient } : { background }) }); } finally { setBusy(false); }
+    try { await onDone({ ...rest, text, ...(backgroundGradient ? { backgroundGradient } : { background }) }, picked); } finally { setBusy(false); }
   };
 
   const AlignIcon = status.textAlign === "left" ? AlignLeft : status.textAlign === "right" ? AlignRight : AlignCenter;
@@ -88,7 +113,9 @@ export default function TextStatusEditor({ initial, onDone, onCancel, toolbarExt
       <div className="relative min-h-0 flex-1">
         <TextStatusView status={status} className="absolute inset-0">
           <textarea ref={area} value={status.text} maxLength={maxLength} rows={1} aria-label="Status text" placeholder="Type a status" data-testid="status-text"
-            onChange={(e) => set({ text: e.target.value })}
+            onChange={(e) => { set({ text: e.target.value }); setCursor(e.target.selectionStart ?? e.target.value.length); }}
+            onSelect={(e) => setCursor(e.currentTarget.selectionStart ?? 0)}
+            onKeyDown={(e) => { if (e.key === "Enter" && query && matches[0]) { e.preventDefault(); pickMention(matches[0]); } }}
             className="block max-h-full w-full resize-none overflow-y-auto bg-transparent px-[8cqw] placeholder:text-current placeholder:opacity-60 focus:outline-none"
             style={textStatusTextStyle(status)} />
         </TextStatusView>
@@ -111,6 +138,21 @@ export default function TextStatusEditor({ initial, onDone, onCancel, toolbarExt
             {toolbarExtra}
           </div>
         </div>
+
+        {query && matches.length ? (
+          <ul role="listbox" aria-label="Mention someone" data-testid="mention-list"
+            className="absolute bottom-3 left-1/2 z-20 max-h-64 w-[calc(100%-1.5rem)] max-w-sm -translate-x-1/2 overflow-y-auto rounded-2xl bg-background p-1 text-foreground shadow-2xl ring-1 ring-border">
+            {matches.map((p) => (
+              <li key={p.principalId ?? p.userId}>
+                <button type="button" role="option" aria-selected={false} onMouseDown={(e) => e.preventDefault()} onClick={() => pickMention(p)} data-testid="mention-option"
+                  className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-sm hover:bg-muted">
+                  <PersonAvatar person={p} size="size-8" />
+                  <span className="truncate font-medium">{p.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
 
         {panel === "emoji" ? <div className="absolute inset-x-0 bottom-0 z-20"><EmojiPicker title="Emoji" onPick={insert} onClose={() => setPanel("none")} /></div> : null}
       </div>

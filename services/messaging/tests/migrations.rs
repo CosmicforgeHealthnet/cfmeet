@@ -147,7 +147,9 @@ async fn the_mls_join_history_is_separate_so_a_rollback_still_starts() {
             "m20261218_000046_events".to_string(),
             "m20261219_000047_channels_complete".to_string(),
             "m20261220_000048_communities".to_string(),
-            "m20261221_000049_status_replies".to_string()
+            "m20261221_000049_status_replies".to_string(),
+            "m20261223_000051_event_exceptions".to_string(),
+            "m20261224_000052_channel_scans".to_string()
         ]
     );
     messaging_migration::MlsJoinMigrator::up(&db.conn, None)
@@ -168,7 +170,9 @@ async fn the_mls_join_history_is_separate_so_a_rollback_still_starts() {
             "m20261218_000046_events".to_string(),
             "m20261219_000047_channels_complete".to_string(),
             "m20261220_000048_communities".to_string(),
-            "m20261221_000049_status_replies".to_string()
+            "m20261221_000049_status_replies".to_string(),
+            "m20261223_000051_event_exceptions".to_string(),
+            "m20261224_000052_channel_scans".to_string()
         ]
     );
     messaging_migration::MemberNotificationsMigrator::up(&db.conn, None)
@@ -272,7 +276,9 @@ async fn the_member_notification_history_is_separate_so_a_rollback_still_starts(
             "m20261218_000046_events".to_string(),
             "m20261219_000047_channels_complete".to_string(),
             "m20261220_000048_communities".to_string(),
-            "m20261221_000049_status_replies".to_string()
+            "m20261221_000049_status_replies".to_string(),
+            "m20261223_000051_event_exceptions".to_string(),
+            "m20261224_000052_channel_scans".to_string()
         ]
     );
     messaging_migration::MemberNotificationsMigrator::up(&db.conn, None)
@@ -297,7 +303,9 @@ async fn the_member_notification_history_is_separate_so_a_rollback_still_starts(
             "m20261218_000046_events".to_string(),
             "m20261219_000047_channels_complete".to_string(),
             "m20261220_000048_communities".to_string(),
-            "m20261221_000049_status_replies".to_string()
+            "m20261221_000049_status_replies".to_string(),
+            "m20261223_000051_event_exceptions".to_string(),
+            "m20261224_000052_channel_scans".to_string()
         ]
     );
     // What the previous image checks is untouched by this history.
@@ -470,7 +478,9 @@ async fn the_admin_operations_history_is_separate_and_rolls_back() {
             "m20261218_000046_events".to_string(),
             "m20261219_000047_channels_complete".to_string(),
             "m20261220_000048_communities".to_string(),
-            "m20261221_000049_status_replies".to_string()
+            "m20261221_000049_status_replies".to_string(),
+            "m20261223_000051_event_exceptions".to_string(),
+            "m20261224_000052_channel_scans".to_string()
         ]
     );
     messaging_migration::AdminOperationsMigrator::up(&db.conn, None)
@@ -586,7 +596,9 @@ async fn the_chat_organization_history_is_separate_and_rolls_back() {
             "m20261218_000046_events".to_string(),
             "m20261219_000047_channels_complete".to_string(),
             "m20261220_000048_communities".to_string(),
-            "m20261221_000049_status_replies".to_string()
+            "m20261221_000049_status_replies".to_string(),
+            "m20261223_000051_event_exceptions".to_string(),
+            "m20261224_000052_channel_scans".to_string()
         ]
     );
     messaging_migration::ChatOrganizationMigrator::up(&db.conn, None)
@@ -602,7 +614,9 @@ async fn the_chat_organization_history_is_separate_and_rolls_back() {
             "m20261218_000046_events".to_string(),
             "m20261219_000047_channels_complete".to_string(),
             "m20261220_000048_communities".to_string(),
-            "m20261221_000049_status_replies".to_string()
+            "m20261221_000049_status_replies".to_string(),
+            "m20261223_000051_event_exceptions".to_string(),
+            "m20261224_000052_channel_scans".to_string()
         ]
     );
     let tables = "SELECT count(*) FROM pg_tables WHERE tablename IN ('messaging_chat_lists',          'messaging_chat_list_items', 'messaging_polls', 'messaging_poll_votes')";
@@ -671,7 +685,8 @@ async fn the_events_history_is_separate_and_rolls_back() {
         vec![
             "m20261218_000046_events".to_string(),
             "m20261220_000048_communities".to_string(),
-            "m20261221_000049_status_replies".to_string()
+            "m20261221_000049_status_replies".to_string(),
+            "m20261223_000051_event_exceptions".to_string()
         ]
     );
     messaging_migration::EventsMigrator::up(&db.conn, None)
@@ -683,13 +698,18 @@ async fn the_events_history_is_separate_and_rolls_back() {
         .is_empty());
     let tables = "SELECT count(*) FROM pg_tables WHERE tablename IN ('messaging_events',                   'messaging_event_people', 'messaging_event_reminders', 'messaging_event_notices')";
     let event_purpose = "SELECT count(*) FROM pg_constraint WHERE conname = 'ck_messaging_social_media_purpose'                          AND pg_get_constraintdef(oid) LIKE '%EVENT%'";
+    let exceptions = "SELECT count(*) FROM pg_tables WHERE tablename IN ('messaging_event_exceptions',                       'messaging_event_occurrence_responses')";
+    let organization = "SELECT count(*) FROM information_schema.columns WHERE table_name = 'messaging_events'                         AND column_name = 'organization_id'";
     assert_eq!(count(&db, tables).await, 4);
     assert_eq!(count(&db, event_purpose).await, 1);
+    assert_eq!(count(&db, exceptions).await, 2);
+    assert_eq!(count(&db, organization).await, 1);
     messaging_migration::EventsMigrator::reset(&db.conn)
         .await
         .unwrap();
     assert_eq!(count(&db, tables).await, 0);
     assert_eq!(count(&db, event_purpose).await, 0);
+    assert_eq!(count(&db, exceptions).await, 0);
     // The Status / Channels history is untouched by the rollback.
     assert!(messaging_migration::social_pending(&db.conn)
         .await
