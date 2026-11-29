@@ -37,7 +37,7 @@ import { MessageOutbox, browserOutboxStorage, flushOutbox, type OutboxItem } fro
 import { reactionSegment } from "./routes";
 import { messagingRealtimeOrigin } from "./urls";
 import { browserDeviceLabel } from "@/lib/auth/device-label";
-import { KEY_PACKAGE_TARGET, WAITING_NOTE, beforeJoinNote, joinerEntry, keyPackagesToPublish, missingDevices, removalPlan } from "./e2ee-membership";
+import { KEY_PACKAGE_TARGET, WAITING_NOTE, afterCommitConflict, beforeJoinNote, joinerEntry, keyPackagesToPublish, mayCommit, missingDevices, mlsStateFingerprint, removalPlan } from "./e2ee-membership";
 import { inboxFlags, moveList, sortLists, type ChatListView, type InboxFlags } from "./chat-list";
 import { linkPreviewFor, managedPoll, richContent, richSummary, type RichContent, type RichPayload, type VoteRecord } from "./rich-content";
 import { conversationTitle, decodeGroupTitle, encodeGroupTitle, groupTitleFromRecords, isGroupTitleText, normalizeTitle } from "./conversation-title";
@@ -238,6 +238,23 @@ type MlsState = {
 /** A local group change (worker output) to submit to the Delivery Service. */
 type GroupChange = { commit: Uint8Array; epoch: number; welcome?: Uint8Array | null; groupInfo?: Uint8Array | null };
 
+/**
+ * A group change the Delivery Service refused with 409, after the current group state was
+ * fetched: what this device does next (afterCommitConflict). The commit itself was rolled
+ * back and is never resent as it is.
+ */
+class CommitRefused extends MessagingApiError {
+  constructor(e: MessagingApiError, readonly decision: "rejoin" | "catch-up" | "stop") {
+    super(e.status, e.code, e.reason, e.message);
+    this.name = "CommitRefused";
+  }
+}
+
+/** Per device: chats whose last commit was refused, with the group state it was refused at. */
+const MLS_REFUSALS_KEY = "cfmeet.messaging.mls-refusals.v1.";
+/** At most this many refusals are remembered per device (oldest dropped). */
+const MAX_REMEMBERED_REFUSALS = 200;
+
 /** An external commit the worker stopped at: its joining device must be verified first. */
 type PendingJoiner = { deviceId: string; sequence: number; senderPrincipalId: string };
 
@@ -425,6 +442,14 @@ export class MessagingEngine {
   private joinAttempts = new Map<string, number>();
   /** Chats whose join waits on a member device to commit removals first (retried slowly). */
   private joinBlocked = new Set<string>();
+  /**
+   * Per chat: the server group state (mlsStateFingerprint) at which this device's last commit
+   * was refused (409). Nothing is committed again while the state is the same, also after a
+   * page reload (kept in localStorage per device): no stale commit on every page load.
+   */
+  private refusals: { deviceId: string; byChat: Map<string, string> } | null = null;
+  /** Per chat: commits refused in a row (a second refusal stops instead of catching up again). */
+  private conflicts = new Map<string, number>();
   /** Per chat: when this device last published a missing GroupInfo. */
   private groupInfoChecks = new Map<string, number>();
   /** Per chat this device is not (yet) in: the latest messages, shown as placeholders. */
@@ -772,8 +797,9 @@ export class MessagingEngine {
    * the Delivery Service accepts it. A server that does not take GroupInfos yet (an
    * older image) gets the same commit without it.
    */
-  private async submitChange(conv: ServerConversation, out: GroupChange, extra: { welcomed?: string[]; removed?: string[] } = {}): Promise<void> {
+  private async submitChange(conv: ServerConversation, out: GroupChange, extra: { welcomed?: string[]; removed?: string[]; external?: boolean } = {}): Promise<void> {
     const c = this.crypto!;
+    const id = conv.conversationId;
     const body = {
       clientMessageId: uuid(),
       deviceId: this.snapshot.deviceId,
@@ -782,7 +808,7 @@ export class MessagingEngine {
       ...(out.welcome && extra.welcomed?.length ? { welcome: b64u.enc(out.welcome), welcomeDeviceIds: extra.welcomed } : {}),
       ...(extra.removed ? { removedDeviceIds: extra.removed } : {}),
     };
-    const path = `v1/conversations/${conv.conversationId}/mls/commits`;
+    const path = `v1/conversations/${id}/mls/commits`;
     try {
       if (out.groupInfo) {
         try {
@@ -797,8 +823,88 @@ export class MessagingEngine {
       await c.call("confirm");
     } catch (e) {
       await c.call("rollback").catch(() => {});
+      if (e instanceof MessagingApiError && e.status === 409) throw await this.commitConflict(conv, e, !!extra.external);
       throw e;
     }
+    this.conflicts.delete(id);
+    this.forgetRefusal(id);
+  }
+
+  /**
+   * A 409 on a commit: fetch the CURRENT group state and decide (afterCommitConflict) between
+   * joining again from the new GroupInfo, catching up, or stopping until the group moves on.
+   * Never a blind retry of the refused commit.
+   */
+  private async commitConflict(conv: ServerConversation, e: MessagingApiError, external: boolean): Promise<CommitRefused> {
+    const id = conv.conversationId;
+    const state = await this.mlsState(conv).catch(() => null);
+    const localEpoch = external ? null : await this.localEpoch(conv).catch(() => null);
+    const retried = (this.conflicts.get(id) ?? 0) > 0;
+    this.conflicts.set(id, (this.conflicts.get(id) ?? 0) + 1);
+    const decision = afterCommitConflict({ code: e.code, external, localEpoch, state, retried });
+    if (decision === "stop") {
+      this.conflicts.delete(id);
+      if (state) this.rememberRefusal(id, mlsStateFingerprint(state));
+    } else if (decision === "catch-up") {
+      this.scheduleSync(id);
+    }
+    return new CommitRefused(e, decision);
+  }
+
+  /** This device's epoch of the chat's group, or null when it does not hold the group. */
+  private async localEpoch(conv: ServerConversation): Promise<number | null> {
+    const c = this.crypto;
+    if (!c || !conv.encryption.mlsGroupId) return null;
+    const gid = b64u.dec(conv.encryption.mlsGroupId);
+    if (!(await c.call<boolean>("hasGroup", { groupId: gid }))) return null;
+    const epoch = Number(await c.call<number>("epoch", { groupId: gid }));
+    return Number.isFinite(epoch) ? epoch : null;
+  }
+
+  /** The refusal store of this device (loaded once from localStorage). */
+  private refusalStore(): Map<string, string> {
+    const deviceId = this.snapshot.deviceId ?? "";
+    if (this.refusals?.deviceId === deviceId) return this.refusals.byChat;
+    let byChat = new Map<string, string>();
+    try {
+      const raw = typeof window !== "undefined" ? window.localStorage?.getItem(MLS_REFUSALS_KEY + deviceId) : null;
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === "object") {
+        byChat = new Map(Object.entries(parsed as Record<string, unknown>).filter((x): x is [string, string] => typeof x[1] === "string"));
+      }
+    } catch {
+      // No storage: refusals are remembered for this page only.
+    }
+    this.refusals = { deviceId, byChat };
+    return byChat;
+  }
+
+  private saveRefusals(): void {
+    const store = this.refusalStore();
+    try {
+      if (typeof window === "undefined" || !window.localStorage) return;
+      const key = MLS_REFUSALS_KEY + (this.snapshot.deviceId ?? "");
+      if (store.size) window.localStorage.setItem(key, JSON.stringify(Object.fromEntries(store)));
+      else window.localStorage.removeItem(key);
+    } catch {
+      // Best effort: without storage a refusal is remembered for this page only.
+    }
+  }
+
+  private refusedAt(conversationId: string): string | null {
+    return this.refusalStore().get(conversationId) ?? null;
+  }
+
+  private rememberRefusal(conversationId: string, fingerprint: string): void {
+    const store = this.refusalStore();
+    store.delete(conversationId);
+    store.set(conversationId, fingerprint);
+    while (store.size > MAX_REMEMBERED_REFUSALS) store.delete(store.keys().next().value!);
+    this.saveRefusals();
+  }
+
+  private forgetRefusal(conversationId: string): void {
+    if (this.refusalStore().delete(conversationId)) this.saveRefusals();
   }
 
   private mlsState(conv: ServerConversation): Promise<MlsState> {
@@ -851,20 +957,34 @@ export class MessagingEngine {
     await this.checkWelcomes().catch(() => {});
     const joined = await this.withMlsLock(async () => {
       if (await c.call<boolean>("hasGroup", { groupId: gid })) return true;
-      const state = await this.mlsState(conv);
-      if (!state.groupInfo) return false;
-      const out = await c.call<GroupChange>("externalJoin", { groupId: gid, groupInfo: b64u.dec(state.groupInfo) });
-      try {
-        await this.submitChange(conv, out);
-      } catch (e) {
-        // Another commit won this epoch: retried soon. Signed-out devices still in the group
-        // must be removed by a member's device first: that can take a long time (nobody may be
-        // online), so it is retried slowly instead of every few seconds.
-        if (e instanceof MessagingApiError && e.code === "MLS_REKEY_REQUIRED") this.joinBlocked.add(id);
+      let state = await this.mlsState(conv);
+      // A join refused at this very group state (e.g. removals a member's device must commit
+      // first) is not sent again, also not after a reload, until the group moves on.
+      if (!mayCommit({ external: true, localEpoch: null, state, refusedAt: this.refusedAt(id) })) {
+        if (this.refusedAt(id)) this.joinBlocked.add(id);
         return false;
       }
-      this.joinBlocked.delete(id);
-      return true;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const out = await c.call<GroupChange>("externalJoin", { groupId: gid, groupInfo: b64u.dec(state.groupInfo!) });
+        try {
+          await this.submitChange(conv, out, { external: true });
+          this.joinBlocked.delete(id);
+          return true;
+        } catch (e) {
+          // Another join won this epoch: join once more from the NEW GroupInfo. Otherwise
+          // (signed-out devices still in the group must be removed by a member's device
+          // first; nobody may be online for a long time) stop: retried slowly, and only once
+          // the group state has changed.
+          if (!(e instanceof CommitRefused)) return false;
+          if (e.decision !== "rejoin") {
+            this.joinBlocked.add(id);
+            return false;
+          }
+          state = await this.mlsState(conv);
+          if (!mayCommit({ external: true, localEpoch: null, state })) return false;
+        }
+      }
+      return false;
     });
     if (joined) {
       this.joinAttempts.delete(id);
@@ -887,7 +1007,8 @@ export class MessagingEngine {
     this.groupInfoChecks.set(id, Date.now());
     const gid = b64u.dec(conv.encryption.mlsGroupId!);
     await this.withMlsLock(async () => {
-      if (Number(await c.call<number>("epoch", { groupId: gid })) !== state.mlsEpoch) return;
+      const localEpoch = Number(await c.call<number>("epoch", { groupId: gid }));
+      if (!mayCommit({ external: false, localEpoch, state, refusedAt: this.refusedAt(id) })) return;
       const out = await c.call<GroupChange>("updateKeys", { groupId: gid });
       // Another member's device may publish first (its commit wins the epoch): fine.
       await this.submitChange(conv, out, { removed: [] }).catch(() => {});
@@ -2093,9 +2214,9 @@ export class MessagingEngine {
     const gid = b64u.dec(conv.encryption.mlsGroupId);
     await this.withMlsLock(async () => {
       if (!(await c.call<boolean>("hasGroup", { groupId: gid }))) return;
-      if (Number(await c.call<number>("epoch", { groupId: gid })) !== state.mlsEpoch) return;
+      const localEpoch = Number(await c.call<number>("epoch", { groupId: gid }));
       const plan = removalPlan(pending, new Set(await c.call<string[]>("members", { groupId: gid })), this.snapshot.deviceId);
-      if (!plan) return;
+      if (!plan || !mayCommit({ external: false, localEpoch, state, refusedAt: this.refusedAt(conv.conversationId), removes: plan.attest })) return;
       const out = plan.remove.length
         ? await c.call<GroupChange>("removeDevices", { groupId: gid, deviceIds: plan.remove })
         : await c.call<GroupChange>("updateKeys", { groupId: gid });
@@ -2180,6 +2301,11 @@ export class MessagingEngine {
       const inTree = new Set(await c.call<string[]>("members", { groupId: gid }));
       const wanted = deviceIds.filter((d) => !inTree.has(d) && d !== this.snapshot.deviceId);
       if (!wanted.length) return false;
+      // Only in the server's current epoch, with no removal pending (a commit without it is
+      // refused) and not at a group state that already refused this device's commit: a device
+      // whose local group fell behind never posts a stale commit (on every page load).
+      const state = await this.mlsState(conv).catch(() => null);
+      if (!mayCommit({ external: false, localEpoch: await this.localEpoch(conv), state, refusedAt: this.refusedAt(conv.conversationId) })) return false;
       const path = `v1/conversations/${conv.conversationId}/mls/key-package-claims`;
       type Claim = { keyPackages: { principalId: string; deviceId: string; keyPackage: string }[] };
       const claim = await relay<Claim>("POST", path, { principalIds: principals, deviceIds: wanted }).catch((e) =>

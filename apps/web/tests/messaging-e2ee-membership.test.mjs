@@ -9,11 +9,14 @@ import {
   KEY_PACKAGE_TARGET,
   BEFORE_JOIN_PREVIEW,
   WAITING_PREVIEW,
+  afterCommitConflict,
   beforeJoinNote,
   chatPreview,
   joinerEntry,
   keyPackagesToPublish,
+  mayCommit,
   missingDevices,
+  mlsStateFingerprint,
   removalPlan,
   sentBeforeJoin,
 } from "../src/lib/messaging/e2ee-membership.ts";
@@ -107,4 +110,56 @@ test("the chat list never shows a blank bar for a private message", () => {
   assert.equal(chatPreview({ e2ee: false, groupReady: false, loaded: false, latest: undefined, summary: { ...summary, attachmentCount: 1 } }), "Attachment");
   assert.equal(chatPreview({ e2ee: true, groupReady: false, loaded: false, latest: undefined, summary: { ...summary, lifecycle: "DELETED" } }), "Message deleted");
   assert.equal(chatPreview({ e2ee: true, groupReady: false, loaded: false, latest: undefined, summary: null }), "No messages yet");
+});
+
+// Production: one encrypted group answered 409 to the same commit on every page load. A 409
+// now leads to the current group state, and from there to joining again, catching up or
+// stopping; a commit the server is certain to refuse is never built or sent.
+test("a refused MLS commit is never retried blindly", () => {
+  const state = (extra = {}) => ({ mlsEpoch: 7, pendingRemovals: [], groupInfo: "GI", groupInfoEpoch: 7, ...extra });
+  const pending = state({ pendingRemovals: [{ deviceId: "dev-old" }] });
+
+  // The fingerprint names the epoch and the pending removals, in a stable order.
+  assert.equal(mlsStateFingerprint(state()), "7:");
+  assert.equal(
+    mlsStateFingerprint(state({ pendingRemovals: [{ deviceId: "b" }, { deviceId: "a" }] })),
+    mlsStateFingerprint(state({ pendingRemovals: [{ deviceId: "a" }, { deviceId: "b" }] })),
+  );
+
+  // Before committing: a member device commits only in the server's current epoch.
+  assert.equal(mayCommit({ external: false, localEpoch: 7, state: state() }), true);
+  assert.equal(mayCommit({ external: false, localEpoch: 5, state: state() }), false, "a local group behind the server never commits");
+  assert.equal(mayCommit({ external: false, localEpoch: null, state: state() }), false);
+  assert.equal(mayCommit({ external: false, localEpoch: 7, state: null }), false, "no state, no commit");
+  // ...and carries every pending removal.
+  assert.equal(mayCommit({ external: false, localEpoch: 7, state: pending }), false);
+  assert.equal(mayCommit({ external: false, localEpoch: 7, state: pending, removes: ["dev-old"] }), true);
+  // An external join needs the current epoch's GroupInfo.
+  assert.equal(mayCommit({ external: true, localEpoch: null, state: state() }), true);
+  assert.equal(mayCommit({ external: true, localEpoch: null, state: state({ groupInfo: null }) }), false);
+  assert.equal(mayCommit({ external: true, localEpoch: null, state: state({ groupInfoEpoch: 6 }) }), false);
+  // A state that already refused this device's commit refuses it again: nothing is sent
+  // (also after a reload) until the group moves on.
+  const refusedAt = mlsStateFingerprint(pending);
+  assert.equal(mayCommit({ external: true, localEpoch: null, state: pending, refusedAt }), false);
+  assert.equal(mayCommit({ external: true, localEpoch: null, state: state({ mlsEpoch: 8, groupInfoEpoch: 8 }), refusedAt }), true, "a new epoch allows one new attempt");
+  assert.equal(mayCommit({ external: false, localEpoch: 7, state: pending, refusedAt, removes: ["dev-old"] }), false);
+
+  // After a 409, with the state fetched again:
+  const after = (extra) => afterCommitConflict({ code: "EPOCH_MISMATCH", external: false, localEpoch: 7, state: state(), retried: false, ...extra });
+  // another join won the epoch: join once more from the new GroupInfo;
+  assert.equal(after({ external: true, localEpoch: null, state: state({ mlsEpoch: 8, groupInfoEpoch: 8 }) }), "rejoin");
+  // ...but not without a current GroupInfo, never twice, never while removals block joins;
+  assert.equal(after({ external: true, localEpoch: null, state: state({ mlsEpoch: 8, groupInfoEpoch: 7 }) }), "stop");
+  assert.equal(after({ external: true, localEpoch: null, retried: true }), "stop");
+  assert.equal(after({ external: true, localEpoch: null, code: "MLS_REKEY_REQUIRED", state: pending }), "stop");
+  // a member device behind the server catches up first (the refused commit is not resent);
+  assert.equal(after({ localEpoch: 6 }), "catch-up");
+  // removals pending in its own epoch: catch up (the sync commits them);
+  assert.equal(after({ code: "MLS_REKEY_REQUIRED", state: pending }), "catch-up");
+  // a second refusal in a row, no state, or nothing to catch up with: stop.
+  assert.equal(after({ localEpoch: 6, retried: true }), "stop");
+  assert.equal(after({ state: null }), "stop");
+  assert.equal(after({ localEpoch: 7 }), "stop");
+  assert.equal(after({ code: "MLS_REKEY_REQUIRED", localEpoch: 5, state: pending }), "stop");
 });
