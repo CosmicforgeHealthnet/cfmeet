@@ -325,7 +325,10 @@ pub async fn sweep(state: &AppState) -> Result<(u64, u64)> {
     };
     // ADR 0072: due scheduled channel posts, follower-count drift.
     channels::sweep(state).await?;
+    // ADR 0072 (amended): channel documents waiting for a malware scan (fail closed).
+    media::scan_due(state, now, 50).await?;
     let media = media::purge_unused(state, now, 200).await?;
     notices::maintain(state, 500).await?;
+    channels::notices::maintain(state, 500).await?;
     Ok((statuses, media))
 }

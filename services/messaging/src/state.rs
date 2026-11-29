@@ -82,6 +82,10 @@ pub struct AppState {
     /// Service (`MESSAGING_COMMUNITY_NOTICES=on` with `CF_NOTIFICATIONS_BASE_URL`; default off:
     /// nothing is written).
     pub community_notices: bool,
+    /// ADR 0072 (amended): "a channel you follow posted" notices for the Notification
+    /// Service (`MESSAGING_CHANNEL_NOTICES=on` with `CF_NOTIFICATIONS_BASE_URL`; default off:
+    /// nothing is written).
+    pub channel_notices: bool,
 }
 
 impl AppState {
@@ -127,6 +131,7 @@ impl AppState {
             status_notices: false,
             event_notices: false,
             community_notices: false,
+            channel_notices: false,
         }
     }
 

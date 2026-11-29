@@ -91,6 +91,13 @@ struct World {
 }
 
 async fn world() -> Option<World> {
+    world_with(|_| {}).await
+}
+
+/// A world whose service state is adjusted first (scanner, notice switches).
+async fn world_with(
+    configure: impl FnOnce(&mut messaging::state::AppState) + 'static,
+) -> Option<World> {
     let hub = Hub::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -109,6 +116,7 @@ async fn world() -> Option<World> {
     let s = store.clone();
     let mut h = Harness::build(move |state| {
         state.storage = s;
+        configure(state);
     })
     .await?;
     let c = h.customer(ALL_SCOPES);
@@ -1395,4 +1403,351 @@ async fn verification_and_moderation_come_only_from_the_admin_bridge() {
         )
         .await;
     assert_eq!(other.status.as_u16(), 404, "{}", other.text);
+}
+
+// --------------------------------------------- new-post notices (ADR 0072, amended)
+
+/// The Notification Service's I1, recorded: every envelope is accepted.
+#[derive(Default)]
+struct RecordingSink {
+    events: Mutex<Vec<Value>>,
+}
+
+#[async_trait::async_trait]
+impl messaging::notification_publications::NotificationEventSink for RecordingSink {
+    async fn ingest(
+        &self,
+        events: &[Value],
+        _shadow: bool,
+    ) -> Result<
+        Vec<messaging::notification_publications::IngestResult>,
+        messaging::notification_publications::PublishFailure,
+    > {
+        self.events.lock().unwrap().extend(events.iter().cloned());
+        Ok(events
+            .iter()
+            .map(|e| messaging::notification_publications::IngestResult {
+                event_id: e["eventId"].as_str().unwrap().to_string(),
+                outcome: "ACCEPTED".into(),
+                reason: None,
+            })
+            .collect())
+    }
+}
+
+impl World {
+    /// Gives `who` a CF Meet account reference (a NATIVE_CF_USER of the personal scope).
+    fn account(&self, who: Uuid) -> String {
+        let reference = format!("cfmeet-user:{}", Uuid::new_v4());
+        self.h.principals.native.lock().unwrap().insert(
+            (self.c.context.scope.environment_id, who),
+            reference.clone(),
+        );
+        reference
+    }
+    async fn notices(&self, post: &str) -> i64 {
+        self.h
+            .scalar(&format!(
+                "SELECT count(*) FROM messaging_channel_notices WHERE post_id = '{post}'"
+            ))
+            .await
+    }
+}
+
+#[tokio::test]
+async fn new_posts_notify_followers_who_have_not_muted_the_channel() {
+    let Some(w) = world_with(|s| s.channel_notices = true).await else {
+        return;
+    };
+    let (owner, admin, reader, muted, blocker, leaver) = (
+        w.person(),
+        w.person(),
+        w.person(),
+        w.person(),
+        w.person(),
+        w.person(),
+    );
+    w.hub.connect(owner, admin);
+    let id = w.channel(owner, json!({ "name": "Morning brief" })).await;
+    let r = w
+        .put(
+            owner,
+            &format!("/v1/messaging/channels/{id}/admins/{admin}"),
+            Some(json!({ "canPost": true, "canEdit": false, "canManageAdmins": false })),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    for who in [admin, reader, muted, blocker, leaver] {
+        w.put(who, &format!("/v1/messaging/channels/{id}/follow"), None)
+            .await;
+    }
+    let m = w
+        .put(muted, &format!("/v1/messaging/channels/{id}/mute"), None)
+        .await;
+    assert_eq!(m.json["muted"], true, "{}", m.text);
+    let b = w
+        .post(
+            blocker,
+            "/v1/messaging/blocks",
+            json!({ "principalId": owner }),
+        )
+        .await;
+    assert_eq!(b.status.as_u16(), 201, "{}", b.text);
+
+    // The owner posts: the reader and the leaver are told; never the muted follower, the
+    // follower who blocked the owner, the admin or the author.
+    let first = w.text_post(owner, &id, "good morning").await;
+    assert_eq!(w.notices(&first).await, 2);
+    let to = |p: Uuid| {
+        format!(
+            "SELECT count(*) FROM messaging_channel_notices WHERE post_id = '{first}' AND principal_id = '{p}'"
+        )
+    };
+    for (who, expected) in [
+        (reader, 1),
+        (leaver, 1),
+        (muted, 0),
+        (blocker, 0),
+        (admin, 0),
+        (owner, 0),
+    ] {
+        assert_eq!(w.h.scalar(&to(who)).await, expected);
+    }
+    // An admin's post never notifies its author either.
+    let by_admin = w.text_post(admin, &id, "from the desk").await;
+    assert_eq!(w.notices(&by_admin).await, 2);
+
+    // The relay: one envelope per follower, ids only, to the CF Meet account. The leaver
+    // unfollowed before it ran: skipped.
+    let reader_ref = w.account(reader);
+    w.account(leaver);
+    let u = w
+        .call(
+            Method::DELETE,
+            leaver,
+            &format!("/v1/messaging/channels/{id}/follow"),
+            None,
+        )
+        .await;
+    assert!(u.status.is_success(), "{}", u.text);
+    let sink = RecordingSink::default();
+    messaging::social::channels::notices::relay_due(&w.h.state, &sink, 100)
+        .await
+        .unwrap();
+    let events = sink.events.lock().unwrap().clone();
+    assert_eq!(events.len(), 2, "{events:#?}");
+    for e in &events {
+        conforms("notifications/events/v1.schema.json", e);
+        assert_eq!(e["eventType"], "messaging.channel.post_published");
+        assert_eq!(e["subject"]["kind"], "CHANNEL");
+        assert_eq!(e["subject"]["id"], json!(id));
+        assert_eq!(e["data"]["channelId"], json!(id));
+        assert_eq!(e["recipients"][0]["ref"], json!(reader_ref));
+    }
+    let posts: HashSet<String> = events
+        .iter()
+        .map(|e| e["data"]["postId"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(posts, HashSet::from([first.clone(), by_admin.clone()]));
+    assert_eq!(
+        w.h.scalar("SELECT count(*) FROM messaging_channel_notices WHERE state = 'ACKED'")
+            .await,
+        2
+    );
+    assert_eq!(
+        w.h.scalar(&format!(
+            "SELECT count(*) FROM messaging_channel_notices WHERE state = 'SKIPPED' AND principal_id = '{leaver}'"
+        ))
+        .await,
+        2
+    );
+
+    // A scheduled post notifies when the sweep publishes it, not before.
+    let at = w.h.now() + Duration::minutes(5);
+    let s = w
+        .post(
+            owner,
+            &format!("/v1/messaging/channels/{id}/posts"),
+            json!({ "text": "later", "publishAt": at.to_rfc3339() }),
+        )
+        .await;
+    assert_eq!(s.status.as_u16(), 201, "{}", s.text);
+    let later = s.json["postId"].as_str().unwrap().to_string();
+    assert_eq!(w.notices(&later).await, 0);
+    w.h.clock.advance(Duration::minutes(6));
+    messaging::social::sweep(&w.h.state).await.unwrap();
+    assert_eq!(w.notices(&later).await, 1);
+}
+
+#[tokio::test]
+async fn nothing_is_written_while_channel_notices_are_off() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (owner, reader) = (w.person(), w.person());
+    let id = w.channel(owner, json!({ "name": "Quiet" })).await;
+    w.put(reader, &format!("/v1/messaging/channels/{id}/follow"), None)
+        .await;
+    let post = w.text_post(owner, &id, "hello").await;
+    assert_eq!(w.notices(&post).await, 0);
+}
+
+// ------------------------------------------ document malware scans (ADR 0072, amended)
+
+/// A scanner whose verdict the test controls (the double of tests/attachments.rs).
+struct ScriptedScanner {
+    verdict: Mutex<messaging::attachments::scanner::ScanOutcome>,
+    calls: std::sync::atomic::AtomicUsize,
+}
+
+impl ScriptedScanner {
+    fn new(v: messaging::attachments::scanner::ScanOutcome) -> Arc<Self> {
+        Arc::new(Self {
+            verdict: Mutex::new(v),
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        })
+    }
+    fn set(&self, v: messaging::attachments::scanner::ScanOutcome) {
+        *self.verdict.lock().unwrap() = v;
+    }
+    fn calls(&self) -> usize {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+#[async_trait::async_trait]
+impl messaging::attachments::scanner::AttachmentScanner for ScriptedScanner {
+    fn engine(&self) -> &'static str {
+        "scripted-test"
+    }
+    async fn scan(&self, _bytes: &[u8]) -> messaging::attachments::scanner::ScanOutcome {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.verdict.lock().unwrap().clone()
+    }
+}
+
+#[tokio::test]
+async fn channel_documents_are_unreadable_until_scanned_clean() {
+    use cf_object_storage::ObjectStore;
+    use messaging::attachments::scanner::ScanOutcome;
+    let scanner = ScriptedScanner::new(ScanOutcome::Unavailable("down".into()));
+    let sc = scanner.clone();
+    let Some(w) = world_with(move |s| s.scanner = sc).await else {
+        return;
+    };
+    let (owner, follower) = (w.person(), w.person());
+    let id = w.channel(owner, json!({ "name": "Reports" })).await;
+    w.put(
+        follower,
+        &format!("/v1/messaging/channels/{id}/follow"),
+        None,
+    )
+    .await;
+    let pdf = b"%PDF-1.7\n1 0 obj\n".repeat(20);
+    let upload = json!({ "kind": "DOCUMENT", "contentType": "application/pdf", "sizeBytes": pdf.len(), "fileName": "q3.pdf" });
+    // The scanner is unavailable: the document stays PENDING (fail closed) but can be posted.
+    let doc = w.upload(owner, upload.clone(), &pdf).await;
+    assert_eq!(scanner.calls(), 1);
+    let m = w
+        .get(owner, &format!("/v1/messaging/channels/media/{doc}"))
+        .await;
+    assert_eq!(m.json["scanStatus"], "PENDING", "{}", m.text);
+    let p = w
+        .post(
+            owner,
+            &format!("/v1/messaging/channels/{id}/posts"),
+            json!({ "mediaId": doc }),
+        )
+        .await;
+    assert_eq!(p.status.as_u16(), 201, "{}", p.text);
+    assert_eq!(p.json["media"]["scanStatus"], "PENDING");
+    assert_eq!(p.json["mediaRemoved"], false);
+    let grants = format!("/v1/messaging/channels/media/{doc}/download-grants");
+    for who in [follower, owner] {
+        let g = w.post(who, &grants, json!({})).await;
+        assert_eq!(g.status.as_u16(), 404, "{}", g.text);
+    }
+    // Still unavailable at the retry: still PENDING, still unreadable.
+    w.h.clock.advance(Duration::minutes(2));
+    messaging::social::sweep(&w.h.state).await.unwrap();
+    assert_eq!(scanner.calls(), 2);
+    assert_eq!(
+        w.post(follower, &grants, json!({})).await.status.as_u16(),
+        404
+    );
+    // Clean at the next retry: readable.
+    scanner.set(ScanOutcome::Clean);
+    w.h.clock.advance(Duration::minutes(5));
+    messaging::social::sweep(&w.h.state).await.unwrap();
+    let g = w.post(follower, &grants, json!({})).await;
+    assert_eq!(g.status.as_u16(), 200, "{}", g.text);
+    let posts = w
+        .get(follower, &format!("/v1/messaging/channels/{id}/posts"))
+        .await;
+    assert_eq!(
+        posts.json["posts"][0]["media"]["scanStatus"], "CLEAN",
+        "{}",
+        posts.text
+    );
+
+    // Infected when it completes: refused.
+    scanner.set(ScanOutcome::Infected("Eicar-Test-Signature".into()));
+    let bad = w.upload(owner, upload.clone(), &pdf).await;
+    let m = w
+        .get(owner, &format!("/v1/messaging/channels/media/{bad}"))
+        .await;
+    assert_eq!(m.json["scanStatus"], "INFECTED", "{}", m.text);
+    let refused = w
+        .post(
+            owner,
+            &format!("/v1/messaging/channels/{id}/posts"),
+            json!({ "mediaId": bad }),
+        )
+        .await;
+    assert_eq!(
+        (refused.status.as_u16(), refused.reason()),
+        (422, "MALWARE_DETECTED"),
+        "{}",
+        refused.text
+    );
+
+    // Posted while PENDING, then found infected: the post shows a removed placeholder and
+    // the bytes are gone.
+    scanner.set(ScanOutcome::Unavailable("down".into()));
+    let late = w.upload(owner, upload, &pdf).await;
+    let lp = w
+        .post(
+            owner,
+            &format!("/v1/messaging/channels/{id}/posts"),
+            json!({ "mediaId": late }),
+        )
+        .await;
+    assert_eq!(lp.status.as_u16(), 201, "{}", lp.text);
+    let late_post = lp.json["postId"].as_str().unwrap().to_string();
+    scanner.set(ScanOutcome::Infected("Eicar-Test-Signature".into()));
+    w.h.clock.advance(Duration::minutes(2));
+    messaging::social::sweep(&w.h.state).await.unwrap();
+    let posts = w
+        .get(follower, &format!("/v1/messaging/channels/{id}/posts"))
+        .await;
+    let shown = posts.json["posts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["postId"] == json!(late_post))
+        .cloned()
+        .unwrap();
+    assert_eq!(shown["media"], Value::Null, "{shown}");
+    assert_eq!(shown["mediaRemoved"], true);
+    assert_eq!(shown["kind"], "DOCUMENT");
+    let g = w
+        .post(
+            owner,
+            &format!("/v1/messaging/channels/media/{late}/download-grants"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(g.status.as_u16(), 404, "{}", g.text);
+    let key = messaging::social::media::object_key(w.c.context.scope.environment_id, late, 0);
+    assert!(w.store.head(&key).await.unwrap().is_none());
 }

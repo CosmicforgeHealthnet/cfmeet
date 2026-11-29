@@ -33,6 +33,8 @@ export type Sort = "POPULAR" | "TRENDING" | "NEW" | "VERIFIED";
 export interface WireMedia {
   mediaId: string; kind: "IMAGE" | "VIDEO" | "AUDIO" | "DOCUMENT"; contentType: string; sizeBytes: number;
   partBytes: number; partCount: number; durationMs: number | null; complete: boolean; fileName?: string;
+  /** ADR 0072 (amended): a document is readable only once the malware scan says CLEAN. */
+  scanStatus?: "NOT_REQUIRED" | "PENDING" | "CLEAN" | "INFECTED";
 }
 export interface LinkPreview { url: string; title: string | null; description: string | null; siteName: string | null }
 export interface PollOption { index: number; text: string; votes: number }
@@ -40,6 +42,8 @@ export interface Poll { question: string; multiple: boolean; options: PollOption
 export interface Post {
   postId: string; channelId: string; state: "PUBLISHED" | "SCHEDULED"; kind: PostKind; text: string | null;
   media: WireMedia | null; linkPreview: LinkPreview | null; poll: Poll | null; createdAt: string; publishAt?: string;
+  /** The post's document failed the malware scan and was removed (`media` is null). */
+  mediaRemoved?: boolean;
   edited: boolean; editedAt?: string | null; pinned: boolean; pinnedAt?: string | null;
   reactions: { emoji: string; count: number }[]; myReaction: string | null; starred: boolean; viewCount: number | null; mine?: boolean;
 }
