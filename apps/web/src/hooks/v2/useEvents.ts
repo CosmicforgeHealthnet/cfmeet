@@ -84,7 +84,9 @@ export function useEventChanged() {
 export function useRespond(eventId: string) {
   const changed = useEventChanged();
   return useMutation({
-    mutationFn: (response: RsvpResponse) => eventsService.respond(eventId, response),
+    /** `occurrenceStartsAt`: the answer is for that date only ("This event"). */
+    mutationFn: ({ response, occurrenceStartsAt }: { response: RsvpResponse; occurrenceStartsAt?: string | null }) =>
+      eventsService.respond(eventId, response, occurrenceStartsAt),
     onSuccess: (event) => changed(event),
   });
 }

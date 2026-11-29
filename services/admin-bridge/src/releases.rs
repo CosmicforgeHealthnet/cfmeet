@@ -81,6 +81,7 @@ pub const RELEASE_OPERATIONS: &[&str] = &[
     "activate-public-internal-denial",
     "activate-client-address-limits",
     "activate-account-privacy",
+    "activate-organization-events",
     "activate-database-pools",
     "activate-database-capacity",
     "activate-local-send-policy",

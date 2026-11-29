@@ -1,12 +1,17 @@
-//! Events (ADR 0071): personal and conversation events with RSVP, co-organizers,
-//! invitations, per-person reminders, server-side recurrence, ICS export and a link to a
-//! CF Meet meeting (Messaging never schedules meetings itself).
+//! Events (ADR 0071): personal, conversation, community and organization events with
+//! RSVP, co-organizers, invitations, per-person reminders, server-side recurrence with
+//! per-occurrence exceptions, ICS export and a link to a CF Meet meeting (Messaging never
+//! schedules meetings itself).
 //!
 //! * One gate, [`visible`]: the organizer; for a PERSONAL event the people on it (no
 //!   Messaging block with the organizer); for a CONVERSATION event the conversation's ACTIVE
 //!   members; for a COMMUNITY event the community's ACTIVE members (asked of
-//!   [`crate::communities`]), all decided live. Anything else is `404 NOT_FOUND`.
-//! * [`recurrence`]: the RRULE subset, expanded in the event's IANA zone.
+//!   [`crate::communities`]); for an ORGANIZATION event the organization's ACTIVE members
+//!   (asked of the Organizations Service, [`organizations`]), all decided live. Anything
+//!   else is `404 NOT_FOUND`.
+//! * [`recurrence`]: the RRULE subset, expanded in the event's IANA zone;
+//!   [`exceptions`]: single occurrences moved, retitled or cancelled, and per-occurrence
+//!   answers.
 //! * [`ics`]: RFC 5545 export.
 //! * [`notices`]: invitation, cancellation and reminder notices for the Notification
 //!   Service (off by default) and the reminder worker.
@@ -14,9 +19,11 @@
 //! The module is named `calendar` because `crate::events` is Messaging's domain-event
 //! outbox. Event text is stored server-side; it is NOT end-to-end encrypted.
 
+pub mod exceptions;
 pub mod http;
 pub mod ics;
 pub mod notices;
+pub mod organizations;
 pub mod recurrence;
 
 use std::collections::{HashMap, HashSet};
@@ -27,7 +34,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
-use self::recurrence::{Recurrence, Series};
+use self::{
+    exceptions::{Exceptions, Expanded, Occurrence},
+    organizations::OrgMembership,
+    recurrence::{Recurrence, Series},
+};
 use crate::{
     communities,
     conversations::{access, service::rfc3339},
@@ -96,6 +107,7 @@ pub struct EventRow {
     pub scope: String,
     pub conversation_id: Option<Uuid>,
     pub community_id: Option<Uuid>,
+    pub organization_id: Option<Uuid>,
     pub title: String,
     pub description: Option<String>,
     pub location: Option<String>,
@@ -118,7 +130,7 @@ pub struct EventRow {
 }
 
 pub const COLUMNS: &str = "e.id, e.tenant_id, e.application_id, e.environment_id, e.organizer_principal_id, e.scope, \
-    e.conversation_id, e.community_id, e.title, e.description, e.location, e.kind, e.meeting_id, e.meeting_url, e.cover_media_id, \
+    e.conversation_id, e.community_id, e.organization_id, e.title, e.description, e.location, e.kind, e.meeting_id, e.meeting_url, e.cover_media_id, \
     e.starts_at, e.ends_at, e.time_zone, e.all_day, e.recurrence, e.series_ends_at, e.state, e.cancelled_at, \
     e.cancel_reason, e.version, e.created_at, e.updated_at";
 
@@ -220,8 +232,119 @@ async fn active_member<C: ConnectionTrait>(db: &C, conversation: Uuid, who: Uuid
         .is_some_and(|m| m.is_active()))
 }
 
+// ---------------------------------------------------------------------- organizations
+
+fn organizations_unavailable() -> Error {
+    Error::reason(ErrorCode::ServiceUnavailable, "ORGANIZATIONS_UNAVAILABLE")
+}
+
+/// The CF Meet accounts of `principals` (their Platform Access reference
+/// `cfmeet-user:<uuid>`); a principal that is not a CF Meet account is absent. Platform
+/// Access unreachable: `503`.
+async fn accounts_of(
+    state: &AppState,
+    ctx: &TrustedContext,
+    principals: &[Uuid],
+) -> Result<HashMap<Uuid, Uuid>> {
+    let refs = state
+        .principals
+        .native_user_references(&ctx.scope, principals)
+        .await
+        .map_err(|e| {
+            tracing::warn!(error = %e, "principal directory unavailable for organization events");
+            Error::code(ErrorCode::ServiceUnavailable)
+        })?;
+    Ok(refs
+        .into_iter()
+        .filter(|(p, _)| principals.contains(p))
+        .filter_map(|(p, r)| {
+            let r = crate::notifications::account_ref(&r)?;
+            let id =
+                Uuid::parse_str(r.strip_prefix(crate::notifications::ACCOUNT_REF_PREFIX)?).ok()?;
+            Some((p, id))
+        })
+        .collect())
+}
+
+/// `principal`'s ACTIVE membership of `organization`, asked of Organizations (fail closed:
+/// unconfigured or unreachable is `503`).
+async fn org_membership(
+    state: &AppState,
+    ctx: &TrustedContext,
+    principal: Uuid,
+    organization: Uuid,
+) -> Result<Option<OrgMembership>> {
+    let directory = state
+        .organizations
+        .as_ref()
+        .ok_or_else(organizations_unavailable)?;
+    let Some(account) = accounts_of(state, ctx, &[principal])
+        .await?
+        .remove(&principal)
+    else {
+        return Ok(None);
+    };
+    let found = directory
+        .memberships(account, Some(&[organization]))
+        .await
+        .map_err(|_| organizations_unavailable())?;
+    Ok(found
+        .into_iter()
+        .find(|m| m.organization_id == organization && m.active()))
+}
+
+/// The organizations whose events `me` may see in a list: none without Organizations, when
+/// the environment holds no organization event, or when Organizations can't answer (the
+/// list then leaves organization events out: fail closed, the rest of the list still works).
+async fn my_organizations(state: &AppState, ctx: &TrustedContext, me: Uuid) -> Result<Vec<Uuid>> {
+    let Some(directory) = state.organizations.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let any = db::scalar_i64(
+        &state.db,
+        "SELECT count(*) FROM (SELECT 1 FROM messaging_events WHERE environment_id = $1 \
+           AND organization_id IS NOT NULL LIMIT 1) x",
+        vec![ctx.scope.environment_id.into()],
+    )
+    .await?;
+    if any == 0 {
+        return Ok(Vec::new());
+    }
+    let unavailable = || {
+        crate::metrics::inc(
+            "messaging_event_organization_reads_total",
+            &[("outcome", "unavailable")],
+        );
+        tracing::warn!(
+            "organization memberships unavailable: organization events are left out of the list"
+        );
+        Vec::new()
+    };
+    let account = match accounts_of(state, ctx, &[me]).await {
+        Ok(mut a) => match a.remove(&me) {
+            Some(a) => a,
+            None => return Ok(Vec::new()),
+        },
+        Err(_) => return Ok(unavailable()),
+    };
+    match directory.memberships(account, None).await {
+        Ok(m) => Ok(m
+            .into_iter()
+            .filter(|m| m.active())
+            .map(|m| m.organization_id)
+            .collect()),
+        Err(_) => Ok(unavailable()),
+    }
+}
+
 /// THE gate: the event and the caller's relation to it, or `404`.
-pub async fn gate<C: ConnectionTrait>(db: &C, row: &EventRow, me: Uuid) -> Result<Option<Access>> {
+pub async fn gate<C: ConnectionTrait>(
+    state: &AppState,
+    ctx: &TrustedContext,
+    db: &C,
+    row: &EventRow,
+    me: Uuid,
+) -> Result<Option<Access>> {
     let p = person(db, row.id, me).await?;
     let access = Access {
         role: if row.organizer_principal_id == me {
@@ -246,12 +369,17 @@ pub async fn gate<C: ConnectionTrait>(db: &C, row: &EventRow, me: Uuid) -> Resul
             Some(c) => communities::is_active_member(db, c, me).await?,
             None => false,
         },
+        "ORGANIZATION" => match row.organization_id {
+            Some(o) => org_membership(state, ctx, me, o).await?.is_some(),
+            None => false,
+        },
         _ => false,
     };
     Ok(ok.then_some(access))
 }
 
 pub async fn visible<C: ConnectionTrait>(
+    state: &AppState,
     db: &C,
     ctx: &TrustedContext,
     me: Uuid,
@@ -261,12 +389,15 @@ pub async fn visible<C: ConnectionTrait>(
     let row = load(db, ctx.scope.environment_id, id, lock)
         .await?
         .ok_or_else(not_found)?;
-    let access = gate(db, &row, me).await?.ok_or_else(not_found)?;
+    let access = gate(state, ctx, db, &row, me)
+        .await?
+        .ok_or_else(not_found)?;
     Ok((row, access))
 }
 
-/// The SQL condition "`$me` may see event `e`" (`env` / `me` are parameter numbers).
-fn visible_sql(env: usize, me: usize) -> String {
+/// The SQL condition "`$me` may see event `e`" (`env` / `me` / `orgs` are parameter
+/// numbers; `$orgs` is the `uuid[]` of the organizations whose events `me` may see).
+fn visible_sql(env: usize, me: usize, orgs: usize) -> String {
     format!(
         "e.environment_id = ${env} AND (e.organizer_principal_id = ${me} \
          OR (e.scope = 'PERSONAL' AND EXISTS (SELECT 1 FROM messaging_event_people vp WHERE vp.event_id = e.id AND vp.principal_id = ${me}) \
@@ -275,7 +406,8 @@ fn visible_sql(env: usize, me: usize) -> String {
                OR (vb.blocked_principal_id = ${me} AND vb.blocker_principal_id = e.organizer_principal_id)))) \
          OR (e.scope = 'CONVERSATION' AND EXISTS (SELECT 1 FROM messaging_conversation_members vm \
              WHERE vm.conversation_id = e.conversation_id AND vm.principal_id = ${me} AND vm.state = 'ACTIVE')) \
-         OR (e.scope = 'COMMUNITY' AND {community}))",
+         OR (e.scope = 'COMMUNITY' AND {community}) \
+         OR (e.scope = 'ORGANIZATION' AND e.organization_id = ANY(${orgs})))",
         community = communities::active_member_sql("e.community_id", &format!("${me}"))
     )
 }
@@ -283,10 +415,11 @@ fn visible_sql(env: usize, me: usize) -> String {
 /// Media `id` is the cover of an event `viewer` may see.
 pub async fn cover_readable(
     state: &AppState,
-    environment_id: Uuid,
+    ctx: &TrustedContext,
     viewer: Uuid,
     id: Uuid,
 ) -> Result<bool> {
+    let environment_id = ctx.scope.environment_id;
     let rows: Vec<EventRow> = db::all(
         &state.db,
         &format!(
@@ -296,7 +429,7 @@ pub async fn cover_readable(
     )
     .await?;
     for row in rows {
-        if gate(&state.db, &row, viewer).await?.is_some() {
+        if gate(state, ctx, &state.db, &row, viewer).await?.is_some() {
             return Ok(true);
         }
     }
@@ -497,11 +630,13 @@ fn people(ids: &[Uuid], me: Uuid, max: usize, what: &str) -> Result<Vec<Uuid>> {
     Ok(out)
 }
 
-/// Where an event belongs: its conversation (CONVERSATION) or community (COMMUNITY).
+/// Where an event belongs: its conversation (CONVERSATION), community (COMMUNITY) or
+/// organization (ORGANIZATION).
 #[derive(Debug, Clone, Copy)]
 struct Place {
     conversation: Option<Uuid>,
     community: Option<Uuid>,
+    organization: Option<Uuid>,
 }
 
 impl Place {
@@ -509,13 +644,45 @@ impl Place {
         Place {
             conversation: row.conversation_id,
             community: row.community_id,
+            organization: row.organization_id,
         }
     }
 }
 
+/// Whether every one of `ids` is a CF Meet account with an ACTIVE membership of
+/// `organization` (one resolution per person: callers pass at most the co-organizers).
+async fn all_org_members(
+    state: &AppState,
+    ctx: &TrustedContext,
+    organization: Uuid,
+    ids: &[Uuid],
+) -> Result<bool> {
+    let directory = state
+        .organizations
+        .as_ref()
+        .ok_or_else(organizations_unavailable)?;
+    let accounts = accounts_of(state, ctx, ids).await?;
+    for p in ids {
+        let Some(account) = accounts.get(p) else {
+            return Ok(false);
+        };
+        let found = directory
+            .memberships(*account, Some(&[organization]))
+            .await
+            .map_err(|_| organizations_unavailable())?;
+        if !found
+            .iter()
+            .any(|m| m.organization_id == organization && m.active())
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Everyone in `ids` may be put on an event of `scope` by `inviter`: their mutual,
-/// unblocked contacts (PERSONAL), ACTIVE members of the conversation (CONVERSATION) or of
-/// the community (COMMUNITY).
+/// unblocked contacts (PERSONAL), ACTIVE members of the conversation (CONVERSATION), of
+/// the community (COMMUNITY) or of the organization (ORGANIZATION, co-organizers only).
 async fn require_eligible(
     state: &AppState,
     ctx: &TrustedContext,
@@ -528,6 +695,10 @@ async fn require_eligible(
         return Ok(());
     }
     let ok = match (scope, place.conversation, place.community) {
+        ("ORGANIZATION", _, _) => match place.organization {
+            Some(o) => all_org_members(state, ctx, o, ids).await?,
+            None => false,
+        },
         ("COMMUNITY", _, Some(c)) => {
             communities::active_members_among(&state.db, c, ids).await? == ids.len() as i64
         }
@@ -556,6 +727,7 @@ async fn require_eligible(
             match scope {
                 "CONVERSATION" => "Only members of this chat can be added",
                 "COMMUNITY" => "Only members of this community can be added",
+                "ORGANIZATION" => "Only members of this organization can be added",
                 _ => "Only your contacts can be invited",
             },
         ));
@@ -579,11 +751,18 @@ async fn require_cover(
 
 // ------------------------------------------------------------------------ reminders
 
-fn next_fire(series: &Series, minutes: i32, not_before: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    series
-        .occurrences()
-        .map(|(s, _)| s - Duration::minutes(i64::from(minutes)))
-        .find(|f| *f >= not_before)
+/// The next fire time of a reminder `minutes` before an occurrence (moved occurrences at
+/// their new start, cancelled ones skipped), at or after `not_before`.
+fn next_fire(
+    series: &Series,
+    exceptions: &Exceptions,
+    minutes: i32,
+    not_before: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let m = Duration::minutes(i64::from(minutes));
+    Expanded::new(series, exceptions)
+        .first_start_from(not_before + m)
+        .map(|o| o.start - m)
 }
 
 #[derive(FromQueryResult)]
@@ -601,9 +780,10 @@ async fn reschedule<C: ConnectionTrait>(txn: &C, row: &EventRow, now: DateTime<U
     )
     .await?;
     let series = row.series();
+    let exc = exceptions::load(txn, row.id).await?;
     for k in keys {
         let fire = if row.active() {
-            next_fire(&series, k.minutes_before, now)
+            next_fire(&series, &exc, k.minutes_before, now)
         } else {
             None
         };
@@ -632,9 +812,10 @@ async fn replace_reminders<C: ConnectionTrait>(
     )
     .await?;
     let series = row.series();
+    let exc = exceptions::load(txn, row.id).await?;
     for m in minutes {
         let fire = if row.active() {
-            next_fire(&series, *m, now)
+            next_fire(&series, &exc, *m, now)
         } else {
             None
         };
@@ -694,12 +875,30 @@ struct MyReminder {
     minutes_before: i32,
 }
 
-/// Counts, the caller's role / answer / reminders and co-organizers of `rows`, batched.
+/// Counts, the caller's role / answer / reminders, co-organizers, exceptions and the
+/// caller's per-occurrence answers of `rows`, batched.
 struct Extras {
     counts: HashMap<Uuid, Value>,
     mine: HashMap<Uuid, (Option<String>, Option<String>)>,
     co: HashMap<Uuid, Vec<Uuid>>,
     reminders: HashMap<Uuid, Vec<i32>>,
+    exceptions: HashMap<Uuid, Exceptions>,
+    occurrence_answers: HashMap<(Uuid, DateTime<Utc>), String>,
+    none: Exceptions,
+}
+
+impl Extras {
+    fn exceptions_of(&self, event: Uuid) -> &Exceptions {
+        self.exceptions.get(&event).unwrap_or(&self.none)
+    }
+
+    /// The caller's answer for one occurrence: theirs for that date, else the series'.
+    fn answer(&self, event: Uuid, original: DateTime<Utc>, series: Option<&str>) -> Option<String> {
+        self.occurrence_answers
+            .get(&(event, original))
+            .cloned()
+            .or_else(|| series.map(str::to_owned))
+    }
 }
 
 async fn extras<C: ConnectionTrait>(db: &C, rows: &[&EventRow], me: Uuid) -> Result<Extras> {
@@ -709,10 +908,20 @@ async fn extras<C: ConnectionTrait>(db: &C, rows: &[&EventRow], me: Uuid) -> Res
         mine: HashMap::new(),
         co: HashMap::new(),
         reminders: HashMap::new(),
+        exceptions: HashMap::new(),
+        occurrence_answers: HashMap::new(),
+        none: Exceptions::new(),
     };
     if ids.is_empty() {
         return Ok(out);
     }
+    let recurring: Vec<Uuid> = rows
+        .iter()
+        .filter(|r| r.recurrence.is_some())
+        .map(|r| r.id)
+        .collect();
+    out.exceptions = exceptions::load_many(db, &recurring).await?;
+    out.occurrence_answers = exceptions::responses_of(db, &recurring, me).await?;
     let counts: Vec<CountRow> = db::all(
         db,
         &format!(
@@ -821,11 +1030,20 @@ async fn extras<C: ConnectionTrait>(db: &C, rows: &[&EventRow], me: Uuid) -> Res
     Ok(out)
 }
 
-fn occurrence(o: Option<(DateTime<Utc>, DateTime<Utc>)>) -> Value {
-    match o {
-        Some((s, e)) => json!({ "startsAt": rfc3339(s), "endsAt": rfc3339(e) }),
-        None => Value::Null,
-    }
+/// One occurrence as the API shows it (`EventOccurrence`): where it is, the original start
+/// that names it, how it differs from its series and the caller's answer for it.
+fn occurrence_view(o: &Occurrence, my_response: Option<String>) -> Value {
+    json!({
+        "startsAt": rfc3339(o.start),
+        "endsAt": rfc3339(o.end),
+        "occurrenceStartsAt": rfc3339(o.original),
+        "cancelled": o.cancelled,
+        "modified": o.modified,
+        "title": o.title,
+        "location": o.location,
+        "cancelReason": o.cancel_reason,
+        "myResponse": my_response,
+    })
 }
 
 fn view(row: &EventRow, x: &Extras, me: Uuid, now: DateTime<Utc>) -> Value {
@@ -839,11 +1057,19 @@ fn view(row: &EventRow, x: &Extras, me: Uuid, now: DateTime<Utc>) -> Value {
     };
     let may_edit = matches!(role.as_deref(), Some("ORGANIZER" | "CO_ORGANIZER"));
     let series = row.series();
+    let next = Expanded::new(&series, x.exceptions_of(row.id))
+        .next_after(now)
+        .map(|o| {
+            let my = x.answer(row.id, o.original, response.as_deref());
+            occurrence_view(&o, my)
+        })
+        .unwrap_or(Value::Null);
     json!({
         "eventId": row.id,
         "scope": row.scope,
         "conversationId": row.conversation_id,
         "communityId": row.community_id,
+        "organizationId": row.organization_id,
         "title": row.title,
         "description": row.description,
         "location": row.location,
@@ -872,7 +1098,7 @@ fn view(row: &EventRow, x: &Extras, me: Uuid, now: DateTime<Utc>) -> Value {
         "version": row.version,
         "createdAt": rfc3339(row.created_at),
         "updatedAt": rfc3339(row.updated_at),
-        "nextOccurrence": occurrence(series.next_after(now)),
+        "nextOccurrence": next,
     })
 }
 
@@ -880,12 +1106,12 @@ async fn render_one(state: &AppState, row: &EventRow, me: Uuid) -> Result<Value>
     let now = state.now();
     let x = extras(&state.db, &[row], me).await?;
     let mut v = view(row, &x, me, now);
-    let upcoming: Vec<Value> = row
-        .series()
-        .occurrences()
-        .filter(|(_, e)| *e > now)
-        .take(UPCOMING_SHOWN)
-        .map(|o| occurrence(Some(o)))
+    let series = row.series();
+    let mine = v["myResponse"].as_str().map(str::to_owned);
+    let upcoming: Vec<Value> = Expanded::new(&series, x.exceptions_of(row.id))
+        .upcoming(now, UPCOMING_SHOWN)
+        .iter()
+        .map(|o| occurrence_view(o, x.answer(row.id, o.original, mine.as_deref())))
         .collect();
     v["upcomingOccurrences"] = Value::Array(upcoming);
     Ok(v)
@@ -902,6 +1128,8 @@ pub struct CreateEvent {
     pub conversation_id: Option<Uuid>,
     #[serde(default)]
     pub community_id: Option<Uuid>,
+    #[serde(default)]
+    pub organization_id: Option<Uuid>,
     pub title: String,
     #[serde(default)]
     pub description: Option<String>,
@@ -941,7 +1169,7 @@ async fn replay(
         .as_str()
         .and_then(|s| Uuid::parse_str(s).ok());
     if let Some(id) = id {
-        if let Ok((row, _)) = visible(&state.db, ctx, me, id, false).await {
+        if let Ok((row, _)) = visible(state, &state.db, ctx, me, id, false).await {
             return Ok((200, render_one(state, &row, me).await?));
         }
     }
@@ -973,15 +1201,20 @@ pub async fn create(
     let now = state.now();
     match req.scope.as_str() {
         "PERSONAL" => {
-            if req.conversation_id.is_some() || req.community_id.is_some() {
+            if req.conversation_id.is_some()
+                || req.community_id.is_some()
+                || req.organization_id.is_some()
+            {
                 return Err(Error::validation(
-                    "A personal event has no conversationId or communityId",
+                    "A personal event has no conversationId, communityId or organizationId",
                 ));
             }
         }
         "CONVERSATION" => {
-            if req.community_id.is_some() {
-                return Err(Error::validation("A chat event has no communityId"));
+            if req.community_id.is_some() || req.organization_id.is_some() {
+                return Err(Error::validation(
+                    "A chat event has no communityId or organizationId",
+                ));
             }
             let cid = req
                 .conversation_id
@@ -992,8 +1225,10 @@ pub async fn create(
             }
         }
         "COMMUNITY" => {
-            if req.conversation_id.is_some() {
-                return Err(Error::validation("A community event has no conversationId"));
+            if req.conversation_id.is_some() || req.organization_id.is_some() {
+                return Err(Error::validation(
+                    "A community event has no conversationId or organizationId",
+                ));
             }
             let cid = req
                 .community_id
@@ -1010,15 +1245,45 @@ pub async fn create(
             }
         }
         "ORGANIZATION" => {
-            return Err(refuse(
-                ErrorCode::ContextNotAllowed,
-                "EVENT_SCOPE_NOT_AVAILABLE",
-                "Events for organizations aren't available yet",
-            ));
+            // Without the Organizations Service there is no one to ask who belongs.
+            if state.organizations.is_none() {
+                return Err(refuse(
+                    ErrorCode::ContextNotAllowed,
+                    "EVENT_SCOPE_NOT_AVAILABLE",
+                    "Events for organizations aren't available yet",
+                ));
+            }
+            if req.conversation_id.is_some() || req.community_id.is_some() {
+                return Err(Error::validation(
+                    "An organization event has no conversationId or communityId",
+                ));
+            }
+            let oid = req.organization_id.ok_or_else(|| {
+                Error::validation("An organization event needs its organizationId")
+            })?;
+            // Members only (404 for anyone else); the organization's owners and admins
+            // organize its events. Every member sees them, so there are no invitees.
+            let m = org_membership(state, ctx, me, oid)
+                .await?
+                .ok_or_else(not_found)?;
+            if !m.may_organize() {
+                return Err(refuse(
+                    ErrorCode::PrincipalNotAuthorized,
+                    "NOT_ORGANIZATION_ADMIN",
+                    "Only the organization's owners and admins create its events",
+                ));
+            }
+            if !req.invitee_principal_ids.is_empty() {
+                return Err(refuse(
+                    ErrorCode::ValidationError,
+                    "ORGANIZATION_EVENT_HAS_NO_INVITEES",
+                    "Everyone in the organization can already see and answer this event",
+                ));
+            }
         }
         _ => {
             return Err(Error::validation(
-                "scope must be PERSONAL, CONVERSATION or COMMUNITY",
+                "scope must be PERSONAL, CONVERSATION, COMMUNITY or ORGANIZATION",
             ))
         }
     }
@@ -1069,6 +1334,7 @@ pub async fn create(
     let place = Place {
         conversation: req.conversation_id,
         community: req.community_id,
+        organization: req.organization_id,
     };
     require_eligible(state, ctx, &req.scope, place, me, &everyone).await?;
 
@@ -1084,9 +1350,10 @@ pub async fn create(
         &txn,
         "INSERT INTO messaging_events (id, tenant_id, application_id, environment_id, organizer_principal_id, scope, \
            conversation_id, title, description, location, kind, meeting_id, meeting_url, cover_media_id, starts_at, \
-           ends_at, time_zone, all_day, recurrence, series_ends_at, state, version, created_at, updated_at, community_id) \
+           ends_at, time_zone, all_day, recurrence, series_ends_at, state, version, created_at, updated_at, community_id, \
+           organization_id) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 'ACTIVE', 1, $21, $21, \
-           $22)",
+           $22, $23)",
         vec![
             id.into(),
             ctx.scope.tenant_id.into(),
@@ -1113,6 +1380,7 @@ pub async fn create(
             d.series_ends_at.into(),
             now.into(),
             req.community_id.into(),
+            req.organization_id.into(),
         ],
     )
     .await?;
@@ -1167,6 +1435,7 @@ fn scope_label(scope: &str) -> &'static str {
     match scope {
         "CONVERSATION" => "conversation",
         "COMMUNITY" => "community",
+        "ORGANIZATION" => "organization",
         _ => "personal",
     }
 }
@@ -1181,7 +1450,7 @@ pub async fn get(
 ) -> Result<Value> {
     let me = acting.principal_id;
     read_limit(state, ctx, me).await?;
-    let (row, _) = visible(&state.db, ctx, me, id, false).await?;
+    let (row, _) = visible(state, &state.db, ctx, me, id, false).await?;
     render_one(state, &row, me).await
 }
 
@@ -1306,10 +1575,12 @@ pub async fn list(
         _ => return Err(Error::validation("from and to go together")),
     };
 
-    let mut params: Vec<sea_orm::Value> = vec![ctx.scope.environment_id.into(), me.into()];
+    let orgs = my_organizations(state, ctx, me).await?;
+    let mut params: Vec<sea_orm::Value> =
+        vec![ctx.scope.environment_id.into(), me.into(), orgs.into()];
     let mut sql = format!(
         "SELECT {COLUMNS} FROM messaging_events e WHERE {}",
-        visible_sql(1, 2)
+        visible_sql(1, 2, 3)
     );
     fn push(params: &mut Vec<sea_orm::Value>, v: sea_orm::Value) -> usize {
         params.push(v);
@@ -1334,7 +1605,7 @@ pub async fn list(
             " AND e.state = 'ACTIVE' AND e.organizer_principal_id <> $2 AND ( \
                (e.scope = 'PERSONAL' AND EXISTS (SELECT 1 FROM messaging_event_people fp WHERE fp.event_id = e.id \
                   AND fp.principal_id = $2 AND fp.role = 'INVITEE' AND fp.response IS NULL)) \
-               OR (e.scope IN ('CONVERSATION', 'COMMUNITY') AND NOT EXISTS (SELECT 1 FROM messaging_event_people fp \
+               OR (e.scope IN ('CONVERSATION', 'COMMUNITY', 'ORGANIZATION') AND NOT EXISTS (SELECT 1 FROM messaging_event_people fp \
                   WHERE fp.event_id = e.id AND fp.principal_id = $2 AND (fp.response IS NOT NULL OR fp.role = 'CO_ORGANIZER'))))",
         ),
         View::Accepted => sql.push_str(
@@ -1376,43 +1647,41 @@ pub async fn list(
     sql.push_str(&format!(" LIMIT ${n}"));
     let rows: Vec<EventRow> = db::all(&state.db, &sql, params).await?;
 
-    // Expand: each event contributes at most `limit + 1` occurrences past the cursor.
+    // Expand (exceptions applied): each event contributes at most `limit + 1` occurrences
+    // past the cursor.
+    let recurring: Vec<Uuid> = rows
+        .iter()
+        .filter(|r| r.recurrence.is_some())
+        .map(|r| r.id)
+        .collect();
+    let all_exceptions = exceptions::load_many(&state.db, &recurring).await?;
+    let none = Exceptions::new();
     let take = limit + 1;
-    let mut items: Vec<(DateTime<Utc>, DateTime<Utc>, usize)> = Vec::new();
+    let mut items: Vec<(Occurrence, usize)> = Vec::new();
     for (i, row) in rows.iter().enumerate() {
         let series = row.series();
+        let expanded = Expanded::new(&series, all_exceptions.get(&row.id).unwrap_or(&none));
         let after_cursor = |s: DateTime<Utc>| match cursor {
             None => true,
             Some((cs, cid)) if desc => (s, row.id) < (cs, cid),
             Some((cs, cid)) => (s, row.id) > (cs, cid),
         };
-        if desc {
-            let mut ring: std::collections::VecDeque<(DateTime<Utc>, DateTime<Utc>)> =
-                std::collections::VecDeque::new();
+        let found = if desc {
             let upper = cursor.map(|(cs, _)| cs).unwrap_or(to);
-            for (s, e) in series.occurrences().take_while(|(s, _)| *s <= upper) {
-                if e <= to && after_cursor(s) {
-                    ring.push_back((s, e));
-                    if ring.len() > take {
-                        ring.pop_front();
-                    }
-                }
-            }
-            items.extend(ring.into_iter().map(|(s, e)| (s, e, i)));
+            expanded.descending(upper, |o| o.end <= to && after_cursor(o.start), take)
         } else {
-            for (s, e) in series
-                .occurrences()
-                .take_while(|(s, _)| *s < to)
-                .filter(|(s, e)| *e > from && after_cursor(*s))
-                .take(take)
-            {
-                items.push((s, e, i));
-            }
-        }
+            expanded.ascending(
+                to,
+                |_| true,
+                |o| o.end > from && after_cursor(o.start),
+                take,
+            )
+        };
+        items.extend(found.into_iter().map(|o| (o, i)));
     }
     items.sort_by(|a, b| {
-        let ka = (a.0, rows[a.2].id);
-        let kb = (b.0, rows[b.2].id);
+        let ka = (a.0.start, rows[a.1].id);
+        let kb = (b.0.start, rows[b.1].id);
         if desc {
             kb.cmp(&ka)
         } else {
@@ -1422,7 +1691,9 @@ pub async fn list(
     let more = items.len() > limit;
     items.truncate(limit);
     let next = if more {
-        items.last().map(|(s, _, i)| encode_cursor(*s, rows[*i].id))
+        items
+            .last()
+            .map(|(o, i)| encode_cursor(o.start, rows[*i].id))
     } else {
         None
     };
@@ -1430,8 +1701,8 @@ pub async fn list(
         let mut seen = HashSet::new();
         items
             .iter()
-            .filter(|(_, _, i)| seen.insert(*i))
-            .map(|(_, _, i)| &rows[*i])
+            .filter(|(_, i)| seen.insert(*i))
+            .map(|(_, i)| &rows[*i])
             .collect()
     };
     let x = extras(&state.db, &used, me).await?;
@@ -1441,12 +1712,13 @@ pub async fn list(
     }
     let out: Vec<Value> = items
         .iter()
-        .map(|(s, e, i)| {
-            json!({
-                "startsAt": rfc3339(*s),
-                "endsAt": rfc3339(*e),
-                "event": views.get(&rows[*i].id).cloned().unwrap_or(Value::Null),
-            })
+        .map(|(o, i)| {
+            let id = rows[*i].id;
+            let event = views.get(&id).cloned().unwrap_or(Value::Null);
+            let series_answer = event["myResponse"].as_str().map(str::to_owned);
+            let mut item = occurrence_view(o, x.answer(id, o.original, series_answer.as_deref()));
+            item["event"] = event;
+            item
         })
         .collect();
     Ok(json!({ "items": out, "nextCursor": next }))
@@ -1483,6 +1755,226 @@ fn parse<T: serde::de::DeserializeOwned>(v: &Value, key: &str) -> Result<T> {
     serde_json::from_value(v.clone()).map_err(|e| Error::validation(format!("{key}: {e}")))
 }
 
+fn event_cancelled() -> Error {
+    refuse(
+        ErrorCode::Conflict,
+        "EVENT_CANCELLED",
+        "The event was cancelled",
+    )
+}
+
+fn single_event() -> Error {
+    refuse(
+        ErrorCode::ValidationError,
+        "EVENT_NOT_RECURRING",
+        "This event doesn't repeat: change the whole event",
+    )
+}
+
+fn no_such_occurrence() -> Error {
+    refuse(
+        ErrorCode::ValidationError,
+        "OCCURRENCE_NOT_FOUND",
+        "The event has no occurrence starting then",
+    )
+}
+
+fn occurrence_over() -> Error {
+    refuse(
+        ErrorCode::Conflict,
+        "EVENT_ENDED",
+        "This occurrence is over",
+    )
+}
+
+fn occurrence_cancelled() -> Error {
+    refuse(
+        ErrorCode::Conflict,
+        "OCCURRENCE_CANCELLED",
+        "This occurrence was cancelled",
+    )
+}
+
+/// Sets the series end (moved occurrences included), bumps the version and recomputes the
+/// reminders after a change of one occurrence. Returns the event as stored.
+async fn occurrence_changed<C: ConnectionTrait>(
+    txn: &C,
+    ctx: &TrustedContext,
+    row: &EventRow,
+    now: DateTime<Utc>,
+) -> Result<EventRow> {
+    let exc = exceptions::load(txn, row.id).await?;
+    let series = row.series();
+    let series_end = Expanded::new(&series, &exc).last_end();
+    db::exec(
+        txn,
+        "UPDATE messaging_events SET series_ends_at = $2, version = version + 1, updated_at = $3 WHERE id = $1",
+        vec![row.id.into(), series_end.into(), now.into()],
+    )
+    .await?;
+    let stored = load(txn, ctx.scope.environment_id, row.id, false)
+        .await?
+        .ok_or_else(not_found)?;
+    reschedule(txn, &stored, now).await?;
+    Ok(stored)
+}
+
+/// The keys of `PATCH /v1/messaging/events/{eventId}` with `occurrenceStartsAt`.
+const OCCURRENCE_UPDATABLE: &[&str] = &[
+    "occurrenceStartsAt",
+    "title",
+    "location",
+    "startsAt",
+    "endsAt",
+    "version",
+];
+
+/// `PATCH` with `occurrenceStartsAt`: organizers move, retitle or relocate ONE occurrence
+/// of a repeating event (its original start names it). `title` / `location` `null` returns
+/// that field to the series'; an occurrence back to its series' values has no exception.
+async fn update_occurrence(
+    state: &AppState,
+    ctx: &TrustedContext,
+    me: Uuid,
+    id: Uuid,
+    body: Map<String, Value>,
+) -> Result<Value> {
+    if let Some(k) = body
+        .keys()
+        .find(|k| !OCCURRENCE_UPDATABLE.contains(&k.as_str()))
+    {
+        return Err(Error::validation(format!(
+            "{k} can't be changed for one occurrence"
+        )));
+    }
+    let original: DateTime<Utc> = parse(&body["occurrenceStartsAt"], "occurrenceStartsAt")?;
+    let now = state.now();
+    let txn = state.db.begin().await.map_err(Error::from)?;
+    let (row, acc) = visible(state, &txn, ctx, me, id, true).await?;
+    if !acc.may_edit() {
+        return Err(not_organizer());
+    }
+    if !row.active() {
+        return Err(event_cancelled());
+    }
+    if let Some(v) = body.get("version") {
+        let v: i32 = parse(v, "version")?;
+        if v != row.version {
+            return Err(Error::code(ErrorCode::VersionConflict));
+        }
+    }
+    if row.rule().is_none() {
+        return Err(single_event());
+    }
+    let series = row.series();
+    let exc = exceptions::load(&txn, id).await?;
+    let expanded = Expanded::new(&series, &exc);
+    let (_, original_end) = expanded.original(original).ok_or_else(no_such_occurrence)?;
+    let current = expanded.named(original).ok_or_else(no_such_occurrence)?;
+    if current.cancelled {
+        return Err(occurrence_cancelled());
+    }
+    if current.end <= now {
+        return Err(occurrence_over());
+    }
+    let mut title = current.title.clone();
+    let mut location = current.location.clone();
+    if let Some(v) = body.get("title") {
+        title = match opt_string(v, "title")? {
+            None => None,
+            Some(t) => {
+                let t = social::clean_text(&Some(t), MAX_TITLE, "The title")?
+                    .ok_or_else(|| Error::validation("An occurrence needs a title"))?;
+                (t != row.title).then_some(t)
+            }
+        };
+    }
+    if let Some(v) = body.get("location") {
+        location = social::clean_text(&opt_string(v, "location")?, MAX_LOCATION, "The location")?
+            .filter(|l| Some(l) != row.location.as_ref());
+    }
+    let start: DateTime<Utc> = match body.get("startsAt") {
+        Some(v) => parse(v, "startsAt")?,
+        None => current.start,
+    };
+    let end: DateTime<Utc> = match (body.get("endsAt"), body.get("startsAt")) {
+        (Some(v), _) => parse(v, "endsAt")?,
+        // A new start alone keeps the occurrence's length.
+        (None, Some(_)) => start + (current.end - current.start),
+        (None, None) => current.end,
+    };
+    if (start, end) != (current.start, current.end) {
+        if end <= start {
+            return Err(Error::validation("The occurrence must end after it starts"));
+        }
+        if end - start > Duration::days(MAX_SPAN_DAYS) {
+            return Err(Error::validation("An occurrence can last at most 31 days"));
+        }
+        if end <= now {
+            return Err(Error::validation("The occurrence would already be over"));
+        }
+        if start > now + Duration::days(MAX_AHEAD_DAYS) {
+            return Err(Error::validation(
+                "An occurrence can start at most 5 years from now",
+            ));
+        }
+        if start < row.starts_at {
+            return Err(Error::validation(
+                "An occurrence can't move before the series' first one",
+            ));
+        }
+        if row.all_day {
+            let midnight = NaiveTime::from_hms_opt(0, 0, 0).unwrap_or_default();
+            let local = |t: DateTime<Utc>| t.with_timezone(&series.tz).naive_local().time();
+            if local(start) != midnight || local(end) != midnight {
+                return Err(Error::validation(
+                    "An all-day occurrence starts and ends at midnight in its time zone",
+                ));
+            }
+        }
+        if expanded.start_taken(start, original) {
+            return Err(refuse(
+                ErrorCode::Conflict,
+                "OCCURRENCE_TIME_TAKEN",
+                "Another occurrence of this event already starts then",
+            ));
+        }
+    }
+    let moved = ((start, end) != (original, original_end)).then_some((start, end));
+    if moved.is_none() && title.is_none() && location.is_none() {
+        db::exec(
+            &txn,
+            "DELETE FROM messaging_event_exceptions WHERE event_id = $1 AND occurrence_at = $2",
+            vec![id.into(), original.into()],
+        )
+        .await?;
+    } else {
+        db::exec(
+            &txn,
+            "INSERT INTO messaging_event_exceptions (event_id, occurrence_at, cancelled, starts_at, ends_at, title, \
+               location, cancel_reason, sequence, created_at, updated_at) \
+             VALUES ($1, $2, false, $3, $4, $5, $6, NULL, 1, $7, $7) \
+             ON CONFLICT (event_id, occurrence_at) DO UPDATE SET starts_at = EXCLUDED.starts_at, \
+               ends_at = EXCLUDED.ends_at, title = EXCLUDED.title, location = EXCLUDED.location, \
+               sequence = messaging_event_exceptions.sequence + 1, updated_at = EXCLUDED.updated_at",
+            vec![
+                id.into(),
+                original.into(),
+                moved.map(|m| m.0).into(),
+                moved.map(|m| m.1).into(),
+                title.into(),
+                location.into(),
+                now.into(),
+            ],
+        )
+        .await?;
+    }
+    let stored = occurrence_changed(&txn, ctx, &row, now).await?;
+    txn.commit().await.map_err(Error::from)?;
+    crate::metrics::inc("messaging_event_occurrences_changed_total", &[]);
+    render_one(state, &stored, me).await
+}
+
 /// `PATCH /v1/messaging/events/{eventId}`: organizers change the event (`null` clears an
 /// optional field); only the organizer changes co-organizers.
 pub async fn update(
@@ -1494,20 +1986,19 @@ pub async fn update(
 ) -> Result<Value> {
     let me = acting.principal_id;
     write_limit(state, ctx, me).await?;
+    if body.contains_key("occurrenceStartsAt") {
+        return update_occurrence(state, ctx, me, id, body).await;
+    }
     if let Some(k) = body.keys().find(|k| !UPDATABLE.contains(&k.as_str())) {
         return Err(Error::validation(format!("{k} can't be changed")));
     }
     let now = state.now();
-    let (current, acc) = visible(&state.db, ctx, me, id, false).await?;
+    let (current, acc) = visible(state, &state.db, ctx, me, id, false).await?;
     if !acc.may_edit() {
         return Err(not_organizer());
     }
     if !current.active() {
-        return Err(refuse(
-            ErrorCode::Conflict,
-            "EVENT_CANCELLED",
-            "The event was cancelled",
-        ));
+        return Err(event_cancelled());
     }
     if let Some(v) = body.get("version") {
         let v: i32 = parse(v, "version")?;
@@ -1584,6 +2075,28 @@ pub async fn update(
     if locked.version != current.version {
         return Err(Error::code(ErrorCode::VersionConflict));
     }
+    // A new series timing drops its exceptions and per-occurrence answers (they name
+    // original starts the new series may not have); otherwise moved occurrences keep
+    // bounding the series.
+    let series_ends_at = if timing_changed {
+        db::exec(
+            &txn,
+            "DELETE FROM messaging_event_exceptions WHERE event_id = $1",
+            vec![id.into()],
+        )
+        .await?;
+        db::exec(
+            &txn,
+            "DELETE FROM messaging_event_occurrence_responses WHERE event_id = $1",
+            vec![id.into()],
+        )
+        .await?;
+        d.series_ends_at
+    } else {
+        let exc = exceptions::load(&txn, id).await?;
+        let series = current.series();
+        Expanded::new(&series, &exc).last_end()
+    };
     db::exec(
         &txn,
         "UPDATE messaging_events SET title = $2, description = $3, location = $4, kind = $5, meeting_id = $6, \
@@ -1606,7 +2119,7 @@ pub async fn update(
                 .as_ref()
                 .map(|r| serde_json::to_value(r).unwrap_or(Value::Null))
                 .into(),
-            d.series_ends_at.into(),
+            series_ends_at.into(),
             now.into(),
         ],
     )
@@ -1663,19 +2176,106 @@ pub async fn update(
 
 // ------------------------------------------------------------------ cancel / delete
 
+#[derive(FromQueryResult)]
+struct Who {
+    principal_id: Uuid,
+}
+
+/// Cancels ONE occurrence of a repeating event (named by its original start) and tells
+/// the people on the event who did not answer NOT_GOING for that date, through the
+/// cancellation notice.
+async fn cancel_occurrence(
+    state: &AppState,
+    ctx: &TrustedContext,
+    me: Uuid,
+    id: Uuid,
+    original: DateTime<Utc>,
+    reason: Option<String>,
+) -> Result<Value> {
+    let now = state.now();
+    let txn = state.db.begin().await.map_err(Error::from)?;
+    let (row, acc) = visible(state, &txn, ctx, me, id, true).await?;
+    if !acc.may_edit() {
+        return Err(not_organizer());
+    }
+    if !row.active() {
+        return Err(event_cancelled());
+    }
+    if row.rule().is_none() {
+        return Err(single_event());
+    }
+    let series = row.series();
+    let exc = exceptions::load(&txn, id).await?;
+    let current = Expanded::new(&series, &exc)
+        .named(original)
+        .ok_or_else(no_such_occurrence)?;
+    if current.cancelled {
+        txn.commit().await.map_err(Error::from)?;
+        return render_one(state, &row, me).await;
+    }
+    if current.end <= now {
+        return Err(occurrence_over());
+    }
+    db::exec(
+        &txn,
+        "INSERT INTO messaging_event_exceptions (event_id, occurrence_at, cancelled, cancel_reason, sequence, \
+           created_at, updated_at) VALUES ($1, $2, true, $3, 1, $4, $4) \
+         ON CONFLICT (event_id, occurrence_at) DO UPDATE SET cancelled = true, cancel_reason = EXCLUDED.cancel_reason, \
+           sequence = messaging_event_exceptions.sequence + 1, updated_at = EXCLUDED.updated_at",
+        vec![id.into(), original.into(), reason.into(), now.into()],
+    )
+    .await?;
+    let told: Vec<Who> = db::all(
+        &txn,
+        "SELECT p.principal_id FROM messaging_event_people p \
+           LEFT JOIN messaging_event_occurrence_responses o ON o.event_id = p.event_id \
+                AND o.principal_id = p.principal_id AND o.occurrence_at = $3 \
+          WHERE p.event_id = $1 AND p.principal_id <> $2 AND COALESCE(o.response, p.response) IS DISTINCT FROM 'NOT_GOING' \
+         UNION \
+         SELECT o.principal_id FROM messaging_event_occurrence_responses o \
+          WHERE o.event_id = $1 AND o.occurrence_at = $3 AND o.principal_id <> $2 AND o.response <> 'NOT_GOING'",
+        vec![id.into(), me.into(), original.into()],
+    )
+    .await?;
+    for p in told {
+        notices::enqueue(
+            state,
+            &txn,
+            &notices::NoticeScope::of(ctx),
+            notices::Kind::Cancelled,
+            id,
+            p.principal_id,
+            Some((original, 0)),
+            now,
+            now + Duration::hours(24),
+        )
+        .await?;
+    }
+    let stored = occurrence_changed(&txn, ctx, &row, now).await?;
+    txn.commit().await.map_err(Error::from)?;
+    crate::metrics::inc("messaging_event_occurrences_cancelled_total", &[]);
+    render_one(state, &stored, me).await
+}
+
+/// `POST /v1/messaging/events/{eventId}/cancel`: the whole event, or with
+/// `occurrence` (the original start) one occurrence of a repeating event.
 pub async fn cancel(
     state: &AppState,
     ctx: &TrustedContext,
     acting: &Acting,
     id: Uuid,
     reason: Option<String>,
+    occurrence: Option<DateTime<Utc>>,
 ) -> Result<Value> {
     let me = acting.principal_id;
     write_limit(state, ctx, me).await?;
     let reason = social::clean_text(&reason, MAX_CANCEL_REASON, "The reason")?;
+    if let Some(original) = occurrence {
+        return cancel_occurrence(state, ctx, me, id, original, reason).await;
+    }
     let now = state.now();
     let txn = state.db.begin().await.map_err(Error::from)?;
-    let (row, acc) = visible(&txn, ctx, me, id, true).await?;
+    let (row, acc) = visible(state, &txn, ctx, me, id, true).await?;
     if !acc.may_edit() {
         return Err(not_organizer());
     }
@@ -1733,7 +2333,7 @@ pub async fn delete(
 ) -> Result<Value> {
     let me = acting.principal_id;
     write_limit(state, ctx, me).await?;
-    let (row, acc) = visible(&state.db, ctx, me, id, false).await?;
+    let (row, acc) = visible(state, &state.db, ctx, me, id, false).await?;
     if !acc.organizer() {
         return Err(refuse(
             ErrorCode::PrincipalNotAuthorized,
@@ -1758,11 +2358,7 @@ pub async fn delete(
 
 fn require_open(row: &EventRow, now: DateTime<Utc>) -> Result<()> {
     if !row.active() {
-        return Err(refuse(
-            ErrorCode::Conflict,
-            "EVENT_CANCELLED",
-            "The event was cancelled",
-        ));
+        return Err(event_cancelled());
     }
     if row.ended(now) {
         return Err(refuse(
@@ -1774,12 +2370,16 @@ fn require_open(row: &EventRow, now: DateTime<Utc>) -> Result<()> {
     Ok(())
 }
 
+/// `PUT /v1/messaging/events/{eventId}/rsvp`: the caller's answer for the whole series
+/// (which replaces their per-occurrence answers), or with `occurrence` (the original
+/// start) for that one date.
 pub async fn respond(
     state: &AppState,
     ctx: &TrustedContext,
     acting: &Acting,
     id: Uuid,
     response: &str,
+    occurrence: Option<DateTime<Utc>>,
 ) -> Result<Value> {
     let me = acting.principal_id;
     write_limit(state, ctx, me).await?;
@@ -1789,16 +2389,51 @@ pub async fn respond(
         ));
     }
     let now = state.now();
-    let (row, _) = visible(&state.db, ctx, me, id, false).await?;
+    let (row, _) = visible(state, &state.db, ctx, me, id, false).await?;
     require_open(&row, now)?;
+    if let Some(original) = occurrence {
+        if row.rule().is_none() {
+            return Err(single_event());
+        }
+        let series = row.series();
+        let exc = exceptions::load(&state.db, id).await?;
+        let o = Expanded::new(&series, &exc)
+            .named(original)
+            .ok_or_else(no_such_occurrence)?;
+        if o.cancelled {
+            return Err(occurrence_cancelled());
+        }
+        if o.end <= now {
+            return Err(occurrence_over());
+        }
+        db::exec(
+            &state.db,
+            "INSERT INTO messaging_event_occurrence_responses (event_id, occurrence_at, principal_id, response, responded_at) \
+             VALUES ($1, $2, $3, $4, $5) \
+             ON CONFLICT (event_id, occurrence_at, principal_id) DO UPDATE SET response = EXCLUDED.response, \
+               responded_at = EXCLUDED.responded_at",
+            vec![id.into(), original.into(), me.into(), response.into(), now.into()],
+        )
+        .await?;
+        crate::metrics::inc("messaging_event_responses_total", &[]);
+        return render_one(state, &row, me).await;
+    }
+    let txn = state.db.begin().await.map_err(Error::from)?;
     db::exec(
-        &state.db,
+        &txn,
         "INSERT INTO messaging_event_people (event_id, principal_id, role, response, responded_at, added_by, added_at) \
          VALUES ($1, $2, 'MEMBER', $3, $4, $2, $4) \
          ON CONFLICT (event_id, principal_id) DO UPDATE SET response = EXCLUDED.response, responded_at = EXCLUDED.responded_at",
         vec![id.into(), me.into(), response.into(), now.into()],
     )
     .await?;
+    db::exec(
+        &txn,
+        "DELETE FROM messaging_event_occurrence_responses WHERE event_id = $1 AND principal_id = $2",
+        vec![id.into(), me.into()],
+    )
+    .await?;
+    txn.commit().await.map_err(Error::from)?;
     crate::metrics::inc("messaging_event_responses_total", &[]);
     render_one(state, &row, me).await
 }
@@ -1811,7 +2446,7 @@ pub async fn attendees(
 ) -> Result<Value> {
     let me = acting.principal_id;
     read_limit(state, ctx, me).await?;
-    let (row, _) = visible(&state.db, ctx, me, id, false).await?;
+    let (row, _) = visible(state, &state.db, ctx, me, id, false).await?;
     attendees_view(state, &row, me).await
 }
 
@@ -1861,11 +2496,18 @@ pub async fn invite(
     let me = acting.principal_id;
     write_limit(state, ctx, me).await?;
     let now = state.now();
-    let (row, acc) = visible(&state.db, ctx, me, id, false).await?;
+    let (row, acc) = visible(state, &state.db, ctx, me, id, false).await?;
     if !acc.may_edit() {
         return Err(not_organizer());
     }
     require_open(&row, now)?;
+    if row.scope == "ORGANIZATION" {
+        return Err(refuse(
+            ErrorCode::ValidationError,
+            "ORGANIZATION_EVENT_HAS_NO_INVITEES",
+            "Everyone in the organization can already see and answer this event",
+        ));
+    }
     let ids: Vec<Uuid> = people(&ids, me, MAX_INVITES_PER_REQUEST, "people at a time")?
         .into_iter()
         .filter(|p| *p != row.organizer_principal_id)
@@ -1920,7 +2562,7 @@ pub async fn uninvite(
 ) -> Result<Value> {
     let me = acting.principal_id;
     write_limit(state, ctx, me).await?;
-    let (row, acc) = visible(&state.db, ctx, me, id, false).await?;
+    let (row, acc) = visible(state, &state.db, ctx, me, id, false).await?;
     if !acc.may_edit() {
         return Err(not_organizer());
     }
@@ -1945,6 +2587,12 @@ pub async fn uninvite(
             vec![id.into(), who.into()],
         )
         .await?;
+        db::exec(
+            &txn,
+            "DELETE FROM messaging_event_occurrence_responses WHERE event_id = $1 AND principal_id = $2",
+            vec![id.into(), who.into()],
+        )
+        .await?;
         txn.commit().await.map_err(Error::from)?;
     }
     attendees_view(state, &row, me).await
@@ -1961,7 +2609,7 @@ pub async fn set_reminders(
     write_limit(state, ctx, me).await?;
     let minutes = reminders(&minutes)?;
     let txn = state.db.begin().await.map_err(Error::from)?;
-    let (row, _) = visible(&txn, ctx, me, id, false).await?;
+    let (row, _) = visible(state, &txn, ctx, me, id, false).await?;
     replace_reminders(&txn, ctx, &row, me, &minutes, state.now()).await?;
     txn.commit().await.map_err(Error::from)?;
     Ok(json!({ "eventId": id, "minutesBefore": minutes }))
@@ -1969,9 +2617,17 @@ pub async fn set_reminders(
 
 // ------------------------------------------------------------------------------ ICS
 
-fn ics_event(row: &EventRow) -> ics::IcsEvent {
+/// The `VEVENT`s of one event: the series (with an `EXDATE` per cancelled occurrence) and
+/// one `RECURRENCE-ID` override per moved, retitled or relocated occurrence.
+fn ics_events(row: &EventRow, exc: &Exceptions) -> Vec<ics::IcsEvent> {
     let series = row.series();
-    ics::IcsEvent {
+    let mut cancelled: Vec<DateTime<Utc>> = exc
+        .values()
+        .filter(|x| x.cancelled)
+        .map(|x| x.occurrence_at)
+        .collect();
+    cancelled.sort();
+    let master = ics::IcsEvent {
         id: row.id,
         title: row.title.clone(),
         description: row.description.clone(),
@@ -1983,11 +2639,47 @@ fn ics_event(row: &EventRow) -> ics::IcsEvent {
         tz: series.tz,
         all_day: row.all_day,
         rrule: series.rrule(),
+        exdates: if series.rule.is_some() {
+            cancelled
+        } else {
+            Vec::new()
+        },
+        recurrence_id: None,
         cancelled: !row.active(),
         sequence: row.version - 1,
         created: row.created_at,
         updated: row.updated_at,
+    };
+    let mut out = vec![master];
+    if series.rule.is_none() {
+        return out;
     }
+    let expanded = Expanded::new(&series, exc);
+    let mut changed: Vec<&exceptions::ExceptionRow> = exc
+        .values()
+        .filter(|x| {
+            !x.cancelled && (x.moved().is_some() || x.title.is_some() || x.location.is_some())
+        })
+        .collect();
+    changed.sort_by_key(|x| x.occurrence_at);
+    for x in changed {
+        let Some((original_start, original_end)) = expanded.original(x.occurrence_at) else {
+            continue;
+        };
+        let (start, end) = x.moved().unwrap_or((original_start, original_end));
+        out.push(ics::IcsEvent {
+            title: x.title.clone().unwrap_or_else(|| row.title.clone()),
+            location: x.location.clone().or_else(|| row.location.clone()),
+            start,
+            end,
+            rrule: None,
+            exdates: Vec::new(),
+            recurrence_id: Some(x.occurrence_at),
+            updated: x.updated_at.max(row.updated_at),
+            ..out[0].clone()
+        });
+    }
+    out
 }
 
 fn calendar_file(filename: String, content: String) -> Value {
@@ -2006,8 +2698,9 @@ pub async fn export_one(
 ) -> Result<Value> {
     let me = acting.principal_id;
     read_limit(state, ctx, me).await?;
-    let (row, _) = visible(&state.db, ctx, me, id, false).await?;
-    let content = ics::calendar("CF Meet", &[ics_event(&row)], state.now());
+    let (row, _) = visible(state, &state.db, ctx, me, id, false).await?;
+    let exc = exceptions::load(&state.db, row.id).await?;
+    let content = ics::calendar("CF Meet", &ics_events(&row, &exc), state.now());
     Ok(calendar_file(ics::filename(&row.title), content))
 }
 
@@ -2019,22 +2712,34 @@ pub async fn export_calendar(
     let me = acting.principal_id;
     read_limit(state, ctx, me).await?;
     let now = state.now();
+    let orgs = my_organizations(state, ctx, me).await?;
     let rows: Vec<EventRow> = db::all(
         &state.db,
         &format!(
             "SELECT {COLUMNS} FROM messaging_events e WHERE {} \
-               AND (e.series_ends_at IS NULL OR e.series_ends_at > $3) ORDER BY e.starts_at, e.id LIMIT $4",
-            visible_sql(1, 2)
+               AND (e.series_ends_at IS NULL OR e.series_ends_at > $4) ORDER BY e.starts_at, e.id LIMIT $5",
+            visible_sql(1, 2, 3)
         ),
         vec![
             ctx.scope.environment_id.into(),
             me.into(),
+            orgs.into(),
             (now - Duration::days(FEED_PAST_DAYS)).into(),
             FEED_MAX_EVENTS.into(),
         ],
     )
     .await?;
-    let events: Vec<ics::IcsEvent> = rows.iter().map(ics_event).collect();
+    let recurring: Vec<Uuid> = rows
+        .iter()
+        .filter(|r| r.recurrence.is_some())
+        .map(|r| r.id)
+        .collect();
+    let all_exceptions = exceptions::load_many(&state.db, &recurring).await?;
+    let none = Exceptions::new();
+    let events: Vec<ics::IcsEvent> = rows
+        .iter()
+        .flat_map(|r| ics_events(r, all_exceptions.get(&r.id).unwrap_or(&none)))
+        .collect();
     let content = ics::calendar("CF Meet events", &events, now);
     Ok(calendar_file("cfmeet-events.ics".into(), content))
 }

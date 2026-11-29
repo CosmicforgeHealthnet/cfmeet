@@ -3,7 +3,9 @@
 //! contacts / members, reserved scopes, RSVP and counts, edits with versions, cancellation
 //! and its notices, deletion, server-side recurrence across daylight saving, the dashboard
 //! views with keyset pages and search, reminders that fire once and move on, ICS export,
-//! idempotent creation and cover media.
+//! idempotent creation and cover media; organization events gated by the Organizations
+//! Service's membership answer (a scripted directory here, failing closed when it is down);
+//! single occurrences of a repeating event moved, cancelled and answered alone.
 //!
 //! Communications (contacts and personal blocks) is a scripted Hub answering
 //! `contacts/eligible` like the real one: mutual, unblocked contacts only.
@@ -1237,5 +1239,509 @@ async fn cover_photos_use_the_protected_media_store_and_follow_the_event_gate() 
         w.h.scalar("SELECT count(*) FROM messaging_social_media WHERE purpose = 'EVENT'")
             .await,
         0
+    );
+}
+
+// ------------------------------------------------------------------ organization events
+
+/// The Organizations Service's membership resolution, scripted: (account, organization)
+/// -> (role, organization status); `down` answers nothing (unreachable).
+#[derive(Default)]
+struct Orgs {
+    members: Mutex<HashMap<(Uuid, Uuid), (String, String)>>,
+    down: Mutex<bool>,
+}
+
+#[async_trait::async_trait]
+impl messaging::calendar::organizations::OrganizationDirectory for Orgs {
+    async fn memberships(
+        &self,
+        account: Uuid,
+        organizations: Option<&[Uuid]>,
+    ) -> Result<
+        Vec<messaging::calendar::organizations::OrgMembership>,
+        messaging::calendar::organizations::OrganizationsUnavailable,
+    > {
+        if *self.down.lock().unwrap() {
+            return Err(messaging::calendar::organizations::OrganizationsUnavailable);
+        }
+        Ok(self
+            .members
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|((a, o), _)| *a == account && organizations.is_none_or(|l| l.contains(o)))
+            .map(
+                |((_, o), (role, status))| messaging::calendar::organizations::OrgMembership {
+                    organization_id: *o,
+                    role: role.clone(),
+                    status: Some("ACTIVE".into()),
+                    organization_status: Some(status.clone()),
+                },
+            )
+            .collect())
+    }
+}
+
+impl World {
+    /// A CF Meet account principal (`cfmeet-user:<account>`): (principal, account).
+    fn account(&self) -> (Uuid, Uuid) {
+        let p = self.person();
+        let account = Uuid::new_v4();
+        self.h.principals.native.lock().unwrap().insert(
+            (self.c.context.scope.environment_id, p),
+            format!("cfmeet-user:{account}"),
+        );
+        (p, account)
+    }
+}
+
+#[tokio::test]
+async fn organization_events_follow_organization_membership() {
+    let Some(mut w) = world().await else {
+        return;
+    };
+    let org = Uuid::new_v4();
+    let (owner, owner_acct) = w.account();
+    let (member, member_acct) = w.account();
+    let (outsider, _) = w.account();
+    let body = |w: &World| {
+        w.body(
+            24,
+            json!({ "scope": "ORGANIZATION", "organizationId": org, "title": "All hands" }),
+        )
+    };
+    // Without the Organizations integration the scope is refused.
+    let r = w.post(owner, "/v1/messaging/events", body(&w)).await;
+    assert_eq!(r.status.as_u16(), 422, "{}", r.text);
+    assert_eq!(r.reason(), "EVENT_SCOPE_NOT_AVAILABLE");
+
+    let orgs = Arc::new(Orgs::default());
+    {
+        let mut m = orgs.members.lock().unwrap();
+        m.insert((owner_acct, org), ("OWNER".into(), "ACTIVE".into()));
+        m.insert((member_acct, org), ("MEMBER".into(), "ACTIVE".into()));
+    }
+    w.h.state.organizations = Some(orgs.clone());
+
+    // Members who aren't owners or admins can't create one; non-members get 404.
+    let r = w.post(member, "/v1/messaging/events", body(&w)).await;
+    assert_eq!(r.status.as_u16(), 403, "{}", r.text);
+    assert_eq!(r.reason(), "NOT_ORGANIZATION_ADMIN");
+    let r = w.post(outsider, "/v1/messaging/events", body(&w)).await;
+    assert_eq!(r.status.as_u16(), 404, "{}", r.text);
+    let mut with_invitees = body(&w);
+    with_invitees["inviteePrincipalIds"] = json!([member]);
+    let r = w.post(owner, "/v1/messaging/events", with_invitees).await;
+    assert!(matches!(r.status.as_u16(), 400 | 422), "{}", r.text);
+    assert_eq!(r.reason(), "ORGANIZATION_EVENT_HAS_NO_INVITEES");
+    let mut co = body(&w);
+    co["coOrganizerPrincipalIds"] = json!([outsider]);
+    let r = w.post(owner, "/v1/messaging/events", co).await;
+    assert_eq!(r.reason(), "INVITEE_NOT_ELIGIBLE", "{}", r.text);
+
+    let e = w.create(owner, body(&w)).await;
+    let ev = id(&e);
+    assert_eq!(e["scope"], "ORGANIZATION");
+    assert_eq!(e["organizationId"], org.to_string());
+
+    // Members see it, answer it and find it in their lists; outsiders don't.
+    assert!(w.sees(member, &ev).await);
+    assert!(!w.sees(outsider, &ev).await);
+    assert!(w.lists(member, "view=UPCOMING", &ev).await);
+    assert!(w.lists(member, "view=INVITATIONS", &ev).await);
+    assert!(!w.lists(outsider, "view=UPCOMING", &ev).await);
+    let r = w
+        .put(
+            member,
+            &format!("/v1/messaging/events/{ev}/rsvp"),
+            json!({ "response": "GOING" }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    assert_eq!(r.json["myResponse"], "GOING");
+    let r = w
+        .post(
+            owner,
+            &format!("/v1/messaging/events/{ev}/invitations"),
+            json!({ "principalIds": [member] }),
+        )
+        .await;
+    assert_eq!(
+        r.reason(),
+        "ORGANIZATION_EVENT_HAS_NO_INVITEES",
+        "{}",
+        r.text
+    );
+
+    // Organizations unreachable: the event fails closed (503), the list leaves it out, and
+    // the organizer still sees their own event.
+    *orgs.down.lock().unwrap() = true;
+    let r = w.get(member, &format!("/v1/messaging/events/{ev}")).await;
+    assert_eq!(r.status.as_u16(), 503, "{}", r.text);
+    assert!(!w.lists(member, "view=UPCOMING", &ev).await);
+    assert!(w.sees(owner, &ev).await);
+    *orgs.down.lock().unwrap() = false;
+
+    // Leaving the organization removes access at once.
+    orgs.members.lock().unwrap().remove(&(member_acct, org));
+    assert!(!w.sees(member, &ev).await);
+    assert!(!w.lists(member, "view=UPCOMING", &ev).await);
+}
+
+// ------------------------------------------------------------------ single occurrences
+
+#[tokio::test]
+async fn single_occurrences_are_moved_cancelled_and_answered_alone() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let (alice, bob, carol) = (w.person(), w.person(), w.person());
+    let now = w.h.now();
+    w.hub.connect(alice, bob, now);
+    w.hub.connect(alice, carol, now);
+    let start = (now + Duration::days(1))
+        .date_naive()
+        .and_hms_opt(9, 0, 0)
+        .unwrap()
+        .and_utc();
+    let e = w
+        .create(
+            alice,
+            json!({
+                "scope": "PERSONAL", "title": "Stand-up", "type": "PHYSICAL", "location": "Room 1",
+                "startsAt": ts(start), "endsAt": ts(start + Duration::minutes(30)),
+                "recurrence": { "frequency": "DAILY", "count": 4 },
+                "inviteePrincipalIds": [bob, carol],
+                "remindersMinutesBefore": [10],
+            }),
+        )
+        .await;
+    let ev = id(&e);
+    let day = |n: i64| start + Duration::days(n);
+    let path = format!("/v1/messaging/events/{ev}");
+
+    // A single event is changed as a whole.
+    let single = w.create(alice, w.body(30, json!({}))).await;
+    let r = w
+        .patch(
+            alice,
+            &format!("/v1/messaging/events/{}", id(&single)),
+            json!({ "occurrenceStartsAt": ts(utc(single["startsAt"].as_str().unwrap())), "title": "x" }),
+        )
+        .await;
+    assert_eq!(r.reason(), "EVENT_NOT_RECURRING", "{}", r.text);
+    // Not an occurrence of the series; fields that can't change for one date.
+    let r = w
+        .patch(
+            alice,
+            &path,
+            json!({ "occurrenceStartsAt": ts(day(1) + Duration::minutes(5)), "title": "x" }),
+        )
+        .await;
+    assert_eq!(r.reason(), "OCCURRENCE_NOT_FOUND", "{}", r.text);
+    let r = w
+        .patch(
+            alice,
+            &path,
+            json!({ "occurrenceStartsAt": ts(day(1)), "description": "x" }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 400, "{}", r.text);
+    // Bob isn't an organizer.
+    let r = w
+        .patch(
+            bob,
+            &path,
+            json!({ "occurrenceStartsAt": ts(day(1)), "title": "Mine" }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 403, "{}", r.text);
+
+    // Move day 2 to the afternoon and retitle it; the others stay.
+    let v = e["version"].as_i64().unwrap();
+    let moved = day(1) + Duration::hours(5);
+    let r = w
+        .patch(
+            alice,
+            &path,
+            json!({ "occurrenceStartsAt": ts(day(1)), "startsAt": ts(moved), "title": "Long stand-up",
+                    "location": "Room 2", "version": v }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    assert_eq!(r.json["version"], v + 1);
+    assert_eq!(r.json["title"], "Stand-up", "the series keeps its title");
+    let upcoming = r.json["upcomingOccurrences"].as_array().unwrap().clone();
+    assert_eq!(upcoming.len(), 4);
+    assert_eq!(utc(upcoming[1]["startsAt"].as_str().unwrap()), moved);
+    assert_eq!(
+        utc(upcoming[1]["endsAt"].as_str().unwrap()),
+        moved + Duration::minutes(30),
+        "a new start alone keeps the length"
+    );
+    assert_eq!(
+        utc(upcoming[1]["occurrenceStartsAt"].as_str().unwrap()),
+        day(1)
+    );
+    assert_eq!(upcoming[1]["modified"], true);
+    assert_eq!(upcoming[1]["title"], "Long stand-up");
+    assert_eq!(upcoming[1]["location"], "Room 2");
+    assert_eq!(upcoming[2]["modified"], false);
+    // Onto another occurrence's start: refused.
+    let r = w
+        .patch(
+            alice,
+            &path,
+            json!({ "occurrenceStartsAt": ts(day(3)), "startsAt": ts(day(2)) }),
+        )
+        .await;
+    assert_eq!(r.reason(), "OCCURRENCE_TIME_TAKEN", "{}", r.text);
+    // Before the series' first occurrence: refused.
+    let r = w
+        .patch(
+            alice,
+            &path,
+            json!({ "occurrenceStartsAt": ts(day(2)), "startsAt": ts(day(0) - Duration::hours(1)) }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 400, "{}", r.text);
+
+    // Cancel day 3: Bob and Carol are told (deduplicated per occurrence); the series goes on.
+    let r = w
+        .post(
+            alice,
+            &format!("{path}/cancel"),
+            json!({ "occurrenceStartsAt": ts(day(2)), "reason": "Holiday" }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    assert_eq!(r.json["state"], "ACTIVE");
+    let third = r.json["upcomingOccurrences"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["occurrenceStartsAt"].as_str().map(utc) == Some(day(2)))
+        .unwrap()
+        .clone();
+    assert_eq!(third["cancelled"], true);
+    assert_eq!(third["cancelReason"], "Holiday");
+    assert_eq!(
+        w.h.scalar(
+            "SELECT count(*) FROM messaging_event_notices WHERE kind = 'CANCELLED' AND occurrence_at IS NOT NULL"
+        )
+        .await,
+        2
+    );
+    let again = w
+        .post(
+            alice,
+            &format!("{path}/cancel"),
+            json!({ "occurrenceStartsAt": ts(day(2)) }),
+        )
+        .await;
+    assert_eq!(again.status.as_u16(), 200, "{}", again.text);
+    assert_eq!(
+        w.h.scalar("SELECT count(*) FROM messaging_event_notices WHERE kind = 'CANCELLED'")
+            .await,
+        2,
+        "cancelling a date again changes nothing"
+    );
+    // A cancelled date takes no answer.
+    let r = w
+        .put(
+            bob,
+            &format!("{path}/rsvp"),
+            json!({ "response": "GOING", "occurrenceStartsAt": ts(day(2)) }),
+        )
+        .await;
+    assert_eq!(r.reason(), "OCCURRENCE_CANCELLED", "{}", r.text);
+
+    // Bob goes to every date but day 4.
+    let r = w
+        .put(bob, &format!("{path}/rsvp"), json!({ "response": "GOING" }))
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    let r = w
+        .put(
+            bob,
+            &format!("{path}/rsvp"),
+            json!({ "response": "NOT_GOING", "occurrenceStartsAt": ts(day(3)) }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    assert_eq!(r.json["myResponse"], "GOING", "the series answer stays");
+    let answers: Vec<(DateTime<Utc>, Value)> = r.json["upcomingOccurrences"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| {
+            (
+                utc(o["occurrenceStartsAt"].as_str().unwrap()),
+                o["myResponse"].clone(),
+            )
+        })
+        .collect();
+    assert!(answers.contains(&(day(3), json!("NOT_GOING"))));
+    assert!(answers.contains(&(day(0), json!("GOING"))));
+
+    // The list: the moved date at its new time, the cancelled one flagged, Bob's answers
+    // per date.
+    let items = w
+        .listed(
+            bob,
+            &format!(
+                "from={}&to={}",
+                urlencoding(&ts(day(0) - Duration::hours(1))),
+                urlencoding(&ts(day(4)))
+            ),
+        )
+        .await;
+    let listed: Vec<(DateTime<Utc>, bool, Value)> = items
+        .iter()
+        .map(|i| {
+            (
+                utc(i["startsAt"].as_str().unwrap()),
+                i["cancelled"].as_bool().unwrap(),
+                i["myResponse"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        vec![
+            (day(0), false, json!("GOING")),
+            (moved, false, json!("GOING")),
+            (day(2), true, json!("GOING")),
+            (day(3), false, json!("NOT_GOING")),
+        ]
+    );
+    assert_eq!(items[1]["title"], "Long stand-up");
+
+    // ICS: an EXDATE for the cancelled date, an override for the moved one.
+    let r = w.get(alice, &format!("{path}/ics")).await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    let ics = r.json["content"].as_str().unwrap().replace("\r\n ", "");
+    assert!(
+        ics.contains(&format!("EXDATE:{}", day(2).format("%Y%m%dT%H%M%SZ"))),
+        "{ics}"
+    );
+    assert!(ics.contains(&format!(
+        "RECURRENCE-ID:{}",
+        day(1).format("%Y%m%dT%H%M%SZ")
+    )));
+    assert!(ics.contains("SUMMARY:Long stand-up"));
+    assert_eq!(ics.matches("BEGIN:VEVENT").count(), 2);
+
+    // A series answer replaces the per-date ones.
+    let r = w
+        .put(bob, &format!("{path}/rsvp"), json!({ "response": "MAYBE" }))
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    assert_eq!(
+        w.h.scalar("SELECT count(*) FROM messaging_event_occurrence_responses")
+            .await,
+        0
+    );
+
+    // Restoring the moved date's values removes its exception; a new series time removes
+    // them all.
+    let r = w
+        .patch(
+            alice,
+            &path,
+            json!({ "occurrenceStartsAt": ts(day(1)), "startsAt": ts(day(1)), "title": null, "location": null }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    assert_eq!(
+        w.h.scalar("SELECT count(*) FROM messaging_event_exceptions WHERE NOT cancelled")
+            .await,
+        0
+    );
+    let r = w
+        .patch(
+            alice,
+            &path,
+            json!({ "startsAt": ts(day(0) + Duration::hours(1)), "endsAt": ts(day(0) + Duration::minutes(90)) }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    assert_eq!(
+        w.h.scalar("SELECT count(*) FROM messaging_event_exceptions")
+            .await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn reminders_skip_cancelled_dates_and_follow_moved_ones() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let alice = w.person();
+    let start = w.h.now() + Duration::hours(2);
+    let e = w
+        .create(
+            alice,
+            json!({
+                "scope": "PERSONAL", "title": "Daily walk", "type": "PHYSICAL",
+                "startsAt": ts(start), "endsAt": ts(start + Duration::minutes(30)),
+                "recurrence": { "frequency": "DAILY", "count": 3 },
+                "remindersMinutesBefore": [60],
+            }),
+        )
+        .await;
+    let ev = id(&e);
+    // Cancel the first date: the reminder moves on to the second.
+    let r = w
+        .post(
+            alice,
+            &format!("/v1/messaging/events/{ev}/cancel"),
+            json!({ "occurrenceStartsAt": ts(start) }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    assert_eq!(
+        utc(r.json["nextOccurrence"]["startsAt"].as_str().unwrap()),
+        start + Duration::days(1)
+    );
+    assert_eq!(
+        w.h.scalar(
+            "SELECT count(*) FROM messaging_event_reminders WHERE next_fire_at > now() + interval '20 hours'"
+        )
+        .await,
+        1
+    );
+    // Move the second date three hours later: the reminder follows it.
+    let second = start + Duration::days(1);
+    let r = w
+        .patch(
+            alice,
+            &format!("/v1/messaging/events/{ev}"),
+            json!({ "occurrenceStartsAt": ts(second), "startsAt": ts(second + Duration::hours(3)) }),
+        )
+        .await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    w.h.clock
+        .advance(Duration::days(1) + Duration::hours(1) + Duration::seconds(1));
+    assert_eq!(
+        messaging::calendar::notices::fire_due(&w.h.state, 100)
+            .await
+            .unwrap(),
+        0,
+        "the moved date isn't due yet"
+    );
+    w.h.clock.advance(Duration::hours(3));
+    assert_eq!(
+        messaging::calendar::notices::fire_due(&w.h.state, 100)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        w.h.scalar("SELECT count(*) FROM messaging_event_notices WHERE kind = 'REMINDER'")
+            .await,
+        1
     );
 }

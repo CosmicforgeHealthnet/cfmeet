@@ -2,7 +2,9 @@
 
 /**
  * Create / edit an event (ADR 0071). Personal events invite mutual contacts; chat events
- * belong to one conversation and invite its members. Online events only LINK to a CF Meet
+ * belong to one conversation and invite its members; organization events belong to one of
+ * the viewer's organizations (its owners and admins create them, every member sees them, so
+ * they invite no one). Online events only LINK to a CF Meet
  * meeting: one of the user's upcoming meetings, or a new one made through the existing
  * Meeting API (there is no second scheduler). Edits send only what changed with the
  * `version` read; a stale version (409) offers the latest copy.
@@ -89,6 +91,10 @@ function FormBody({ event: initial, conversationId, communityId, onClose, onSave
   const chats = useMemo(() => (snapshot?.conversations ?? []).filter((c) => c.title).map((c) => ({ value: c.id, label: c.title })), [snapshot?.conversations]);
   const chat = snapshot?.conversations.find((c) => c.id === state.conversationId) ?? null;
   const contacts = useQuery({ queryKey: ["v2", "messaging", "events", "eligible-contacts"], queryFn: eventsService.eligibleContacts, enabled: state.scope === "PERSONAL", staleTime: 60_000, retry: false });
+  // The organizations whose events the viewer may create (owners and admins).
+  const organizations = useQuery({ queryKey: ["v2", "messaging", "events", "organizations"], queryFn: eventsService.organizations, enabled: !initial && !community, staleTime: 5 * 60_000, retry: false });
+  const organizing = useMemo(() => (organizations.data ?? []).filter((o) => o.canOrganize).map((o) => ({ value: o.organizationId, label: o.name })), [organizations.data]);
+  const organization = state.scope === "ORGANIZATION";
   const memberIds = useMemo(() => (chat?.members ?? []).filter((p) => p !== me), [chat, me]);
   const memberNames = useQuery({
     queryKey: ["v2", "messaging", "events", "names", "members", state.conversationId, memberIds],
@@ -235,13 +241,14 @@ function FormBody({ event: initial, conversationId, communityId, onClose, onSave
         <section className="space-y-3">
           <p className={sectionTitle}>Who</p>
           {editing ? (
-            <p className="text-sm text-muted-foreground">{state.scope === "CONVERSATION" ? `Chat event${chat ? ` in ${chat.title}` : ""}` : community ? "Community event" : "Personal event"}. Invite more people from the event page.</p>
+            <p className="text-sm text-muted-foreground">{organization ? "Organization event: every member of the organization can see it." : `${state.scope === "CONVERSATION" ? `Chat event${chat ? ` in ${chat.title}` : ""}` : community ? "Community event" : "Personal event"}. Invite more people from the event page.`}</p>
           ) : community ? (
             <p className="text-sm text-muted-foreground" data-testid="event-form-community">Community event: every member of the community can see it and answer. Invite members directly from the event page.</p>
           ) : (
             <>
-              <div role="radiogroup" aria-label="Who the event is for" className="grid grid-cols-2 gap-2">
-                {([["PERSONAL", "Personal", "Invite your contacts"], ["CONVERSATION", "A chat", "Everyone in the chat"]] as const).map(([value, label, hint]) => (
+              <div role="radiogroup" aria-label="Who the event is for" className={cn("grid gap-2", organizing.length ? "grid-cols-3" : "grid-cols-2")}>
+                {([["PERSONAL", "Personal", "Invite your contacts"], ["CONVERSATION", "A chat", "Everyone in the chat"], ["ORGANIZATION", "An organization", "Everyone in it"]] as const)
+                  .filter(([value]) => value !== "ORGANIZATION" || organizing.length > 0).map(([value, label, hint]) => (
                   <button key={value} type="button" role="radio" aria-checked={state.scope === value}
                     onClick={() => setState((s) => ({ ...s, scope: value, coOrganizerPrincipalIds: [], inviteePrincipalIds: [] }))}
                     className={cn("rounded-xl border px-3 py-2.5 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40", state.scope === value ? "border-primary bg-primary/10" : "border-border hover:bg-muted")}>
@@ -254,14 +261,21 @@ function FormBody({ event: initial, conversationId, communityId, onClose, onSave
                   onChange={(v) => setState((s) => ({ ...s, conversationId: v, coOrganizerPrincipalIds: [], inviteePrincipalIds: [] }))} />
                   : <p className="text-sm text-muted-foreground">Your chats are still loading, or you have none yet.</p>
               ) : null}
+              {organization ? (
+                <>
+                  <NiceSelect label="Organization" value={state.organizationId} placeholder="Choose an organization" options={organizing}
+                    onChange={(v) => setState((s) => ({ ...s, organizationId: v, coOrganizerPrincipalIds: [], inviteePrincipalIds: [] }))} />
+                  <p className="text-xs text-muted-foreground" data-testid="event-form-organization">Every member of the organization can see the event and answer. Only its owners and admins create its events.</p>
+                </>
+              ) : null}
             </>
           )}
-          {organizer && !community && (state.scope === "PERSONAL" || state.conversationId) ? (
+          {organizer && !community && !organization && (state.scope === "PERSONAL" || state.conversationId) ? (
             <PeoplePicker label="Co-organizers" hint={`They can edit, invite and cancel. Up to ${LIMITS.coOrganizers}.`} people={coChoices} selected={state.coOrganizerPrincipalIds}
               max={LIMITS.coOrganizers} loading={state.scope === "PERSONAL" ? contacts.isPending : false} error={state.scope === "PERSONAL" && contacts.isError ? eventErrorMessage(contacts.error) : null}
               onChange={(v) => setState((s) => ({ ...s, coOrganizerPrincipalIds: v, inviteePrincipalIds: s.inviteePrincipalIds.filter((p) => !v.includes(p)) }))} />
           ) : null}
-          {!editing && !community && (state.scope === "PERSONAL" || state.conversationId) ? (
+          {!editing && !community && !organization && (state.scope === "PERSONAL" || state.conversationId) ? (
             <PeoplePicker label={state.scope === "PERSONAL" ? "Invite contacts" : "Invite members"}
               hint={state.scope === "PERSONAL" ? "Only your mutual contacts can be invited." : "Everyone in the chat can see the event and answer; invited members are asked directly."}
               people={people.filter((p) => !state.coOrganizerPrincipalIds.includes(p.principalId))} selected={state.inviteePrincipalIds} max={LIMITS.invitees}

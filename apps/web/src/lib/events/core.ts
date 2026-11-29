@@ -27,7 +27,24 @@ export interface Recurrence {
 }
 
 export interface EventCounts { going: number; maybe: number; notGoing: number; awaiting: number }
-export interface Occurrence { startsAt: string; endsAt: string }
+/**
+ * One occurrence. A repeating event's occurrence is named by its ORIGINAL start
+ * (`occurrenceStartsAt`, equal to `startsAt` unless it was moved); it may be cancelled or
+ * changed on its own, and the viewer may have answered for that date only.
+ */
+export interface Occurrence {
+  startsAt: string;
+  endsAt: string;
+  occurrenceStartsAt?: string;
+  cancelled?: boolean;
+  modified?: boolean;
+  /** This occurrence's own title / location (null: the series'). */
+  title?: string | null;
+  location?: string | null;
+  cancelReason?: string | null;
+  /** The viewer's answer for this date (else their series answer). */
+  myResponse?: RsvpResponse | null;
+}
 
 export interface CalendarEvent {
   eventId: string;
@@ -35,6 +52,8 @@ export interface CalendarEvent {
   conversationId: string | null;
   /** A COMMUNITY event's community (ADR 0071 / 0073). */
   communityId?: string | null;
+  /** An ORGANIZATION event's organization (seen by its members). */
+  organizationId?: string | null;
   title: string;
   description: string | null;
   location: string | null;
@@ -68,13 +87,14 @@ export interface CalendarEvent {
   upcomingOccurrences?: Occurrence[];
 }
 
-export interface EventPageItem { startsAt: string; endsAt: string; event: CalendarEvent }
+export interface EventPageItem extends Occurrence { event: CalendarEvent }
 export interface EventPage { items: EventPageItem[]; nextCursor: string | null }
 
 export interface EventCreateRequest {
   scope: EventScope;
   conversationId?: string;
   communityId?: string;
+  organizationId?: string;
   title: string;
   description?: string;
   location?: string;
@@ -108,6 +128,14 @@ export type EventUpdateRequest = Partial<{
   recurrence: Recurrence | null;
   coOrganizerPrincipalIds: string[];
 }> & { version: number };
+
+/** `PATCH` of ONE occurrence of a repeating event (`occurrenceStartsAt` names it). */
+export type OccurrenceUpdateRequest = Partial<{
+  title: string | null;
+  location: string | null;
+  startsAt: string;
+  endsAt: string;
+}> & { occurrenceStartsAt: string; version: number };
 
 // ---------------------------------------------------------------------------- limits
 
@@ -215,9 +243,10 @@ export interface EventFormState {
   ends: RecurrenceEnd;
   count: number;
   until: string;
-  scope: "PERSONAL" | "CONVERSATION" | "COMMUNITY";
+  scope: "PERSONAL" | "CONVERSATION" | "COMMUNITY" | "ORGANIZATION";
   conversationId: string;
   communityId: string;
+  organizationId: string;
   coOrganizerPrincipalIds: string[];
   inviteePrincipalIds: string[];
   reminders: number[];
@@ -233,7 +262,7 @@ export function emptyForm(timeZone: string, now = Date.now(), conversationId?: s
     startDate: start.slice(0, 10), startTime: start.slice(11, 16), endDate: end.slice(0, 10), endTime: end.slice(11, 16),
     allDay: false, timeZone, frequency: "NONE", interval: 1, byDay: [weekdayOf(start.slice(0, 10))], ends: "NEVER", count: 10, until: "",
     scope: communityId ? "COMMUNITY" : conversationId ? "CONVERSATION" : "PERSONAL",
-    conversationId: communityId ? "" : conversationId ?? "", communityId: communityId ?? "",
+    conversationId: communityId ? "" : conversationId ?? "", communityId: communityId ?? "", organizationId: "",
     coOrganizerPrincipalIds: [], inviteePrincipalIds: [], reminders: [30],
   };
 }
@@ -253,8 +282,8 @@ export function formFromEvent(event: CalendarEvent): EventFormState {
     frequency: r ? r.frequency : "NONE", interval: r?.interval ?? 1,
     byDay: r?.byDay?.length ? [...r.byDay] : [weekdayOf(start.slice(0, 10))],
     ends: r?.count ? "COUNT" : r?.until ? "UNTIL" : "NEVER", count: r?.count ?? 10, until: r?.until ?? "",
-    scope: event.scope === "CONVERSATION" || event.scope === "COMMUNITY" ? event.scope : "PERSONAL",
-    conversationId: event.conversationId ?? "", communityId: event.communityId ?? "",
+    scope: event.scope === "CONVERSATION" || event.scope === "COMMUNITY" || event.scope === "ORGANIZATION" ? event.scope : "PERSONAL",
+    conversationId: event.conversationId ?? "", communityId: event.communityId ?? "", organizationId: event.organizationId ?? "",
     coOrganizerPrincipalIds: [...(event.coOrganizerPrincipalIds ?? [])], inviteePrincipalIds: [], reminders: [...(event.myReminders ?? [])],
   };
 }
@@ -300,6 +329,7 @@ export function validateForm(state: EventFormState, now = Date.now()): string | 
   if (state.meetingUrl && !/^https:\/\//i.test(state.meetingUrl)) return "The meeting link must start with https://.";
   if (state.scope === "CONVERSATION" && !state.conversationId) return "Choose the chat this event belongs to.";
   if (state.scope === "COMMUNITY" && !state.communityId) return "Choose the community this event belongs to.";
+  if (state.scope === "ORGANIZATION" && !state.organizationId) return "Choose the organization this event belongs to.";
   let times: { startsAt: string; endsAt: string };
   try {
     times = eventTimes(state);
@@ -346,6 +376,7 @@ export function buildCreateBody(state: EventFormState): EventCreateRequest {
   };
   if (state.scope === "CONVERSATION") body.conversationId = state.conversationId;
   if (state.scope === "COMMUNITY") body.communityId = state.communityId;
+  if (state.scope === "ORGANIZATION") body.organizationId = state.organizationId;
   if (trimmed(state.description)) body.description = trimmed(state.description);
   if (trimmed(state.location)) body.location = trimmed(state.location);
   if (state.type === "ONLINE") {
@@ -357,7 +388,8 @@ export function buildCreateBody(state: EventFormState): EventCreateRequest {
   const co = [...new Set(state.coOrganizerPrincipalIds)];
   if (co.length) body.coOrganizerPrincipalIds = co;
   const invitees = [...new Set(state.inviteePrincipalIds)].filter((p) => !co.includes(p));
-  if (invitees.length) body.inviteePrincipalIds = invitees;
+  // Every member sees an organization's event: it has no invitees.
+  if (invitees.length && state.scope !== "ORGANIZATION") body.inviteePrincipalIds = invitees;
   body.remindersMinutesBefore = [...new Set(state.reminders)].sort((a, b) => a - b);
   return body;
 }
@@ -413,6 +445,89 @@ export function buildPatchBody(state: EventFormState, original: CalendarEvent): 
       (patch as Record<string, unknown>)[key] = next[key];
     }
   }
+  return patch;
+}
+
+// ---------------------------------------------------------------------------- single occurrences
+
+/** Whether the "This event / All events" choice applies (a repeating event). */
+export const isRepeating = (event: Pick<CalendarEvent, "recurrence">) => !!event.recurrence;
+
+/** The original start that names an occurrence (its own start when it was never moved). */
+export function occurrenceKey(o: Pick<Occurrence, "startsAt" | "occurrenceStartsAt">): string {
+  return new Date(o.occurrenceStartsAt ?? o.startsAt).toISOString();
+}
+
+/** What the viewer sees for an occurrence: its own title / location, else the series'. */
+export function occurrenceTitle(o: Pick<Occurrence, "title">, event: Pick<CalendarEvent, "title">): string {
+  return o.title || event.title;
+}
+
+export function occurrenceLocation(o: Pick<Occurrence, "location">, event: Pick<CalendarEvent, "location">): string | null {
+  return o.location || event.location;
+}
+
+/** The viewer's answer for an occurrence (theirs for that date, else the series'). */
+export function occurrenceResponse(o: Pick<Occurrence, "myResponse"> | null | undefined, event: Pick<CalendarEvent, "myResponse">): RsvpResponse | null {
+  return o?.myResponse !== undefined ? o.myResponse ?? null : event.myResponse;
+}
+
+export interface OccurrenceFormState {
+  title: string;
+  location: string;
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+}
+
+/** The form of one occurrence, in the event's own zone (an all-day end shows the last day). */
+export function occurrenceForm(o: Occurrence, event: CalendarEvent): OccurrenceFormState {
+  const zone = event.timeZone || "UTC";
+  const start = utcToZonedLocal(o.startsAt, zone);
+  const end = utcToZonedLocal(o.endsAt, zone);
+  return {
+    title: occurrenceTitle(o, event),
+    location: occurrenceLocation(o, event) ?? "",
+    startDate: start.slice(0, 10), startTime: start.slice(11, 16),
+    endDate: event.allDay ? addDays(end.slice(0, 10), -1) : end.slice(0, 10), endTime: end.slice(11, 16),
+  };
+}
+
+/** What is wrong with an occurrence form, in words (null: it can be sent). */
+export function validateOccurrenceForm(state: OccurrenceFormState, event: CalendarEvent, now = Date.now()): string | null {
+  const title = state.title.trim();
+  if (!title) return "Give the event a title.";
+  if (title.length > LIMITS.title) return `The title can be at most ${LIMITS.title} characters.`;
+  if (state.location.length > LIMITS.location) return `The location can be at most ${LIMITS.location} characters.`;
+  let times: { startsAt: string; endsAt: string };
+  try {
+    times = eventTimes({ ...state, allDay: event.allDay, timeZone: event.timeZone || "UTC" });
+  } catch (e) {
+    return (e as Error).message || "Choose a start and end.";
+  }
+  const start = Date.parse(times.startsAt), end = Date.parse(times.endsAt);
+  if (end <= start) return "The end must be after the start.";
+  if (end - start > LIMITS.maxDurationDays * 86_400_000) return `An event can last at most ${LIMITS.maxDurationDays} days.`;
+  if (end <= now) return "This time has already passed. Choose a time in the future.";
+  if (start < Date.parse(event.startsAt)) return "An occurrence can't move before the first one of the series.";
+  return null;
+}
+
+/**
+ * `PATCH /v1/messaging/events/{id}` body for ONE occurrence: only what changed (a title or
+ * location equal to the series' goes back to it, `null`), with `occurrenceStartsAt` and
+ * the `version` read.
+ */
+export function buildOccurrencePatch(state: OccurrenceFormState, o: Occurrence, event: CalendarEvent): OccurrenceUpdateRequest {
+  const { startsAt, endsAt } = eventTimes({ ...state, allDay: event.allDay, timeZone: event.timeZone || "UTC" });
+  const patch: OccurrenceUpdateRequest = { occurrenceStartsAt: occurrenceKey(o), version: event.version };
+  const title = trimmed(state.title);
+  if (title !== occurrenceTitle(o, event)) patch.title = title === event.title ? null : title;
+  const location = trimmed(state.location);
+  if (location !== (occurrenceLocation(o, event) ?? "")) patch.location = !location || location === event.location ? null : location;
+  if (startsAt !== new Date(o.startsAt).toISOString()) patch.startsAt = startsAt;
+  if (endsAt !== new Date(o.endsAt).toISOString()) patch.endsAt = endsAt;
   return patch;
 }
 
@@ -498,7 +613,7 @@ export function communityEventItems(items: readonly EventPageItem[], communityId
   return items.filter((i) => i.event.scope === "COMMUNITY" && i.event.communityId === communityId);
 }
 
-const itemKey = (i: Pick<EventPageItem, "startsAt"> & { event: Pick<CalendarEvent, "eventId"> }) => `${i.event.eventId}@${new Date(i.startsAt).toISOString()}`;
+const itemKey = (i: Pick<EventPageItem, "startsAt" | "occurrenceStartsAt"> & { event: Pick<CalendarEvent, "eventId"> }) => `${i.event.eventId}@${occurrenceKey(i)}`;
 
 /** Every loaded page in order, without an occurrence twice. */
 export function mergeEventPages(pages: readonly Pick<EventPage, "items">[] | undefined): EventPageItem[] {

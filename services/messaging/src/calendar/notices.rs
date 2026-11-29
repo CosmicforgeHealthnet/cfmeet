@@ -18,7 +18,10 @@ use sea_orm::{ConnectionTrait, DatabaseTransaction, DbErr, FromQueryResult, Tran
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{EventRow, COLUMNS};
+use super::{
+    exceptions::{self, Exceptions, Expanded},
+    EventRow, COLUMNS,
+};
 use crate::{
     db,
     error::Result,
@@ -261,9 +264,20 @@ const DUE: &str = "SELECT n.id, n.event_id, n.kind, n.tenant_id, n.application_i
                   WHERE m.conversation_id = e.conversation_id AND m.principal_id = n.principal_id AND m.state = 'ACTIVE')) \
             OR (e.scope = 'COMMUNITY' AND EXISTS (SELECT 1 FROM messaging_community_members cm \
                   JOIN messaging_communities cc ON cc.id = cm.community_id WHERE cm.community_id = e.community_id \
-                  AND cm.principal_id = n.principal_id AND cm.state = 'ACTIVE' AND cc.state = 'ACTIVE'))) \
-          AND (n.kind <> 'REMINDER' OR NOT EXISTS (SELECT 1 FROM messaging_event_people r WHERE r.event_id = e.id \
-                AND r.principal_id = n.principal_id AND r.response = 'NOT_GOING'))) IS TRUE AS still_relevant \
+                  AND cm.principal_id = n.principal_id AND cm.state = 'ACTIVE' AND cc.state = 'ACTIVE')) \
+            OR (e.scope = 'ORGANIZATION' AND (EXISTS (SELECT 1 FROM messaging_event_people p WHERE p.event_id = e.id \
+                  AND p.principal_id = n.principal_id) OR EXISTS (SELECT 1 FROM messaging_event_reminders rr \
+                  WHERE rr.event_id = e.id AND rr.principal_id = n.principal_id)))) \
+          AND (n.kind <> 'REMINDER' OR COALESCE( \
+                (SELECT o.response FROM messaging_event_occurrence_responses o WHERE o.event_id = e.id \
+                  AND o.principal_id = n.principal_id AND o.occurrence_at = COALESCE( \
+                    (SELECT x.occurrence_at FROM messaging_event_exceptions x WHERE x.event_id = e.id \
+                      AND x.starts_at = n.occurrence_at LIMIT 1), n.occurrence_at)), \
+                (SELECT r.response FROM messaging_event_people r WHERE r.event_id = e.id \
+                  AND r.principal_id = n.principal_id)) IS DISTINCT FROM 'NOT_GOING') \
+          AND (n.kind <> 'REMINDER' OR NOT EXISTS (SELECT 1 FROM messaging_event_exceptions xc \
+                WHERE xc.event_id = e.id AND xc.cancelled AND COALESCE(xc.starts_at, xc.occurrence_at) = n.occurrence_at))) \
+          IS TRUE AS still_relevant \
    FROM messaging_event_notices n LEFT JOIN messaging_events e ON e.id = n.subject_event_id \
   WHERE n.state = 'PENDING' AND n.next_attempt_at <= $1 AND n.expires_at > $1 \
   ORDER BY n.next_attempt_at LIMIT $2 FOR UPDATE OF n SKIP LOCKED";
@@ -403,6 +417,30 @@ pub async fn relay_due(
 }
 
 #[derive(FromQueryResult)]
+struct Answer {
+    response: Option<String>,
+}
+
+/// `principal`'s answer for the occurrence of `event` originally starting at `original`:
+/// theirs for that date, else their series answer.
+async fn answer_for<C: ConnectionTrait>(
+    txn: &C,
+    event: Uuid,
+    principal: Uuid,
+    original: DateTime<Utc>,
+) -> std::result::Result<Option<String>, DbErr> {
+    let a: Option<Answer> = db::one(
+        txn,
+        "SELECT COALESCE((SELECT o.response FROM messaging_event_occurrence_responses o WHERE o.event_id = $1 \
+                AND o.principal_id = $2 AND o.occurrence_at = $3), \
+              (SELECT p.response FROM messaging_event_people p WHERE p.event_id = $1 AND p.principal_id = $2)) AS response",
+        vec![event.into(), principal.into(), original.into()],
+    )
+    .await?;
+    Ok(a.and_then(|a| a.response))
+}
+
+#[derive(FromQueryResult)]
 struct DueReminder {
     principal_id: Uuid,
     minutes_before: i32,
@@ -432,6 +470,7 @@ pub async fn fire_due(state: &AppState, limit: i64) -> Result<usize> {
     )
     .await?;
     let mut events: HashMap<Uuid, Option<EventRow>> = HashMap::new();
+    let mut all_exceptions: HashMap<Uuid, Exceptions> = HashMap::new();
     for r in &due {
         if let std::collections::hash_map::Entry::Vacant(slot) = events.entry(r.event_id) {
             let row: Option<EventRow> = db::one(
@@ -440,14 +479,29 @@ pub async fn fire_due(state: &AppState, limit: i64) -> Result<usize> {
                 vec![r.event_id.into()],
             )
             .await?;
+            if row.as_ref().is_some_and(|e| e.recurrence.is_some()) {
+                all_exceptions.insert(r.event_id, exceptions::load(&txn, r.event_id).await?);
+            }
             slot.insert(row);
         }
         let Some(Some(event)) = events.get(&r.event_id) else {
             continue;
         };
+        let none = Exceptions::new();
+        let series = event.series();
+        let expanded = Expanded::new(&series, all_exceptions.get(&event.id).unwrap_or(&none));
         let minutes = Duration::minutes(i64::from(r.minutes_before));
         let occurrence = r.next_fire_at + minutes;
-        if event.active() && now - r.next_fire_at <= REMINDER_TOLERANCE {
+        // The occurrence due (moved ones at their new start); a cancelled one, or one the
+        // person declined for that date, gets no reminder.
+        let due_occurrence = expanded.starting_at(occurrence);
+        let original = due_occurrence.as_ref().map_or(occurrence, |o| o.original);
+        let skip = due_occurrence.as_ref().is_some_and(|o| o.cancelled)
+            || answer_for(&txn, event.id, r.principal_id, original)
+                .await?
+                .as_deref()
+                == Some("NOT_GOING");
+        if event.active() && now - r.next_fire_at <= REMINDER_TOLERANCE && !skip {
             let scope = NoticeScope {
                 tenant_id: r.tenant_id,
                 application_id: r.application_id,
@@ -470,10 +524,9 @@ pub async fn fire_due(state: &AppState, limit: i64) -> Result<usize> {
             .await?;
         }
         let next = if event.active() {
-            event
-                .series()
-                .first_start_after(occurrence.max(now - minutes))
-                .map(|(s, _)| s - minutes)
+            expanded
+                .first_start_from(occurrence.max(now - minutes) + Duration::microseconds(1))
+                .map(|o| o.start - minutes)
         } else {
             None
         };
