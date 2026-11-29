@@ -109,7 +109,6 @@ function BrowserAlerts() {
     try {
       if (was === "on") { await disableWebPush(deviceId); setState("off"); }
       else {
-        if (!deviceId) throw new Error("Turn on private messaging in Chats first, then come back here.");
         await enableWebPush(deviceId); setState("on");
       }
     } catch (e) { setError(e instanceof Error ? e.message : "That didn't work. Try again."); setState(was); }

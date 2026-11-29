@@ -45,6 +45,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { NiceSelect } from "@/components/ui/nice-select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { enableWebPush, webPushAvailable, webPushEnabled, webPushSupported } from "@/lib/messaging/web-push";
 import { MessagingEngine, type ConversationView, type MessageView, type SearchHit, type SecurityProfile } from "@/lib/messaging/engine";
 import { mergeTimeline, type TimelineCard } from "@/lib/messaging/managed-store";
 import { useMessagingDevices, useRemoveCurrentMessagingDevice } from "@/hooks/v2/useMessaging";
@@ -1262,22 +1263,39 @@ function AllChatsSearch({ engine, q, conversations, names, me, onOpen }: { engin
   );
 }
 
-/** WhatsApp Web's "Get notified of new messages" row, until the browser has decided. */
+/** WhatsApp's "Get notified of new messages" row: subscribes this browser to push (messages,
+ * calls, missed calls and the bell) until it is subscribed, blocked or dismissed. */
 function NotifyPrompt() {
-  const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() =>
-    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported");
+  const [state, setState] = useState<"hidden" | "ask" | "busy">("hidden");
   const [dismissed, setDismissed] = useState(() => {
     try { return typeof window !== "undefined" && window.localStorage.getItem(NOTIFY_DISMISSED) === "1"; } catch { return false; }
   });
-  if (permission !== "default" || dismissed) return null;
-  // Desktop only (WhatsApp Web): on a phone it would push the chat list down for nothing.
+  useEffect(() => {
+    if (dismissed || !webPushSupported() || Notification.permission === "denied") return;
+    let live = true;
+    void (async () => {
+      const show = (await webPushAvailable()) && !(await webPushEnabled());
+      if (live && show) setState("ask");
+    })();
+    return () => { live = false; };
+  }, [dismissed]);
+  if (state === "hidden" || dismissed) return null;
+  const enable = async () => {
+    setState("busy");
+    try {
+      await enableWebPush(MessagingEngine.active?.getSnapshot().deviceId ?? null);
+      setState("hidden");
+    } catch {
+      setState(Notification.permission === "denied" ? "hidden" : "ask");
+    }
+  };
   return (
-    <div className="hidden items-center gap-1 rounded-2xl bg-primary/10 pr-1 md:flex">
-      <button type="button" data-testid="enable-notifications"
-        onClick={() => void Notification.requestPermission().then(setPermission).catch(() => setPermission("denied"))}
+    <div className="flex items-center gap-1 rounded-2xl bg-primary/10 pr-1">
+      <button type="button" data-testid="enable-notifications" disabled={state === "busy"}
+        onClick={() => void enable()}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm hover:bg-primary/15">
         <Bell className="size-5 shrink-0 text-primary" />
-        <span className="min-w-0 flex-1"><span className="block font-semibold">Get notified of new messages</span><span className="block text-xs text-muted-foreground">Turn on desktop notifications</span></span>
+        <span className="min-w-0 flex-1"><span className="block font-semibold">Get notified of new messages</span><span className="block text-xs text-muted-foreground">Turn on notifications for messages and calls</span></span>
       </button>
       <button type="button" aria-label="Not now" title="Not now" className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-primary/15"
         onClick={() => { setDismissed(true); try { window.localStorage.setItem(NOTIFY_DISMISSED, "1"); } catch { /* not kept */ } }}>
