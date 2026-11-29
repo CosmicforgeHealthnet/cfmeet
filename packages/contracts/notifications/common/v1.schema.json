@@ -133,6 +133,7 @@
         "messaging.community.invited",
         "messaging.community.join_requested",
         "messaging.community.request_approved",
+        "messaging.channel.post_published",
         "notifications.cancel"
       ]
     },
@@ -284,6 +285,7 @@
         "OPEN_EVENT",
         "OPEN_STATUS",
         "OPEN_COMMUNITY",
+        "OPEN_CHANNEL",
         "NONE"
       ],
       "description": "Closed set: clients map each kind to a fixed in-app destination. No URL is ever returned."

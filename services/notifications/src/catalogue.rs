@@ -1,5 +1,5 @@
 //! Service-side routing of the closed event catalogue (Document 4 §5.2, §7): for each of
-//! the 50 inbound types, the routing category (the unit of the cutover: one row per
+//! the 51 inbound types, the routing category (the unit of the cutover: one row per
 //! channel in `notif_routing`, and the producer-side `notification_routing_state`
 //! category), the user preference category, the channels, the template, the inbox action
 //! and the email ledger category.
@@ -161,6 +161,8 @@ pub const ACTION_KINDS: &[&str] = &[
     "OPEN_STATUS",
     // ADR 0073 (common contract 1.9.0): a community (ref = the community id).
     "OPEN_COMMUNITY",
+    // ADR 0072 (common contract 1.10.0): a channel (ref = the channel id).
+    "OPEN_CHANNEL",
     "NONE",
 ];
 
@@ -768,6 +770,20 @@ pub const ROUTES: &[TypeRoute] = &[
         "OPEN_COMMUNITY",
         Some("communityId"),
     ),
+    // ADR 0072 (event contract 1.11.0): Channels in Messaging. One routing category,
+    // MESSAGING_CHANNELS (in-app + push, seeded OFF by
+    // m20261224_000001_messaging_channel_notices), to each follower's CF Meet account (one
+    // envelope per follower who has not muted the channel), under the group-message
+    // preference. OPEN_CHANNEL on channelId.
+    r(
+        "messaging.channel.post_published",
+        "MESSAGING_CHANNELS",
+        C::GroupMessages,
+        &[I, P],
+        "channel.post_published",
+        "OPEN_CHANNEL",
+        Some("channelId"),
+    ),
     TypeRoute {
         email_category: Some("OPERATIONS_ALERT"),
         ..r(
@@ -829,7 +845,7 @@ mod tests {
             .filter(|s| !s.is_control())
             .map(|s| s.event_type)
             .collect();
-        assert_eq!(inbound.len(), 50);
+        assert_eq!(inbound.len(), 51);
         for t in &inbound {
             assert_eq!(
                 ROUTES.iter().filter(|r| r.event_type == *t).count(),
@@ -837,7 +853,7 @@ mod tests {
                 "{t}"
             );
         }
-        assert_eq!(ROUTES.len(), 50);
+        assert_eq!(ROUTES.len(), 51);
     }
 
     #[test]
@@ -1034,10 +1050,44 @@ mod tests {
         }
     }
 
+    /// ADR 0072: the channel post notice routes under MESSAGING_CHANNELS (in-app + push, no
+    /// email), opens the channel and goes to exactly one CF Meet account.
+    #[test]
+    fn messaging_channel_notice_routes_to_messaging_channels() {
+        let t = "messaging.channel.post_published";
+        let r = route(t).expect(t);
+        assert_eq!(r.route_category, "MESSAGING_CHANNELS");
+        assert_eq!(r.pref, PrefCategory::GroupMessages);
+        assert_eq!(r.channels, &[Channel::InApp, Channel::Push]);
+        assert_eq!(r.template, "channel.post_published");
+        assert_eq!(r.action, "OPEN_CHANNEL");
+        assert_eq!(r.action_ref, Some("channelId"));
+        assert_eq!(r.email_category, None);
+        let spec = r.spec();
+        assert_eq!(
+            spec.producer,
+            Some(cf_notification_client::Producer::Messaging)
+        );
+        assert_eq!(spec.priority, cf_notification_client::Priority::Normal);
+        assert_eq!(spec.category, Some("GROUP_MESSAGES"));
+        assert_eq!(spec.subject_kind, Some("CHANNEL"));
+        assert_eq!(spec.required_data, &["channelId", "postId"]);
+        assert!(spec.sealed.is_empty());
+        assert_eq!(
+            spec.recipient,
+            Some(cf_notification_client::RecipientKind::Account)
+        );
+        let (title, body) =
+            crate::templates::inbox_text("channel.post_published", &serde_json::json!({}));
+        assert_ne!(title, "Notification");
+        assert!(!body.is_empty());
+    }
+
     #[test]
     fn routing_rows_match_the_migration_seed() {
         // The foundation seed, then the rows later migrations add (ACCOUNT_NOTICES,
-        // ORGANIZATIONS, MESSAGING_EVENTS, MESSAGING_STATUS, MESSAGING_COMMUNITIES).
+        // ORGANIZATIONS, MESSAGING_EVENTS, MESSAGING_STATUS, MESSAGING_COMMUNITIES,
+        // MESSAGING_CHANNELS).
         let seed = [
             include_str!("../migration/src/m20261116_000001_notifications_foundation.rs"),
             include_str!("../migration/src/m20261118_000001_account_notices.rs"),
@@ -1045,6 +1095,7 @@ mod tests {
             include_str!("../migration/src/m20261218_000001_messaging_event_notices.rs"),
             include_str!("../migration/src/m20261220_000001_messaging_status_notices.rs"),
             include_str!("../migration/src/m20261221_000001_messaging_community_notices.rs"),
+            include_str!("../migration/src/m20261224_000001_messaging_channel_notices.rs"),
         ]
         .concat();
         let rows = routing_rows();

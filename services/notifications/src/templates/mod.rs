@@ -380,6 +380,10 @@ pub fn inbox_text(template: &str, params: &Value) -> (String, String) {
             "Request approved",
             "Your request to join a community was approved.".into(),
         ),
+        "channel.post_published" => (
+            "New channel post",
+            "A channel you follow posted an update.".into(),
+        ),
         "call.missed" => ("Missed call", "You missed a call.".into()),
         "call.voicemail" => ("New voicemail", "You have a new voice message.".into()),
         "call.recording" => ("Recording ready", "A call recording is ready.".into()),
