@@ -102,6 +102,7 @@ pub const RELEASE_OPERATIONS: &[&str] = &[
     "activate-calling-publications",
     "activate-notifications-push",
     "activate-messaging-push-mirror",
+    "activate-messaging-notices",
     "activate-calling-push",
     "activate-critical-lane",
     "activate-preference-copy",
