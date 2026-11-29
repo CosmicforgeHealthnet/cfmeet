@@ -69,17 +69,54 @@ pub async fn eligible_contacts(
     actor: Uuid,
     among: Option<&[Uuid]>,
 ) -> Result<Contacts> {
+    Ok(eligible_contact_list(state, ctx, actor, among)
+        .await?
+        .into_iter()
+        .map(|c| (c.principal_id, c.eligible_since))
+        .collect())
+}
+
+/// One eligible contact with what the audience picker shows of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EligibleContact {
+    pub principal_id: Uuid,
+    pub eligible_since: DateTime<Utc>,
+    /// The contact's profile photo (the Hub's avatar reference, as the actor's own contact
+    /// list shows it), only when it is a plain `https://` address.
+    pub avatar_url: Option<String>,
+}
+
+/// An avatar reference the clients may load: `https://`, at most 512 bytes, no
+/// credentials, whitespace or control characters. Anything else is dropped.
+pub fn avatar_url(reference: Option<&str>) -> Option<String> {
+    reference
+        .filter(|v| {
+            v.len() <= 512
+                && v.starts_with("https://")
+                && !v.contains('@')
+                && !v.chars().any(|c| c.is_control() || c.is_whitespace())
+        })
+        .map(str::to_owned)
+}
+
+/// [`eligible_contacts`] with each contact's avatar (the audience picker's list).
+pub async fn eligible_contact_list(
+    state: &AppState,
+    ctx: &TrustedContext,
+    actor: Uuid,
+    among: Option<&[Uuid]>,
+) -> Result<Vec<EligibleContact>> {
     let Some(client) = state
         .communications
         .as_ref()
         .filter(|c| c.governs(crate::communications::scope(ctx)))
     else {
-        return Ok(HashMap::new());
+        return Ok(Vec::new());
     };
     if among.is_some_and(|a| a.is_empty()) {
-        return Ok(HashMap::new());
+        return Ok(Vec::new());
     }
-    let mut out = HashMap::new();
+    let mut out: HashMap<Uuid, EligibleContact> = HashMap::new();
     let chunks: Vec<Option<&[Uuid]>> = match among {
         Some(a) => a.chunks(256).map(Some).collect(),
         None => vec![None],
@@ -99,11 +136,20 @@ pub async fn eligible_contacts(
                 continue;
             }
             if let Ok(t) = DateTime::parse_from_rfc3339(&c.eligible_since) {
-                out.insert(c.principal_id, t.with_timezone(&Utc));
+                out.insert(
+                    c.principal_id,
+                    EligibleContact {
+                        principal_id: c.principal_id,
+                        eligible_since: t.with_timezone(&Utc),
+                        avatar_url: avatar_url(c.avatar_reference.as_deref()),
+                    },
+                );
             }
         }
     }
-    Ok(out)
+    let mut list: Vec<EligibleContact> = out.into_values().collect();
+    list.sort_by_key(|c| c.principal_id);
+    Ok(list)
 }
 
 #[derive(FromQueryResult)]
@@ -331,4 +377,30 @@ pub async fn sweep(state: &AppState) -> Result<(u64, u64)> {
     notices::maintain(state, 500).await?;
     channels::notices::maintain(state, 500).await?;
     Ok((statuses, media))
+}
+
+#[cfg(test)]
+mod avatar_tests {
+    use super::avatar_url;
+
+    #[test]
+    fn only_plain_https_avatar_addresses_reach_clients() {
+        let ok = "https://api.cfmeet.com/api/v2/avatars/0f3c";
+        assert_eq!(avatar_url(Some(ok)).as_deref(), Some(ok));
+        for bad in [
+            "http://api.cfmeet.com/a.png",
+            "javascript:alert(1)",
+            "data:image/png;base64,AAAA",
+            "https://user:pass@api.cfmeet.com/a.png",
+            "https://api.cfmeet.com/a b.png",
+            "https://api.cfmeet.com/a\n.png",
+        ] {
+            assert_eq!(avatar_url(Some(bad)), None, "{bad}");
+        }
+        assert_eq!(
+            avatar_url(Some(&format!("https://x/{}", "a".repeat(600)))),
+            None
+        );
+        assert_eq!(avatar_url(None), None);
+    }
 }

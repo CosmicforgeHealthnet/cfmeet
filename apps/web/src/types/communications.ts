@@ -119,6 +119,11 @@ export interface Contact {
   version: number;
   /** 1.9.0: their About line while connected (null otherwise; absent from an older Hub). */
   about?: string | null;
+  /**
+   * Their Messaging / Calling principal while CONNECTED (null otherwise): the stable id
+   * statuses and rings know people by, so a contact's ring is matched exactly.
+   */
+  principalId?: string | null;
 }
 
 export interface Page<T> {

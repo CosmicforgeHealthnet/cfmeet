@@ -3,8 +3,7 @@
 import { useEffect, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { mediaUrl, socialService, type ChannelPost, type MediaView, type StatusRing } from "@/services/v2/social.service";
-import { matchContacts, ringBatches } from "@/lib/status-privacy";
-import { messagingService } from "@/services/v2/messaging.service";
+import { contactPrincipals, ringBatches } from "@/lib/status-privacy";
 
 export const socialKeys = {
   all: ["v2", "social"] as const,
@@ -151,25 +150,12 @@ export function useMediaUrl(media: MediaView | null | undefined) {
 }
 
 /**
- * Status rings for Communications Hub contacts (known by CF Meet ID, not by principal):
- * mutual contacts' principals are named through the names API and matched to contacts by
- * name and nickname only when the match is unique (display-only; ambiguity shows no ring).
- * Returns cfMeetId → ring.
+ * Status rings for Communications Hub contacts: each CONNECTED contact carries its principal
+ * (`principalId`, the id rings are keyed by), so rings are matched by id, exactly. A contact
+ * without one gets no ring. Returns cfMeetId -> ring.
  */
-export function useContactStatusRings(contacts: { cfMeetId: string; displayName: string; alias: string | null }[], enabled = true) {
-  const eligible = useQuery({
-    queryKey: [...socialKeys.eligible, "named"] as const,
-    queryFn: async () => {
-      const ids = (await socialService.eligibleContacts()).map((p) => p.principalId ?? p.userId);
-      const out: { principalId: string; displayName: string; alias?: string | null }[] = [];
-      for (let i = 0; i < ids.length; i += 256) out.push(...(await messagingService.names(ids.slice(i, i + 256))).principals);
-      return out;
-    },
-    enabled: enabled && contacts.length > 0,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-  const byContact = matchContacts(contacts, eligible.data ?? []);
+export function useContactStatusRings(contacts: { cfMeetId: string; principalId?: string | null }[]) {
+  const byContact = contactPrincipals(contacts);
   const rings = useStatusRings([...byContact.values()]);
   const out = new Map<string, StatusRing>();
   for (const [cfMeetId, principal] of byContact) {

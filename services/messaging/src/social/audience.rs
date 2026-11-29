@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use super::{clean_text, eligible_contacts, not_found};
+use super::{clean_text, eligible_contact_list, eligible_contacts, not_found};
 use crate::{
     conversations::service::rfc3339,
     db,
@@ -371,13 +371,20 @@ pub async fn put_preference(
 }
 
 /// The audience picker: the caller's eligible (mutual, unblocked) contacts.
+/// The audience picker's people: the caller's mutual, unblocked contacts, each with its
+/// profile photo (`avatarUrl`, 1.34.0) when the Hub has one (the same the caller's own
+/// contact list shows); names come from the profile APIs.
 pub async fn eligible(state: &AppState, ctx: &TrustedContext, acting: &Acting) -> Result<Value> {
-    let contacts = eligible_contacts(state, ctx, acting.principal_id, None).await?;
-    let mut ids: Vec<Uuid> = contacts.into_keys().collect();
-    ids.sort();
-    Ok(
-        json!({ "contacts": ids.into_iter().map(|p| json!({ "principalId": p })).collect::<Vec<_>>() }),
-    )
+    let contacts = eligible_contact_list(state, ctx, acting.principal_id, None).await?;
+    Ok(json!({
+        "contacts": contacts
+            .into_iter()
+            .map(|c| match c.avatar_url {
+                Some(url) => json!({ "principalId": c.principal_id, "avatarUrl": url }),
+                None => json!({ "principalId": c.principal_id }),
+            })
+            .collect::<Vec<_>>(),
+    }))
 }
 
 // ----------------------------------------------------------------------------- lists

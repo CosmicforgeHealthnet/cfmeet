@@ -41,10 +41,11 @@ VERDICT_KID = 'scan-verdict-20261105'
 # enforces the same 25m so an oversized body is refused before it is proxied.
 STREAM_MAX_BYTES = 25 * 1024 * 1024
 BACKEND_CONCURRENCY = 2              # of the engine's MaxThreads 8
-# Owner decision 2026-11-28: 7 days, not 72 h. Upstream ClamAV published no daily database
-# after 25 Nov 2026 06:27 UTC, and at 72 h the gateway refused every MANAGED attachment.
-# Return to 72 once upstream publishes on its normal daily cadence again.
-MAX_SIGNATURE_AGE_HOURS = 168
+# 72 h, the same rule CF Meet used for its own scanner. It was 168 h (owner decision
+# 2026-11-28) during the 25-28 Nov 2026 upstream ClamAV publishing stall; upstream publishes
+# daily again (daily 28196), so the normal limit is back. CI keeps its own
+# CI_MAX_SIGNATURE_AGE_HOURS=168 only so builds tolerate upstream stalls.
+MAX_SIGNATURE_AGE_HOURS = 72
 GATEWAY_MEMORY_MIB = 64
 ENGINE_HEADROOM_MIB = 512            # spare inside the engine's own cgroup limit
 CLIENTS = [{'issuer': 'cfmeet.messaging', 'product': 'cfmeet', 'maxBytes': STREAM_MAX_BYTES,

@@ -49,7 +49,9 @@ async fn alias_of(h: &Harness, owner: &communications::model::Profile) -> Uuid {
 async fn only_mutual_unblocked_contacts_are_eligible() {
     let h = Harness::new().await;
     let me = h.account();
-    let (friend, stranger, pending, blocked) = (h.account(), h.account(), h.account(), h.account());
+    let (mut friend, stranger, pending, blocked) =
+        (h.account(), h.account(), h.account(), h.account());
+    friend.avatar_reference = Some("https://api.cfmeet.com/api/v2/avatars/friend-photo".into());
     let mp = h.profile(&me).await;
     let fp = h.profile(&friend).await;
     let _sp = h.profile(&stranger).await;
@@ -79,6 +81,23 @@ async fn only_mutual_unblocked_contacts_are_eligible() {
     let mut want = vec![fp.principal_id.to_string(), bp.principal_id.to_string()];
     want.sort();
     assert_eq!(ids(&body), want);
+    // 1.13.0: each contact carries its profile photo reference (null without one), the
+    // same the actor's contact list shows.
+    let photo = |p: Uuid| {
+        body["contacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["principalId"] == json!(p))
+            .map(|c| c["avatarReference"].clone())
+            .unwrap()
+    };
+    assert_eq!(
+        photo(fp.principal_id),
+        json!("https://api.cfmeet.com/api/v2/avatars/friend-photo"),
+        "{body}"
+    );
+    assert_eq!(photo(bp.principal_id), Value::Null, "{body}");
     let before = listed(&body);
 
     // The pending side (either direction) is not eligible.

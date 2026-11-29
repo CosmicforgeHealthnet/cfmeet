@@ -206,6 +206,10 @@ pub struct EligibleContact {
     pub principal_id: Uuid,
     /// RFC 3339: when the pair last became eligible (connection or last block change).
     pub eligible_since: String,
+    /// The contact's profile photo reference as the actor's contact list shows it (an
+    /// `https://` address), or `None` (none set, or an older Communications).
+    #[serde(default)]
+    pub avatar_reference: Option<String>,
 }
 
 impl PolicyClient {
@@ -253,6 +257,22 @@ impl PolicyClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn eligible_contacts_carry_an_optional_avatar_reference() {
+        let with: EligibleContact = serde_json::from_str(r#"{"principalId":"00000000-0000-0000-0000-000000000001","eligibleSince":"2026-11-29T10:00:00Z","avatarReference":"https://api.cfmeet.com/api/v2/avatars/a"}"#).unwrap();
+        assert_eq!(
+            with.avatar_reference.as_deref(),
+            Some("https://api.cfmeet.com/api/v2/avatars/a")
+        );
+        // An older Communications (no field) and a contact without a photo (null).
+        for doc in [
+            r#"{"principalId":"00000000-0000-0000-0000-000000000001","eligibleSince":"2026-11-29T10:00:00Z"}"#,
+            r#"{"principalId":"00000000-0000-0000-0000-000000000001","eligibleSince":"2026-11-29T10:00:00Z","avatarReference":null}"#,
+        ] {
+            let c: EligibleContact = serde_json::from_str(doc).unwrap();
+            assert_eq!(c.avatar_reference, None);
+        }
+    }
     #[test]
     fn closed_policy_vocabulary_and_versioned_decisions() {
         assert!(serde_json::from_str::<Action>("\"ALLOW_ALL\"").is_err());
