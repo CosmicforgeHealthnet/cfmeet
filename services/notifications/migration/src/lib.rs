@@ -20,6 +20,7 @@ mod m20261121_000001_organization_exports;
 mod m20261218_000001_messaging_event_notices;
 mod m20261220_000001_messaging_status_notices;
 mod m20261221_000001_messaging_community_notices;
+mod m20261224_000001_messaging_channel_notices;
 
 /// Name of the table recording which Notifications migrations have been applied.
 pub const MIGRATION_TABLE: &str = "notifications_seaql_migrations";
@@ -52,6 +53,9 @@ impl MigratorTrait for Migrator {
             // community invitation, join-request and approval notices) and the
             // OPEN_COMMUNITY inbox action.
             Box::new(m20261221_000001_messaging_community_notices::Migration),
+            // ADR 0072: the MESSAGING_CHANNELS / IN_APP and PUSH routing rows (Messaging
+            // channel post notices to followers) and the OPEN_CHANNEL inbox action.
+            Box::new(m20261224_000001_messaging_channel_notices::Migration),
         ]
     }
 

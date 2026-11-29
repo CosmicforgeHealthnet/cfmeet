@@ -8841,6 +8841,16 @@
           "type": "string",
           "maxLength": 200,
           "description": "1.40.0: a channel document's shown file name."
+        },
+        "scanStatus": {
+          "type": "string",
+          "enum": [
+            "NOT_REQUIRED",
+            "PENDING",
+            "CLEAN",
+            "INFECTED"
+          ],
+          "description": "1.45.0 (ADR 0072, amended): the malware scan of a channel document by the shared scan gateway. NOT_REQUIRED for photos, videos and voice notes; a DOCUMENT is PENDING until scanned (nobody, the owner included, gets a download grant before CLEAN; an unavailable scanner keeps it PENDING), CLEAN, or INFECTED (its bytes are deleted and it can no longer be posted)."
         }
       },
       "required": [
@@ -10439,6 +10449,10 @@
         },
         "mine": {
           "type": "boolean"
+        },
+        "mediaRemoved": {
+          "type": "boolean",
+          "description": "1.45.0 (ADR 0072, amended): the post's document was found infected by the malware scan and removed; `media` is then null. Clients show a removed placeholder."
         }
       },
       "required": [

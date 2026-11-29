@@ -43,6 +43,8 @@ export function inboxHref(item: InboxItem): string | null {
     // A community invitation, join request or approval (Messaging, ADR 0073): the community
     // (an invitee who is not a member yet is pointed to Communities, where invitations wait).
     case "OPEN_COMMUNITY": return ref ? `/dashboard/communities/${ref}` : "/dashboard/communities";
+    // A new post in a channel the reader follows (Messaging, ADR 0072): that channel.
+    case "OPEN_CHANNEL": return ref ? `/dashboard/updates/channels/${ref}` : "/dashboard/updates";
     default: return null;
   }
 }

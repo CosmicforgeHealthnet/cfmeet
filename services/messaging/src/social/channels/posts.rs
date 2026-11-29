@@ -11,6 +11,11 @@
 //!   `messaging_channel_scheduled_posts` until the sweep publishes it ([`publish_due`]).
 //! * Views: one row per person and post (a person viewing again changes nothing), recorded
 //!   for followers and visitors, never for the channel's owner and admins.
+//! * Notices: publishing (now, or by the sweep) writes the followers' notices in the same
+//!   transaction ([`super::notices`]).
+//! * Documents are scanned for malware ([`media::scan`]): a post may carry a document still
+//!   `PENDING` (readable by nobody until CLEAN); an INFECTED one is refused, and a post that
+//!   already carries one answers `media: null, mediaRemoved: true`.
 
 use std::collections::HashMap;
 
@@ -172,7 +177,8 @@ pub(crate) async fn post_views<C: ConnectionTrait>(
                 "state": "PUBLISHED",
                 "kind": r.kind,
                 "text": r.words,
-                "media": r.media_id.and_then(|m| media.get(&m)).map(|m| media::view(m, None)),
+                "media": r.media_id.and_then(|m| media.get(&m)).filter(|m| !m.infected()).map(|m| media::view(m, None)),
+                "mediaRemoved": r.media_id.and_then(|m| media.get(&m)).is_some_and(|m| m.infected()),
                 "linkPreview": r.link_preview,
                 "poll": polls.get(&r.id),
                 "createdAt": rfc3339(r.created_at),
@@ -462,10 +468,26 @@ pub(crate) struct ScheduledRow {
     pub poll: Option<Value>,
     pub publish_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
+    /// The poster's authenticated scope, for the notices written when the sweep publishes
+    /// it (absent on posts scheduled before notices existed: no notices).
+    pub service_account_id: Option<Uuid>,
+    pub environment_kind: Option<String>,
+    pub first_party: Option<bool>,
+}
+
+impl ScheduledRow {
+    fn notice_scope(&self) -> Option<super::notices::NoticeScope> {
+        Some(super::notices::NoticeScope {
+            service_account_id: self.service_account_id?,
+            environment_kind: self.environment_kind.clone()?,
+            first_party: self.first_party?,
+        })
+    }
 }
 
 const SCHEDULED_COLUMNS: &str =
-    "s.id, s.channel_id, s.author_principal_id, s.kind, s.words, s.media_id, s.link_preview, s.poll, s.publish_at, s.created_at";
+    "s.id, s.channel_id, s.author_principal_id, s.kind, s.words, s.media_id, s.link_preview, s.poll, s.publish_at, s.created_at, \
+     s.service_account_id, s.environment_kind, s.first_party";
 
 async fn scheduled_views<C: ConnectionTrait>(db: &C, rows: &[ScheduledRow]) -> Result<Vec<Value>> {
     let media = media_of(db, rows.iter().filter_map(|r| r.media_id).collect()).await?;
@@ -478,7 +500,8 @@ async fn scheduled_views<C: ConnectionTrait>(db: &C, rows: &[ScheduledRow]) -> R
                 "state": "SCHEDULED",
                 "kind": r.kind,
                 "text": r.words,
-                "media": r.media_id.and_then(|m| media.get(&m)).map(|m| media::view(m, None)),
+                "media": r.media_id.and_then(|m| media.get(&m)).filter(|m| !m.infected()).map(|m| media::view(m, None)),
+                "mediaRemoved": r.media_id.and_then(|m| media.get(&m)).is_some_and(|m| m.infected()),
                 "linkPreview": r.link_preview,
                 "poll": r.poll.as_ref().map(|p| json!({
                     "question": p["question"],
@@ -623,6 +646,8 @@ pub async fn create_post(
     let post = Uuid::new_v4();
     let media_id = req.media_id;
     let publish_at = req.publish_at;
+    let notice_scope = super::notices::NoticeScope::of(ctx);
+    let notices_on = state.channel_notices;
     let stored = state
         .db
         .transaction::<_, Option<Value>, Error>(move |txn| {
@@ -637,7 +662,8 @@ pub async fn create_post(
                         db::exec(
                             txn,
                             "INSERT INTO messaging_channel_scheduled_posts (id, channel_id, author_principal_id, kind, words, \
-                               media_id, link_preview, poll, publish_at, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                               media_id, link_preview, poll, publish_at, created_at, service_account_id, environment_kind, \
+                               first_party) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
                             vec![
                                 post.into(),
                                 id.into(),
@@ -649,6 +675,9 @@ pub async fn create_post(
                                 poll.into(),
                                 at.into(),
                                 now.into(),
+                                notice_scope.service_account_id.into(),
+                                notice_scope.environment_kind.clone().into(),
+                                notice_scope.first_party.into(),
                             ],
                         )
                         .await?;
@@ -657,6 +686,7 @@ pub async fn create_post(
                     None => {
                         insert_post(txn, post, id, me, kind, text, media_id, preview, poll.as_ref(), now)
                             .await?;
+                        super::notices::fan_out(txn, notices_on, &notice_scope, id, post, me, now).await?;
                     }
                 }
                 if let Some(idem) = &idem {
@@ -692,6 +722,7 @@ pub async fn publish_due(state: &AppState, max: i64) -> Result<u64> {
         vec![now.into()],
     )
     .await?;
+    let notices_on = state.channel_notices;
     let published = state
         .db
         .transaction::<_, u64, Error>(move |txn| {
@@ -728,6 +759,19 @@ pub async fn publish_due(state: &AppState, max: i64) -> Result<u64> {
                         vec![s.id.into()],
                     )
                     .await?;
+                    // Scheduled posts notify their followers when they are published.
+                    if let Some(scope) = s.notice_scope() {
+                        super::notices::fan_out(
+                            txn,
+                            notices_on,
+                            &scope,
+                            s.channel_id,
+                            s.id,
+                            s.author_principal_id,
+                            now,
+                        )
+                        .await?;
+                    }
                     n += 1;
                 }
                 Ok(n)

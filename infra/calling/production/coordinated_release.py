@@ -424,7 +424,7 @@ FLAGS = (
     'CF_RUNTIME_ENVIRONMENT', 'ORGANIZATIONS_PROVISIONING_ENABLED', 'ORGANIZATIONS_EVENT_DESTINATIONS',
     'ORGANIZATIONS_AUTHORITY_MODE', 'ORGANIZATION_EVENTS_ENABLED', 'ORGANIZATION_CALLING_SCOPE',
     'CALLING_ORGANIZATION_FORWARDING_ENABLED', 'ORGANIZATIONS_SERVICE_BINDINGS_ENABLED', 'NOTIFICATIONS_EMAIL_ENABLED', 'EMAIL_VERIFICATION_REQUIRED',
-    'MESSAGING_E2EE_DEVICES_ENABLED', 'MESSAGING_EVENT_NOTICES', 'MESSAGING_STATUS_NOTICES', 'MESSAGING_COMMUNITY_NOTICES', 'MESSAGING_PUSH_PROVIDER', 'SMS_GATEWAY_PROVIDER', 'TELEPHONY_ENABLED',
+    'MESSAGING_E2EE_DEVICES_ENABLED', 'MESSAGING_EVENT_NOTICES', 'MESSAGING_STATUS_NOTICES', 'MESSAGING_COMMUNITY_NOTICES', 'MESSAGING_CHANNEL_NOTICES', 'MESSAGING_PUSH_PROVIDER', 'SMS_GATEWAY_PROVIDER', 'TELEPHONY_ENABLED',
     'PUBLIC_OUTBOUND_CALLING_ENABLED', 'PUBLIC_INBOUND_CALLING_ENABLED', 'CALLBACK_RELAY_ENABLED',
     'ENTERPRISE_SIP_ENABLED', 'TELEPHONY_SIP_EDGE', 'PRIVACY_RELAY_ENABLED', 'CONTACT_VAULT_ENABLED',
     'RELAY_NUMBER_POOL_ENABLED', 'NUMBERING_PROVIDERS', 'NUMBERING_PORTING_ENABLED',
@@ -2708,30 +2708,31 @@ def public_denial_probe(path):
     return public_denial_confirmed(proc.stdout)
 
 
-# --- Messaging notices (ADR 0071 Events, ADR 0073 Communities, ADR 0074 Status) ---------------
+# --- Messaging notices (ADR 0071 Events, ADR 0073 Communities, ADR 0074 Status, ADR 0072 Channels)
 # Each producer switch makes Messaging write and relay its notices to the Notification Service.
 # Routing first (activate-notifications-routing, e.g. messaging-status-in-app-active): with the
 # rows OFF the Notification Service would hold or drop what Messaging relays.
 MESSAGING_NOTICES = {'events': ('MESSAGING_EVENT_NOTICES', 'MESSAGING_EVENTS'),
                      'status': ('MESSAGING_STATUS_NOTICES', 'MESSAGING_STATUS'),
-                     'communities': ('MESSAGING_COMMUNITY_NOTICES', 'MESSAGING_COMMUNITIES')}
+                     'communities': ('MESSAGING_COMMUNITY_NOTICES', 'MESSAGING_COMMUNITIES'),
+                     'channels': ('MESSAGING_CHANNEL_NOTICES', 'MESSAGING_CHANNELS')}
 
 
 def messaging_notice_changes(confirm):
-    """confirm: comma-separated events / status / communities, plus `off` to switch them off.
+    """confirm: comma-separated events / status / communities / channels, plus `off` to switch them off.
     Returns (env overrides for Messaging, the routing categories to check, switching on)."""
     words = [w.strip() for w in (confirm or '').split(',') if w.strip()]
     off = 'off' in words
     kinds = [w for w in words if w != 'off']
     if not kinds or any(k not in MESSAGING_NOTICES for k in kinds) or len(set(kinds)) != len(kinds):
-        raise RuntimeError('confirm must name events, status and/or communities (comma separated; '
+        raise RuntimeError('confirm must name events, status, communities and/or channels (comma separated; '
                            'add off to switch them off); nothing changed')
     overrides = {MESSAGING_NOTICES[k][0]: 'off' if off else 'on' for k in kinds}
     return overrides, [MESSAGING_NOTICES[k][1] for k in kinds], not off
 
 
 def activate_messaging_notices(sha, run_id, confirm):
-    """Turns Messaging's event / status / community notices on (or off). Switching on needs
+    """Turns Messaging's event / status / community / channel notices on (or off). Switching on needs
     Messaging's relay to the Notification Service (CF_NOTIFICATIONS_BASE_URL, set by
     activate-messaging-publications) and the category's IN_APP routing row ACTIVE; otherwise
     nothing changes. Only Messaging is recreated; a failure restores it."""
@@ -4043,7 +4044,7 @@ ACTIVATIONS = {
     'activate-messaging-push-mirror': (('activate-notifications-push',), lambda sha, run_id, confirm:
                                        notif_ops.activate_messaging_push_mirror(sys.modules[__name__], sha, run_id,
                                                                                 confirm)),
-    # Messaging's event / status / community notices (ADR 0071 / 0073 / 0074), after routing.
+    # Messaging's event / status / community / channel notices (ADR 0071 / 0073 / 0074 / 0072), after routing.
     'activate-messaging-notices': (('activate-messaging-publications',), activate_messaging_notices),
     'activate-calling-push': (('activate-notifications-push',), lambda sha, run_id, confirm:
                               notif_ops.activate_calling_push(sys.modules[__name__], sha, run_id, confirm)),

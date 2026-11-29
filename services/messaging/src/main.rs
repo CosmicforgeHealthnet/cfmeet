@@ -617,6 +617,21 @@ async fn main() -> anyhow::Result<()> {
             ));
             tracing::info!("community notices are relayed to the Notification Service");
         }
+        // ADR 0072 (amended): new-post notices to channel followers (catalogue #51; the
+        // MESSAGING_CHANNELS routing rows must be switched on in the Notification Service first).
+        if std::env::var("MESSAGING_CHANNEL_NOTICES").as_deref() == Ok("on") {
+            state.channel_notices = true;
+            tokio::spawn(messaging::social::channels::notices::run(
+                state.clone(),
+                Arc::new(
+                    messaging::notification_publications::NotificationServiceEvents::new(
+                        state.service_auth.client(),
+                    ),
+                ),
+                config.workers.interval,
+            ));
+            tracing::info!("channel post notices are relayed to the Notification Service");
+        }
     } else {
         tracing::info!(
             "CF_NOTIFICATIONS_BASE_URL is not set: notification publications are not relayed"

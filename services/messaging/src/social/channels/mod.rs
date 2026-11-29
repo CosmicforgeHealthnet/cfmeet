@@ -11,6 +11,7 @@
 //! * [`safety`]: reports, verification applications (decided only by HQ through the admin
 //!   bridge, `crate::operator_commands::channels`) and the moderation history.
 //! * [`analytics`]: counts of recorded events for owners and admins (never a person).
+//! * [`notices`]: "a channel you follow posted" notices for the Notification Service.
 //!
 //! Access: a PRIVATE channel (and any SUSPENDED / BANNED one) is visible only to its
 //! members (owner, admins, followers); anyone else gets `404`. Posts of a SUSPENDED channel
@@ -19,6 +20,7 @@
 
 pub mod admins;
 pub mod analytics;
+pub mod notices;
 pub mod posts;
 pub mod safety;
 
@@ -343,9 +345,10 @@ pub(crate) async fn media_of<C: ConnectionTrait>(
     }
     Ok(db::all::<MediaRow, _>(
         db,
-        "SELECT id, tenant_id, application_id, environment_id, owner_principal_id, purpose, kind, media_type, \
-           size_bytes, part_bytes, part_count, duration_ms, state, created_at, completed_at, file_name \
-           FROM messaging_social_media WHERE id = ANY($1)",
+        &format!(
+            "SELECT {} FROM messaging_social_media WHERE id = ANY($1)",
+            media::COLUMNS
+        ),
         vec![ids.into()],
     )
     .await?
