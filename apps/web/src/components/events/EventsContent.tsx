@@ -27,6 +27,9 @@ import {
   localDate,
   monthGrid,
   monthRange,
+  occurrenceLocation,
+  occurrenceResponse,
+  occurrenceTitle,
   occurrencesByDate,
   type EventListView,
   type EventPageItem,
@@ -224,20 +227,24 @@ function Empty({ view, filtered, onCreate }: { view: EventListView; filtered: bo
 
 function EventRow({ item, zone, chat }: { item: EventPageItem; zone: string; chat: string | null }) {
   const e = item.event;
-  const cancelled = e.state === "CANCELLED";
+  // One date of a repeating event can be cancelled, retitled, moved or answered on its own.
+  const cancelled = e.state === "CANCELLED" || !!item.cancelled;
+  const response = occurrenceResponse(item, e);
+  const location = occurrenceLocation(item, e);
   return (
     <Link href={eventHref(e.eventId)} className="flex gap-3 rounded-2xl border border-border bg-card p-3 transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
       <EventCover mediaId={e.coverMediaId} className="size-16 shrink-0 rounded-xl sm:size-20" />
       <span className="min-w-0 flex-1">
-        <span className={cn("block truncate font-semibold", cancelled && "text-muted-foreground line-through")}>{e.title}</span>
+        <span className={cn("block truncate font-semibold", cancelled && "text-muted-foreground line-through")}>{occurrenceTitle(item, e)}</span>
         <WhenLines startsAt={item.startsAt} endsAt={item.endsAt} event={e} viewerZone={zone} className="mt-0.5 block text-sm" />
         <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
           <TypeBadge type={e.type} />
           {cancelled ? <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">Cancelled</span> : null}
-          {e.myResponse ? <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{RESPONSE_LABEL[e.myResponse]}</span> : null}
+          {response ? <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{RESPONSE_LABEL[response]}</span> : null}
+          {item.modified && !cancelled ? <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Changed</span> : null}
           {e.myRole === "ORGANIZER" || e.myRole === "CO_ORGANIZER" ? <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{e.myRole === "ORGANIZER" ? "Organizer" : "Co-organizer"}</span> : null}
           {chat ? <span className="truncate text-xs text-muted-foreground">in {chat}</span> : null}
-          {e.location ? <span className="truncate text-xs text-muted-foreground">· {e.location}</span> : null}
+          {location ? <span className="truncate text-xs text-muted-foreground">· {location}</span> : null}
         </span>
       </span>
     </Link>
@@ -281,12 +288,12 @@ function MonthView({ month, setMonth, today, zone, items, loading, fetching, err
                         {day}
                       </button>
                       {/* Phones: dots; wider screens: titles. */}
-                      {list.length ? <span className="ml-1 flex gap-0.5 sm:hidden" aria-hidden>{list.slice(0, 3).map((i) => <span key={`${i.event.eventId}@${i.startsAt}`} className={cn("size-1.5 rounded-full", i.event.state === "CANCELLED" ? "bg-muted-foreground/40" : "bg-primary")} />)}</span> : null}
+                      {list.length ? <span className="ml-1 flex gap-0.5 sm:hidden" aria-hidden>{list.slice(0, 3).map((i) => <span key={`${i.event.eventId}@${i.startsAt}`} className={cn("size-1.5 rounded-full", i.event.state === "CANCELLED" || i.cancelled ? "bg-muted-foreground/40" : "bg-primary")} />)}</span> : null}
                       <ul className="mt-0.5 hidden space-y-0.5 sm:block">
                         {list.slice(0, 3).map((i) => (
                           <li key={`${i.event.eventId}@${i.startsAt}`}>
-                            <Link href={eventHref(i.event.eventId)} className={cn("block truncate rounded-md px-1.5 py-0.5 text-[11px] font-medium", i.event.state === "CANCELLED" ? "text-muted-foreground line-through" : "bg-primary/10 text-primary hover:bg-primary/20")}>
-                              {i.event.allDay ? "" : `${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone }).format(new Date(i.startsAt))} `}{i.event.title}
+                            <Link href={eventHref(i.event.eventId)} className={cn("block truncate rounded-md px-1.5 py-0.5 text-[11px] font-medium", i.event.state === "CANCELLED" || i.cancelled ? "text-muted-foreground line-through" : "bg-primary/10 text-primary hover:bg-primary/20")}>
+                              {i.event.allDay ? "" : `${new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: zone }).format(new Date(i.startsAt))} `}{occurrenceTitle(i, i.event)}
                             </Link>
                           </li>
                         ))}

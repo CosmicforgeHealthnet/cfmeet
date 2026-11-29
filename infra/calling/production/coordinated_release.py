@@ -838,6 +838,10 @@ GRANTS = (
     ('activate-meeting-notice-preferences', 'communications', 'meeting-service', ('communications-preferences.read',)),
     # S2: account deletion and the data download reach the person's call history.
     ('activate-account-privacy', 'calling', 'meeting-service', ('calling-account.privacy',)),
+    # ADR 0071 (organization events): Messaging resolves a signed-in person's organization
+    # memberships (POST /internal/v1/organizations/memberships/resolve) to gate ORGANIZATION
+    # events; it never reads the Organizations database.
+    ('activate-organization-events', 'organizations', 'messaging', ('organization.read',)),
     # HQ admin bridge (ADR 0068), phase A2.0: the Organizations operator reads. Every owner
     # receives the bridge's grants through its own trust bundle; later phases add one row per
     # owner and permission here (ADMIN_BRIDGE_GRANTS), never a wildcard.
@@ -3825,6 +3829,21 @@ def activate_account_privacy(sha, run_id, confirm):
     apply_activation('activate-account-privacy', sha, run_id, [])
 
 
+# --- ADR 0071: organization events in Messaging -----------------------------------------------
+
+def activate_organization_events(sha, run_id, confirm):
+    """ADR 0071 (organization events): grants `organization.read` to Messaging in the
+    Organizations trust bundle (merged; nothing dropped) and points Messaging at the
+    Organizations private TLS route (CF_ORGANIZATIONS_BASE_URL), so a signed-in person's
+    organization memberships gate ORGANIZATION events (fail closed: 503 when Organizations
+    can't answer). Until this runs, creating an organization event is refused (422) and
+    nothing else changes. A failure restores both containers."""
+    has_signing_identity('messaging')
+    tls_route_present(SERVICES['organizations']['tls'])
+    apply_activation('activate-organization-events', sha, run_id, [
+        ('messaging', {'CF_ORGANIZATIONS_BASE_URL': private_url(SERVICES['organizations']['tls'])})])
+
+
 # --- B6 / C5: database pool sizes within the server's connection budget ------------------------
 
 # Pool size variable and code default of every service on cfmeet-core-db (the default is what
@@ -3980,6 +3999,8 @@ ACTIVATIONS = {
     'activate-client-address-limits': ((), activate_client_address_limits),
     # S2: account deletion / data download reach Calling (call history).
     'activate-account-privacy': ((), activate_account_privacy),
+    # ADR 0071: Messaging asks Organizations for memberships (organization events).
+    'activate-organization-events': ((), activate_organization_events),
     # B6 / C5: the bigger database pools, only within the core database's connection budget.
     'activate-database-pools': ((), activate_database_pools),
     audit_operations.CAPACITY_OPERATION: ((), _platform(audit_operations.activate_database_capacity)),

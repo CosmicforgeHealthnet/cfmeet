@@ -1,7 +1,9 @@
 //! RFC 5545 export of events (ADR 0071 decision 9): CRLF line endings, lines folded at 75
 //! octets, escaped text, `TZID` local times (`Z` for UTC), `VALUE=DATE` for all-day events,
-//! `RRULE`, `SEQUENCE`, `STATUS:CANCELLED`, the meeting link. No names, e-mail addresses or
-//! principal ids are exported.
+//! `RRULE`, `EXDATE` (cancelled occurrences), `RECURRENCE-ID` overrides (moved, retitled or
+//! relocated occurrences, as further `VEVENT`s with the series' `UID`), `SEQUENCE`,
+//! `STATUS:CANCELLED`, the meeting link. No names, e-mail addresses or principal ids are
+//! exported.
 
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
@@ -21,6 +23,10 @@ pub struct IcsEvent {
     pub tz: Tz,
     pub all_day: bool,
     pub rrule: Option<String>,
+    /// Original starts of the series' cancelled occurrences.
+    pub exdates: Vec<DateTime<Utc>>,
+    /// `Some`: this `VEVENT` overrides the series' occurrence originally starting then.
+    pub recurrence_id: Option<DateTime<Utc>>,
     pub cancelled: bool,
     pub sequence: i32,
     pub created: DateTime<Utc>,
@@ -99,10 +105,16 @@ pub fn calendar(name: &str, events: &[IcsEvent], now: DateTime<Utc>) -> String {
         fold(&format!("CREATED:{}", stamp(e.created)), &mut out);
         fold(&format!("LAST-MODIFIED:{}", stamp(e.updated)), &mut out);
         fold(&format!("SEQUENCE:{}", e.sequence.max(0)), &mut out);
+        if let Some(rid) = e.recurrence_id {
+            fold(&when("RECURRENCE-ID", rid, e), &mut out);
+        }
         fold(&when("DTSTART", e.start, e), &mut out);
         fold(&when("DTEND", e.end, e), &mut out);
         if let Some(r) = &e.rrule {
             fold(&format!("RRULE:{r}"), &mut out);
+            for x in &e.exdates {
+                fold(&when("EXDATE", *x, e), &mut out);
+            }
         }
         fold(&format!("SUMMARY:{}", escape(&e.title)), &mut out);
         if let Some(d) = &e.description {
@@ -170,6 +182,8 @@ mod tests {
             tz: "Europe/Paris".parse().unwrap(),
             all_day: false,
             rrule: Some("FREQ=WEEKLY;COUNT=3".into()),
+            exdates: Vec::new(),
+            recurrence_id: None,
             cancelled: false,
             sequence: 2,
             created: utc("2026-11-28T09:00:00Z"),
@@ -209,6 +223,33 @@ mod tests {
         e.tz = chrono_tz::UTC;
         let ics = calendar("x", &[e], utc("2026-11-28T12:00:00Z"));
         assert!(ics.contains("DTSTART:20261130T230000Z\r\n"));
+    }
+
+    #[test]
+    fn cancelled_occurrences_are_exdates_and_changed_ones_overrides() {
+        let mut master = event();
+        master.exdates = vec![utc("2026-12-08T09:00:00Z")];
+        let mut moved = event();
+        moved.rrule = None;
+        moved.title = "Moved sync".into();
+        moved.recurrence_id = Some(utc("2026-12-15T09:00:00Z"));
+        moved.start = utc("2026-12-16T13:00:00Z");
+        moved.end = utc("2026-12-16T14:00:00Z");
+        let ics = calendar("x", &[master, moved], utc("2026-11-28T12:00:00Z"));
+        assert!(ics
+            .contains("RRULE:FREQ=WEEKLY;COUNT=3\r\nEXDATE;TZID=Europe/Paris:20261208T100000\r\n"));
+        assert!(ics.contains("RECURRENCE-ID;TZID=Europe/Paris:20261215T100000\r\nDTSTART;TZID=Europe/Paris:20261216T140000\r\n"));
+        assert!(ics.contains("SUMMARY:Moved sync\r\n"));
+        assert_eq!(
+            ics.matches("UID:00000000-0000-0000-0000-000000000000@events.cfmeet.com")
+                .count(),
+            2
+        );
+        assert_eq!(
+            ics.matches("EXDATE").count(),
+            1,
+            "an override carries no EXDATE"
+        );
     }
 
     #[test]

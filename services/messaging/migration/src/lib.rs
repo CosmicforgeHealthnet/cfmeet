@@ -59,6 +59,7 @@ mod m20261218_000046_events;
 mod m20261219_000047_channels_complete;
 mod m20261220_000048_communities;
 mod m20261221_000049_status_replies;
+mod m20261223_000051_event_exceptions;
 
 /// Name of the table recording which Messaging migrations have been applied.
 pub const MIGRATION_TABLE: &str = "messaging_seaql_migrations";
@@ -574,7 +575,10 @@ pub struct EventsMigrator;
 #[async_trait::async_trait]
 impl MigratorTrait for EventsMigrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(self::m20261218_000046_events::Migration)]
+        vec![
+            Box::new(self::m20261218_000046_events::Migration),
+            Box::new(self::m20261223_000051_event_exceptions::Migration),
+        ]
     }
     fn migration_table_name() -> DynIden {
         Alias::new(EVENTS_MIGRATION_TABLE).into_iden()

@@ -656,6 +656,17 @@ async fn main() -> anyhow::Result<()> {
             tracing::warn!("MESSAGING_PLAN_ENFORCEMENT=on needs CF_DEVELOPER_PLATFORM_BASE_URL: plan limits are not enforced (today's limits apply)");
         }
     }
+    // ADR 0071: ORGANIZATION events ask the Organizations Service for memberships.
+    if has_target(cf_service_auth::services::ORGANIZATIONS) {
+        state.organizations = Some(Arc::new(
+            messaging::calendar::organizations::OrganizationsService::new(
+                state.service_auth.client(),
+            ),
+        ));
+        tracing::info!("organization events are available (CF_ORGANIZATIONS_BASE_URL)");
+    } else {
+        tracing::warn!("CF_ORGANIZATIONS_BASE_URL is not set: organization events are refused");
+    }
     tokio::spawn(messaging::conversations::service::run_expiry(
         state.clone(),
         config.conversations.expiry_interval,

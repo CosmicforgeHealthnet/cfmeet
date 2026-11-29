@@ -5,6 +5,9 @@
  * place, people, RSVP, the viewer's own reminders, joining (the linked CF Meet meeting, or
  * a call in the event's chat), sharing into a chat, the calendar file, and the organizers'
  * edit / cancel / delete. Anything the viewer may not see is a 404: "isn't available".
+ *
+ * A repeating event offers "This event / All events" for editing, cancelling and answering:
+ * "This event" is the occurrence picked in "Next occurrences" (the next one by default).
  */
 import { useMemo, useState } from "react";
 import Link from "next/link";
@@ -19,10 +22,27 @@ import { viewerTimeZone } from "@/lib/meeting-time";
 import { callHref } from "@/lib/communications/comms-core";
 import { useEvent, useEventAttendees, useEventChanged, useRespond } from "@/hooks/v2/useEvents";
 import { useCommunityMembers } from "@/hooks/v2/useCommunities";
-import { eventErrorMessage, eventsService, isNotFound, saveCalendarFile, type EventAttendee } from "@/services/v2/events.service";
-import { LIMITS, eventShareText, meetingTarget, recurrenceSummary, localDate, type CalendarEvent, type RsvpResponse } from "@/lib/events/core";
+import { eventErrorMessage, eventsService, isNotFound, isVersionConflict, saveCalendarFile, type EventAttendee } from "@/services/v2/events.service";
+import {
+  LIMITS, buildOccurrencePatch, eventShareText, isRepeating, meetingTarget, occurrenceForm, occurrenceKey, occurrenceLocation,
+  occurrenceResponse, occurrenceTitle, recurrenceSummary, localDate, validateOccurrenceForm,
+  type CalendarEvent, type Occurrence, type OccurrenceFormState, type RsvpResponse,
+} from "@/lib/events/core";
 import EventForm, { PeoplePicker, RemindersEditor } from "./EventForm";
-import { EventCover, TypeBadge, WhenLines, sectionTitle, useMessagingSnapshot, usePrincipalNames } from "./event-ui";
+import { EventCover, TypeBadge, WhenLines, field, sectionTitle, useMessagingSnapshot, usePrincipalNames } from "./event-ui";
+
+type Which = "ONE" | "ALL";
+
+/** "Sat 12 Dec" of an occurrence in the viewer's zone (an all-day one in its own). */
+function occurrenceDay(o: Occurrence, event: CalendarEvent, zone: string): string {
+  return new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: event.allDay ? event.timeZone || zone : zone }).format(new Date(o.startsAt));
+}
+
+/** The occurrence "This event" means: the one picked, else the next one. */
+function pickedOccurrence(event: CalendarEvent, picked: string | null): Occurrence | null {
+  const list = event.upcomingOccurrences ?? [];
+  return (picked ? list.find((o) => occurrenceKey(o) === picked) : null) ?? event.nextOccurrence ?? list.find((o) => !o.cancelled) ?? null;
+}
 
 const RSVP: { value: RsvpResponse; label: string; count: (c: CalendarEvent["counts"]) => number }[] = [
   { value: "GOING", label: "Going", count: (c) => c.going },
@@ -37,8 +57,9 @@ export default function EventDetail({ eventId }: { eventId: string }) {
   const query = useEvent(eventId);
   const changed = useEventChanged();
   const [editing, setEditing] = useState(false);
-  const [dialog, setDialog] = useState<"cancel" | "delete" | "share" | "invite" | null>(null);
+  const [dialog, setDialog] = useState<"cancel" | "delete" | "share" | "invite" | "edit-which" | "occurrence" | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
 
   if (query.isPending) return <div className="flex justify-center py-24" role="status" aria-label="Loading event"><Spinner /></div>;
   if (query.isError) {
@@ -55,11 +76,22 @@ export default function EventDetail({ eventId }: { eventId: string }) {
     );
   }
   const event = query.data;
+  const occurrence = isRepeating(event) ? pickedOccurrence(event, picked) : null;
   return (
     <>
-      <EventView event={event} zone={zone} status={status} setStatus={setStatus} onEdit={() => setEditing(true)} onDialog={setDialog} />
+      <EventView event={event} zone={zone} status={status} setStatus={setStatus} picked={occurrence} onPick={setPicked}
+        onEdit={() => (occurrence && !occurrence.cancelled ? setDialog("edit-which") : setEditing(true))} onDialog={setDialog} />
       <EventForm open={editing} event={event} onClose={() => setEditing(false)} onSaved={(saved) => { setEditing(false); changed(saved); setStatus("Event saved."); void query.refetch(); }} />
-      {dialog === "cancel" ? <CancelDialog event={event} onClose={() => setDialog(null)} onDone={(saved) => { setDialog(null); changed(saved); setStatus("Event cancelled. Everyone on it is told."); }} /> : null}
+      {dialog === "edit-which" && occurrence ? (
+        <EditWhichDialog event={event} occurrence={occurrence} zone={zone} onClose={() => setDialog(null)}
+          onChoose={(which) => { if (which === "ALL") { setDialog(null); setEditing(true); } else setDialog("occurrence"); }} />
+      ) : null}
+      {dialog === "occurrence" && occurrence ? (
+        <OccurrenceDialog event={event} occurrence={occurrence} onClose={() => setDialog(null)} onReload={() => void query.refetch()}
+          onDone={(saved) => { setDialog(null); changed(saved); setPicked(null); setStatus("This date was changed. The other dates stay as they are."); void query.refetch(); }} />
+      ) : null}
+      {dialog === "cancel" ? <CancelDialog event={event} occurrence={occurrence && !occurrence.cancelled ? occurrence : null} zone={zone} onClose={() => setDialog(null)}
+        onDone={(saved, which) => { setDialog(null); changed(saved); void query.refetch(); setStatus(which === "ONE" ? "This date was cancelled. Everyone on the event is told." : "Event cancelled. Everyone on it is told."); }} /> : null}
       {dialog === "delete" ? <DeleteDialog event={event} onClose={() => setDialog(null)} onDone={() => { changed(null, event.eventId); router.push("/dashboard/events"); }} /> : null}
       {dialog === "share" ? <ShareDialog event={event} onClose={() => setDialog(null)} onDone={(title) => { setDialog(null); setStatus(`Shared in ${title}.`); }} /> : null}
       {dialog === "invite" ? <InviteDialog event={event} onClose={() => setDialog(null)} onDone={(n) => { setDialog(null); changed(null, event.eventId); void query.refetch(); setStatus(`${n} ${n === 1 ? "person" : "people"} invited.`); }} /> : null}
@@ -67,15 +99,21 @@ export default function EventDetail({ eventId }: { eventId: string }) {
   );
 }
 
-function EventView({ event, zone, status, setStatus, onEdit, onDialog }: {
-  event: CalendarEvent; zone: string; status: string | null; setStatus: (s: string | null) => void; onEdit: () => void; onDialog: (d: "cancel" | "delete" | "share" | "invite") => void;
+function EventView({ event, zone, status, setStatus, picked, onPick, onEdit, onDialog }: {
+  event: CalendarEvent; zone: string; status: string | null; setStatus: (s: string | null) => void;
+  /** The occurrence "This event" means (repeating events only). */
+  picked: Occurrence | null; onPick: (key: string) => void;
+  onEdit: () => void; onDialog: (d: "cancel" | "delete" | "share" | "invite") => void;
 }) {
   const { snapshot } = useMessagingSnapshot();
   const me = snapshot?.identity?.principalId ?? null;
   const cancelled = event.state === "CANCELLED";
   const [now] = useState(() => Date.now());
   const ended = !cancelled && !event.nextOccurrence && Date.parse(event.seriesEndsAt ?? event.endsAt) <= now;
-  const occurrence = event.nextOccurrence ?? { startsAt: event.startsAt, endsAt: event.endsAt };
+  const occurrence: Occurrence = picked ?? event.nextOccurrence ?? { startsAt: event.startsAt, endsAt: event.endsAt };
+  const repeating = isRepeating(event);
+  const [which, setWhich] = useState<Which>("ALL");
+  const one = repeating && which === "ONE" && !!picked;
   const chat = event.conversationId ? snapshot?.conversations.find((c) => c.id === event.conversationId) ?? null : null;
   const organizers = [event.organizerPrincipalId, ...(event.coOrganizerPrincipalIds ?? [])];
   const attendees = useEventAttendees(event.eventId);
@@ -106,7 +144,9 @@ function EventView({ event, zone, status, setStatus, onEdit, onDialog }: {
       setExporting(false);
     }
   };
-  const answerable = !cancelled && !ended && event.myRole !== "ORGANIZER";
+  const answerable = !cancelled && !ended && event.myRole !== "ORGANIZER" && !(one && picked?.cancelled);
+  const myAnswer = one ? occurrenceResponse(picked, event) : event.myResponse;
+  const isNext = !!picked && !!event.nextOccurrence && occurrenceKey(picked) === occurrenceKey(event.nextOccurrence);
   const grouped = RSVP.map((r) => ({ ...r, people: people.filter((p) => p.response === r.value) }));
   const awaiting = people.filter((p) => !p.response && p.role !== "ORGANIZER");
 
@@ -133,7 +173,14 @@ function EventView({ event, zone, status, setStatus, onEdit, onDialog }: {
           <dl className="mt-4 space-y-3 text-sm">
             <div className="flex gap-3"><dt className="sr-only">When</dt><CalendarClock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
               <dd><WhenLines startsAt={occurrence.startsAt} endsAt={occurrence.endsAt} event={event} viewerZone={zone} withYear />
-                {event.nextOccurrence && event.recurrence ? <span className="block text-xs text-muted-foreground">Next occurrence</span> : null}
+                {repeating && picked ? (
+                  <span className="block text-xs text-muted-foreground" data-testid="event-picked-occurrence">
+                    {isNext ? "Next occurrence" : "Selected date"}
+                    {picked.cancelled ? " · cancelled" : picked.modified ? " · changed for this date" : ""}
+                    {picked.title && picked.title !== event.title ? ` · “${picked.title}”` : ""}
+                    {picked.location && picked.location !== event.location ? ` · ${picked.location}` : ""}
+                  </span>
+                ) : null}
               </dd>
             </div>
             {event.recurrence ? (
@@ -149,6 +196,11 @@ function EventView({ event, zone, status, setStatus, onEdit, onDialog }: {
             {event.scope === "COMMUNITY" && event.communityId ? (
               <div className="flex gap-3"><dt className="sr-only">Community</dt><Users className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <dd><Link className="font-medium text-primary hover:underline" href={`/dashboard/communities/${encodeURIComponent(event.communityId)}`}>Open the community</Link></dd>
+              </div>
+            ) : null}
+            {event.scope === "ORGANIZATION" ? (
+              <div className="flex gap-3"><dt className="sr-only">Organization</dt><Users className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <dd>Organization event: every member of the organization can see it and answer.</dd>
               </div>
             ) : null}
             {event.conversationId ? (
@@ -184,7 +236,7 @@ function EventView({ event, zone, status, setStatus, onEdit, onDialog }: {
           {event.canEdit || event.canDelete ? (
             <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
               {event.canEdit && !cancelled ? <Button variant="ghost" size="sm" onClick={onEdit}><Pencil className="size-4" />Edit</Button> : null}
-              {event.canEdit && !cancelled ? <Button variant="ghost" size="sm" onClick={() => onDialog("invite")}><UserPlus className="size-4" />Invite people</Button> : null}
+              {event.canEdit && !cancelled && event.scope !== "ORGANIZATION" ? <Button variant="ghost" size="sm" onClick={() => onDialog("invite")}><UserPlus className="size-4" />Invite people</Button> : null}
               {event.canEdit && !cancelled && !ended ? <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={() => onDialog("cancel")}><Ban className="size-4" />Cancel event</Button> : null}
               {event.canDelete ? <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={() => onDialog("delete")}><Trash2 className="size-4" />Delete</Button> : null}
             </div>
@@ -197,11 +249,15 @@ function EventView({ event, zone, status, setStatus, onEdit, onDialog }: {
           {/* RSVP */}
           <section className="rounded-3xl border border-border bg-card p-5" aria-labelledby="rsvp-title">
             <h2 id="rsvp-title" className={sectionTitle}>{answerable ? "Are you going?" : "Answers"}</h2>
+            {repeating && picked && !cancelled && !ended && event.myRole !== "ORGANIZER" ? (
+              <WhichToggle value={which} onChange={setWhich} label="Answer for" one={`This event (${occurrenceDay(picked, event, zone)})`} />
+            ) : null}
             <div role="group" aria-label="Your answer" className="mt-3 grid grid-cols-3 gap-2">
               {RSVP.map((r) => {
-                const on = event.myResponse === r.value;
+                const on = myAnswer === r.value;
                 return (
-                  <button key={r.value} type="button" aria-pressed={on} disabled={!answerable || respond.isPending} onClick={() => respond.mutate(r.value)}
+                  <button key={r.value} type="button" aria-pressed={on} disabled={!answerable || respond.isPending}
+                    onClick={() => respond.mutate({ response: r.value, occurrenceStartsAt: one && picked ? occurrenceKey(picked) : null })}
                     className={cn("flex flex-col items-center rounded-2xl border px-2 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-default",
                       on ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted disabled:hover:bg-transparent")}>
                     {r.label}<span className={cn("text-xs tabular-nums", on ? "text-primary-foreground/80" : "text-muted-foreground")}>{r.count(event.counts)}</span>
@@ -209,7 +265,8 @@ function EventView({ event, zone, status, setStatus, onEdit, onDialog }: {
                 );
               })}
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">{event.counts.awaiting} not answered yet{event.recurrence ? " · your answer applies to every occurrence" : ""}</p>
+            <p className="mt-2 text-xs text-muted-foreground">{event.counts.awaiting} not answered yet{event.recurrence ? (one ? " · your answer applies to this date only" : " · your answer applies to every occurrence") : ""}</p>
+            {one && picked?.cancelled ? <p className="mt-1 text-xs text-muted-foreground">This date was cancelled.</p> : null}
             {respond.isError ? <p role="alert" className="mt-2 text-sm text-destructive">{eventErrorMessage(respond.error)}</p> : null}
           </section>
 
@@ -222,7 +279,7 @@ function EventView({ event, zone, status, setStatus, onEdit, onDialog }: {
                   <PeopleGroup key={g.value} title={g.label} people={g.people} name={name} event={event} />
                 ))}
                 {awaiting.length ? <PeopleGroup title="Not answered" people={awaiting} name={name} event={event} /> : null}
-                {!people.length ? <p className="text-sm text-muted-foreground">{event.scope === "CONVERSATION" ? "Everyone in the chat can answer." : "No one has been invited yet."}</p> : null}
+                {!people.length ? <p className="text-sm text-muted-foreground">{event.scope === "CONVERSATION" ? "Everyone in the chat can answer." : event.scope === "ORGANIZATION" ? "Everyone in the organization can answer." : "No one has been invited yet."}</p> : null}
               </div>
             )}
           </section>
@@ -232,8 +289,22 @@ function EventView({ event, zone, status, setStatus, onEdit, onDialog }: {
           {event.upcomingOccurrences?.length && event.recurrence ? (
             <section className="rounded-3xl border border-border bg-card p-5" aria-labelledby="next-title">
               <h2 id="next-title" className={sectionTitle}>Next occurrences</h2>
-              <ul className="mt-3 space-y-2 text-sm">
-                {event.upcomingOccurrences.map((o) => <li key={o.startsAt}><WhenLines startsAt={o.startsAt} endsAt={o.endsAt} event={event} viewerZone={zone} /></li>)}
+              <p className="mt-1 text-xs text-muted-foreground">Pick a date to change, cancel or answer for it alone.</p>
+              <ul className="mt-3 space-y-1 text-sm">
+                {event.upcomingOccurrences.map((o) => {
+                  const key = occurrenceKey(o);
+                  const on = !!picked && occurrenceKey(picked) === key;
+                  return (
+                    <li key={key}>
+                      <button type="button" aria-pressed={on} onClick={() => onPick(key)}
+                        className={cn("w-full rounded-xl px-2 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40", on ? "bg-primary/10" : "hover:bg-muted")}>
+                        <span className={cn(o.cancelled && "text-muted-foreground line-through")}><WhenLines startsAt={o.startsAt} endsAt={o.endsAt} event={event} viewerZone={zone} /></span>
+                        {o.cancelled ? <span className="block text-xs font-medium text-destructive">Cancelled</span>
+                          : o.modified ? <span className="block text-xs text-muted-foreground">Changed: {occurrenceTitle(o, event)}{occurrenceLocation(o, event) ? ` · ${occurrenceLocation(o, event)}` : ""}</span> : null}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           ) : null}
@@ -294,18 +365,109 @@ function SmallDialog({ title, description, onClose, children }: { title: string;
   );
 }
 
-function CancelDialog({ event, onClose, onDone }: { event: CalendarEvent; onClose: () => void; onDone: (e: CalendarEvent) => void }) {
-  const [reason, setReason] = useState("");
-  const cancel = useMutation({ mutationFn: () => eventsService.cancel(event.eventId, reason), onSuccess: onDone });
+/** "This event (Sat 12 Dec)" / "All events" for a repeating event. */
+function WhichToggle({ value, onChange, label, one }: { value: Which; onChange: (v: Which) => void; label: string; one: string }) {
   return (
-    <SmallDialog title="Cancel this event?" description={`Everyone on "${event.title}" is told it's cancelled${event.recurrence ? ", for every occurrence" : ""}. It stays visible as cancelled.`} onClose={onClose}>
+    <div role="radiogroup" aria-label={label} className="mt-3 grid grid-cols-2 gap-2">
+      {([["ONE", one], ["ALL", "All events"]] as const).map(([v, text]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)}
+          className={cn("rounded-xl border px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40", value === v ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-muted")}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function EditWhichDialog({ event, occurrence, zone, onClose, onChoose }: { event: CalendarEvent; occurrence: Occurrence; zone: string; onClose: () => void; onChoose: (w: Which) => void }) {
+  return (
+    <SmallDialog title="Edit a repeating event" description={`"${event.title}" repeats. Change only one date, or every date?`} onClose={onClose}>
+      <div className="grid gap-2">
+        <Button variant="outline" className="justify-start" onClick={() => onChoose("ONE")}>This event ({occurrenceDay(occurrence, event, zone)})</Button>
+        <Button variant="outline" className="justify-start" onClick={() => onChoose("ALL")}>All events</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Changing the time of all events removes the changes made to single dates.</p>
+    </SmallDialog>
+  );
+}
+
+/** Change ONE occurrence: its title, place and time (the other dates stay as they are). */
+function OccurrenceDialog({ event, occurrence, onClose, onDone, onReload }: { event: CalendarEvent; occurrence: Occurrence; onClose: () => void; onDone: (e: CalendarEvent) => void; onReload: () => void }) {
+  const [state, setState] = useState<OccurrenceFormState>(() => occurrenceForm(occurrence, event));
+  const [problem, setProblem] = useState<string | null>(null);
+  const set = <K extends keyof OccurrenceFormState>(k: K, v: OccurrenceFormState[K]) => setState((s) => ({ ...s, [k]: v }));
+  const save = useMutation({
+    mutationFn: async () => {
+      const patch = buildOccurrencePatch(state, occurrence, event);
+      return Object.keys(patch).length > 2 ? eventsService.updateOccurrence(event.eventId, patch) : event;
+    },
+    onSuccess: onDone,
+  });
+  const submit = () => {
+    const p = validateOccurrenceForm(state, event);
+    setProblem(p);
+    if (!p) save.mutate();
+  };
+  return (
+    <SmallDialog title="Edit this date" description="Only this date changes; the rest of the series stays as it is." onClose={onClose}>
+      <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); submit(); }} noValidate>
+        <label className="grid gap-1.5 text-sm font-medium">Title
+          <input className={field} value={state.title} maxLength={LIMITS.title} onChange={(e) => set("title", e.target.value)} />
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">Location <span className="-mt-1 text-xs font-normal text-muted-foreground">Optional</span>
+          <input className={field} value={state.location} maxLength={LIMITS.location} onChange={(e) => set("location", e.target.value)} />
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <label className="grid gap-1.5 text-sm font-medium">Starts
+            <input type="date" className={field} value={state.startDate} onChange={(e) => set("startDate", e.target.value)} />
+          </label>
+          {!event.allDay ? <label className="grid gap-1.5 text-sm font-medium">Start time
+            <input type="time" className={field} value={state.startTime} onChange={(e) => set("startTime", e.target.value)} />
+          </label> : <span />}
+          <label className="grid gap-1.5 text-sm font-medium">Ends
+            <input type="date" className={field} value={state.endDate} min={state.startDate} onChange={(e) => set("endDate", e.target.value)} />
+          </label>
+          {!event.allDay ? <label className="grid gap-1.5 text-sm font-medium">End time
+            <input type="time" className={field} value={state.endTime} onChange={(e) => set("endTime", e.target.value)} />
+          </label> : <span />}
+        </div>
+        <p className="text-xs text-muted-foreground">Times are in the event&apos;s time zone ({event.timeZone || "UTC"}).</p>
+        {problem || save.isError ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            <span className="flex-1">{problem ?? eventErrorMessage(save.error)}</span>
+            {save.isError && isVersionConflict(save.error) ? <Button type="button" size="sm" variant="outline" onClick={() => { onReload(); onClose(); }}>Load the latest</Button> : null}
+          </div>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={save.isPending}>{save.isPending ? <Spinner size="sm" /> : null}Save this date</Button>
+        </div>
+      </form>
+    </SmallDialog>
+  );
+}
+
+function CancelDialog({ event, occurrence, zone, onClose, onDone }: { event: CalendarEvent; occurrence: Occurrence | null; zone: string; onClose: () => void; onDone: (e: CalendarEvent, which: Which) => void }) {
+  const [reason, setReason] = useState("");
+  const [which, setWhich] = useState<Which>(occurrence ? "ONE" : "ALL");
+  const one = which === "ONE" && !!occurrence;
+  const cancel = useMutation({
+    mutationFn: () => eventsService.cancel(event.eventId, reason, one && occurrence ? occurrenceKey(occurrence) : null),
+    onSuccess: (saved) => onDone(saved, one ? "ONE" : "ALL"),
+  });
+  const description = one
+    ? `Everyone on "${event.title}" is told this date is cancelled. The other dates go ahead.`
+    : `Everyone on "${event.title}" is told it's cancelled${event.recurrence ? ", for every occurrence" : ""}. It stays visible as cancelled.`;
+  return (
+    <SmallDialog title={one ? "Cancel this date?" : "Cancel this event?"} description={description} onClose={onClose}>
+      {occurrence ? <WhichToggle value={which} onChange={setWhich} label="Cancel" one={`This event (${occurrenceDay(occurrence, event, zone)})`} /> : null}
       <label className="grid gap-1.5 text-sm font-medium">Reason <span className="-mt-1 text-xs font-normal text-muted-foreground">Optional, shown to everyone</span>
         <textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={3} className="rounded-xl border border-transparent bg-muted/70 px-3 py-2 text-sm focus:border-primary focus:bg-background focus:outline-none focus:ring-2 focus:ring-primary/20" />
       </label>
       {cancel.isError ? <p role="alert" className="text-sm text-destructive">{eventErrorMessage(cancel.error)}</p> : null}
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={onClose}>Keep it</Button>
-        <Button variant="destructive" onClick={() => cancel.mutate()} disabled={cancel.isPending}>{cancel.isPending ? <Spinner size="sm" /> : null}Cancel event</Button>
+        <Button variant="destructive" onClick={() => cancel.mutate()} disabled={cancel.isPending}>{cancel.isPending ? <Spinner size="sm" /> : null}{one ? "Cancel this date" : "Cancel event"}</Button>
       </div>
     </SmallDialog>
   );

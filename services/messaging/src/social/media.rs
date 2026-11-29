@@ -814,7 +814,7 @@ pub async fn readable(
         return Ok(false);
     }
     if row.purpose == Purpose::Event.as_str() {
-        return crate::calendar::cover_readable(state, row.environment_id, viewer, row.id).await;
+        return crate::calendar::cover_readable(state, ctx, viewer, row.id).await;
     }
     if row.purpose == Purpose::Channel.as_str() {
         return super::channels::media_readable(state, ctx, viewer, row.id).await;

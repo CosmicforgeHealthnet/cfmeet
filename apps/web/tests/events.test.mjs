@@ -259,3 +259,59 @@ test("community events (ADR 0071 / 0073): the form sends communityId, and the co
   const items = [item("COMMUNITY", CM, "a"), item("COMMUNITY", C, "b"), item("CONVERSATION", null, "c"), item("PERSONAL", null, "d")];
   assert.deepEqual(core.communityEventItems(items, CM).map((i) => i.event.eventId), ["a"]);
 });
+
+test("organization events: the form sends organizationId and never invitees", () => {
+  const ORG = "55555555-5555-4555-8555-555555555555";
+  const state = { ...form({ startDate: "2026-07-10", endDate: "2026-07-10" }), scope: "ORGANIZATION", organizationId: ORG, inviteePrincipalIds: [P] };
+  const body = core.buildCreateBody(state);
+  assert.equal(body.scope, "ORGANIZATION");
+  assert.equal(body.organizationId, ORG);
+  assert.equal(body.inviteePrincipalIds, undefined);
+  assert.equal(body.conversationId, undefined);
+  assert.equal(core.validateForm({ ...state, organizationId: "" }, NOW), "Choose the organization this event belongs to.");
+  const back = core.formFromEvent(event({ scope: "ORGANIZATION", organizationId: ORG }));
+  assert.equal(back.scope, "ORGANIZATION");
+  assert.equal(back.organizationId, ORG);
+});
+
+test("single occurrences: named by their original start, answered and changed alone", () => {
+  const series = event({ recurrence: { frequency: "WEEKLY", interval: 1, count: 4, byDay: ["FR"] }, myResponse: "GOING", myRole: "INVITEE" });
+  assert.equal(core.isRepeating(series), true);
+  assert.equal(core.isRepeating(event()), false);
+  const moved = { startsAt: "2026-07-18T09:00:00Z", endsAt: "2026-07-18T11:00:00Z", occurrenceStartsAt: "2026-07-17T18:00:00Z", modified: true, title: "Brunch", location: null, myResponse: "NOT_GOING" };
+  const plain = { startsAt: "2026-07-24T18:00:00Z", endsAt: "2026-07-24T20:00:00Z" };
+  assert.equal(core.occurrenceKey(moved), "2026-07-17T18:00:00.000Z");
+  assert.equal(core.occurrenceKey(plain), "2026-07-24T18:00:00.000Z");
+  assert.equal(core.occurrenceTitle(moved, series), "Brunch");
+  assert.equal(core.occurrenceTitle(plain, series), "Dinner");
+  assert.equal(core.occurrenceLocation(moved, series), "Home");
+  assert.equal(core.occurrenceResponse(moved, series), "NOT_GOING");
+  assert.equal(core.occurrenceResponse(plain, series), "GOING", "no answer for the date: the series answer");
+  assert.equal(core.occurrenceResponse({ ...plain, myResponse: null }, series), null);
+
+  // The occurrence form: unchanged sends nothing but its name and the version.
+  const f = core.occurrenceForm(plain, series);
+  assert.deepEqual([f.title, f.location, f.startDate, f.startTime, f.endTime], ["Dinner", "Home", "2026-07-24", "19:00", "21:00"]);
+  assert.deepEqual(core.buildOccurrencePatch(f, plain, series), { occurrenceStartsAt: "2026-07-24T18:00:00.000Z", version: 4 });
+  // A new time and title for that date; the series' title again means "back to the series" (null).
+  assert.deepEqual(core.buildOccurrencePatch({ ...f, title: "Late dinner", startTime: "20:00", endTime: "22:00" }, plain, series), {
+    occurrenceStartsAt: "2026-07-24T18:00:00.000Z", version: 4, title: "Late dinner", startsAt: "2026-07-24T19:00:00.000Z", endsAt: "2026-07-24T21:00:00.000Z",
+  });
+  const fm = core.occurrenceForm(moved, series);
+  assert.deepEqual(core.buildOccurrencePatch({ ...fm, title: "Dinner", location: "" }, moved, series), { occurrenceStartsAt: "2026-07-17T18:00:00.000Z", version: 4, title: null, location: null });
+  assert.match(core.validateOccurrenceForm({ ...f, startDate: "2026-07-01", endDate: "2026-07-01" }, series, NOW), /before the first one/);
+  assert.match(core.validateOccurrenceForm({ ...f, endTime: "18:00" }, series, NOW), /after the start/);
+  assert.equal(core.validateOccurrenceForm(f, series, NOW), null);
+
+  // A moved occurrence is the same occurrence on every page.
+  const a = { ...moved, event: series };
+  assert.equal(core.mergeEventPages([{ items: [a] }, { items: [{ ...a }] }]).length, 1);
+});
+
+test("the service sends occurrenceStartsAt for one date and organizations come from the viewer's list", () => {
+  const src = readFileSync(new URL("../src/services/v2/events.service.ts", import.meta.url), "utf8");
+  assert.match(src, /occurrenceStartsAt \? \{ response, occurrenceStartsAt \} : \{ response \}/);
+  assert.match(src, /\.\.\.\(occurrenceStartsAt \? \{ occurrenceStartsAt \} : \{\}\)/);
+  assert.match(src, /organizationsService\.mine\(\)/);
+  assert.match(src, /role === "OWNER" \|\| role === "ADMIN"/);
+});

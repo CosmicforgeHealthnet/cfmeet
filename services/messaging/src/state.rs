@@ -78,6 +78,9 @@ pub struct AppState {
     /// Service (`MESSAGING_EVENT_NOTICES=on` with `CF_NOTIFICATIONS_BASE_URL`; default off:
     /// nothing is written and no reminder fires).
     pub event_notices: bool,
+    /// ADR 0071 (organization events): the Organizations Service's membership resolution
+    /// (`CF_ORGANIZATIONS_BASE_URL`; `None`, the default: ORGANIZATION events are refused).
+    pub organizations: Option<Arc<dyn crate::calendar::organizations::OrganizationDirectory>>,
     /// ADR 0073: community invitation / join-request / approval notices for the Notification
     /// Service (`MESSAGING_COMMUNITY_NOTICES=on` with `CF_NOTIFICATIONS_BASE_URL`; default off:
     /// nothing is written).
@@ -126,6 +129,7 @@ impl AppState {
             plans: None,
             status_notices: false,
             event_notices: false,
+            organizations: None,
             community_notices: false,
         }
     }

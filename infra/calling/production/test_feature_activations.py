@@ -634,3 +634,6 @@ class DatabasePools(unittest.TestCase):
         self.assertTrue(cr.pool_budget_errors(plan, 100, 3))  # 97 needed: a default server refuses
         self.assertEqual(cr.pool_budget_errors(plan, 200, 3), [])
         self.assertIn(('activate-account-privacy', 'calling', 'meeting-service', ('calling-account.privacy',)), cr.GRANTS)
+        # ADR 0071: Messaging resolves organization memberships for organization events.
+        self.assertIn(('activate-organization-events', 'organizations', 'messaging', ('organization.read',)), cr.GRANTS)
+        self.assertEqual(cr.ACTIVATIONS['activate-organization-events'][0], ())

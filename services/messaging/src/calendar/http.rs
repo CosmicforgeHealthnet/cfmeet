@@ -4,9 +4,14 @@
 //! |---|---|
 //! | `GET /events`, `GET /events/calendar`, `GET /events/{eventId}`, `…/attendees`, `…/ics` | `messages.read` |
 //! | `POST /events` (`Idempotency-Key`), `PATCH` / `DELETE /events/{eventId}`, `…/cancel`, `…/rsvp`, `…/invitations`, `…/reminders` | `messages.send` |
+//!
+//! `PATCH`, `…/cancel` and `…/rsvp` take `occurrenceStartsAt` (an occurrence's original
+//! start) to change, cancel or answer ONE occurrence of a repeating event.
 //! | Cover media `…/events/media/**` (images only) | `messages.read` / `messages.send` |
 
 use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
 
 use axum::{
     body::Bytes,
@@ -198,6 +203,8 @@ async fn delete_event(
 struct CancelBody {
     #[serde(default)]
     reason: Option<String>,
+    #[serde(default)]
+    occurrence_starts_at: Option<DateTime<Utc>>,
 }
 
 async fn cancel(
@@ -209,13 +216,23 @@ async fn cancel(
 ) -> Reply {
     let acting = writer(&state, &caller, &headers).await?;
     let body: CancelBody = optional(&body)?;
-    ok(super::cancel(&state, caller.context(), &acting, id, body.reason).await?)
+    ok(super::cancel(
+        &state,
+        caller.context(),
+        &acting,
+        id,
+        body.reason,
+        body.occurrence_starts_at,
+    )
+    .await?)
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RsvpBody {
     response: String,
+    #[serde(default)]
+    occurrence_starts_at: Option<DateTime<Utc>>,
 }
 
 async fn rsvp(
@@ -226,7 +243,15 @@ async fn rsvp(
     Json(body): Json<RsvpBody>,
 ) -> Reply {
     let acting = writer(&state, &caller, &headers).await?;
-    ok(super::respond(&state, caller.context(), &acting, id, &body.response).await?)
+    ok(super::respond(
+        &state,
+        caller.context(),
+        &acting,
+        id,
+        &body.response,
+        body.occurrence_starts_at,
+    )
+    .await?)
 }
 
 async fn attendees(
