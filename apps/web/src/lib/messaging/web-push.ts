@@ -2,8 +2,10 @@ import { relay } from "@/services/v2/messaging.service";
 import { notificationsService } from "@/services/v2/notifications.service";
 
 /**
- * Browser notifications for chats (Web Push). The server sends metadata only (which chat);
- * the notification never contains message text. Needs this browser's messaging device.
+ * Browser notifications (Web Push) for messages, calls and the rest of the bell. The server
+ * sends metadata only (which chat); the notification never contains message text. The
+ * Notification Service registration needs only the signed-in account; the Messaging device
+ * registration is added when this browser also has a private-messaging device.
  */
 const SW_URL = "/cfmeet-push-sw.js";
 
@@ -47,8 +49,9 @@ export async function webPushEnabled(): Promise<boolean> {
   return !!(await reg?.pushManager.getSubscription().catch(() => null)) && Notification.permission === "granted";
 }
 
-/** Ask permission, subscribe and register this device's push handle with Messaging. */
-export async function enableWebPush(deviceId: string): Promise<void> {
+/** Ask permission, subscribe and register this browser's push handle (Notification Service,
+ * plus Messaging when this browser has a private-messaging device). */
+export async function enableWebPush(deviceId: string | null): Promise<void> {
   if (!webPushSupported()) throw new Error("This browser can't show notifications.");
   const config = await relay<PushConfig>("GET", "v1/messaging/push/configuration");
   if (!config.platforms.WEB_PUSH || !config.webPush) throw new Error("Browser notifications aren't switched on for CF Meet yet.");
@@ -62,10 +65,13 @@ export async function enableWebPush(deviceId: string): Promise<void> {
   // Register with both senders during the push cutover (Notification Service N9 takes over from
   // Messaging with the same VAPID key): whichever sends, this browser gets the alert.
   const results = await Promise.allSettled([
-    relay("PUT", `v1/messaging/devices/${deviceId}/push-registration`, { platform: "WEB_PUSH", handle, enabled: true }),
+    deviceId
+      ? relay("PUT", `v1/messaging/devices/${deviceId}/push-registration`, { platform: "WEB_PUSH", handle, enabled: true })
+      : Promise.reject(new Error("no private-messaging device")),
     (async () => {
       const accountDeviceId = await notificationsService.currentDeviceId();
-      if (accountDeviceId) await notificationsService.registerPush(accountDeviceId, handle);
+      if (!accountDeviceId) throw new Error("no account device");
+      await notificationsService.registerPush(accountDeviceId, handle);
     })(),
   ]);
   if (results.every((r) => r.status === "rejected")) throw new Error("This browser couldn't be signed up for notifications. Try again.");
