@@ -46,6 +46,7 @@ import { NiceSelect } from "@/components/ui/nice-select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { enableWebPush, webPushAvailable, webPushEnabled, webPushSupported } from "@/lib/messaging/web-push";
+import { loadRecord, REMIND_EVERY_MS, saveRecord, snooze } from "@/lib/push-reminder";
 import { MessagingEngine, type ConversationView, type MessageView, type SearchHit, type SecurityProfile } from "@/lib/messaging/engine";
 import { mergeTimeline, type TimelineCard } from "@/lib/messaging/managed-store";
 import { useMessagingDevices, useRemoveCurrentMessagingDevice } from "@/hooks/v2/useMessaging";
@@ -1267,8 +1268,11 @@ function AllChatsSearch({ engine, q, conversations, names, me, onOpen }: { engin
  * calls, missed calls and the bell) until it is subscribed, blocked or dismissed. */
 function NotifyPrompt() {
   const [state, setState] = useState<"hidden" | "ask" | "busy">("hidden");
+  // Same record as the app-wide reminder: "Not now" here snoozes both for 24 hours.
   const [dismissed, setDismissed] = useState(() => {
-    try { return typeof window !== "undefined" && window.localStorage.getItem(NOTIFY_DISMISSED) === "1"; } catch { return false; }
+    if (typeof window === "undefined") return false;
+    const r = loadRecord();
+    return !!r.never || (r.snoozedAt !== undefined && Date.now() - r.snoozedAt < REMIND_EVERY_MS);
   });
   useEffect(() => {
     if (dismissed || !webPushSupported() || Notification.permission === "denied") return;
@@ -1298,13 +1302,12 @@ function NotifyPrompt() {
         <span className="min-w-0 flex-1"><span className="block font-semibold">Get notified of new messages</span><span className="block text-xs text-muted-foreground">Turn on notifications for messages and calls</span></span>
       </button>
       <button type="button" aria-label="Not now" title="Not now" className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-primary/15"
-        onClick={() => { setDismissed(true); try { window.localStorage.setItem(NOTIFY_DISMISSED, "1"); } catch { /* not kept */ } }}>
+        onClick={() => { setDismissed(true); saveRecord(snooze(loadRecord(), Date.now())); }}>
         <X className="size-4" />
       </button>
     </div>
   );
 }
-const NOTIFY_DISMISSED = "cfmeet:notify-prompt-dismissed";
 
 
 function ConversationPane({ engine, conversation, focusMessageId, onFocused, onBack, onOpenChat, onOpenStarred }: { engine: MessagingEngine; conversation: ConversationView; focusMessageId?: string; onFocused?: () => void; onBack?: () => void; onOpenChat?: (id: string) => void; onOpenStarred?: () => void }) {

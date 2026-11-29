@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { SessionEndedError } from "@/lib/auth/session-core";
 import { MessagingEngineProvider } from "@/components/messaging/MessagingEngineProvider";
 import { ChatAlerts } from "@/components/messaging/ChatAlerts";
+import { PushReminder } from "@/components/layout/PushReminder";
 import { StatusQueueRoot } from "@/components/updates/StatusQueueRoot";
 import { StatusViewerHost } from "@/components/updates/StatusRing";
 import { useProfile } from "@/hooks";
@@ -101,6 +102,8 @@ export default function DashboardLayout({
         <CommandPalette />
         <Toaster />
         <ChatAlerts />
+        {/* "Turn on notifications" until this browser has push (24-hour reminders). */}
+        <PushReminder />
         {/* Background status publishing (WhatsApp-style): resumes pending statuses, runs across pages. */}
         <StatusQueueRoot ownerId={user.id} />
       </div>
