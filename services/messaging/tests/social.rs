@@ -34,6 +34,8 @@ type Pairs = HashMap<(Uuid, Uuid), DateTime<Utc>>;
 struct Hub {
     pairs: Arc<Mutex<Pairs>>,
     down: Arc<Mutex<bool>>,
+    /// Profile photo references (`avatarReference`; null when absent, like the real Hub).
+    avatars: Arc<Mutex<HashMap<Uuid, String>>>,
 }
 
 impl Hub {
@@ -91,6 +93,7 @@ async fn eligible(
     let among: Option<Vec<Uuid>> = body
         .get("principalIds")
         .map(|v| serde_json::from_value(v.clone()).unwrap());
+    let avatars = hub.avatars.lock().unwrap().clone();
     let contacts: Vec<Value> = hub
         .pairs
         .lock()
@@ -107,7 +110,11 @@ async fn eligible(
             if among.as_ref().is_some_and(|l| !l.contains(&other)) {
                 return None;
             }
-            Some(json!({ "principalId": other, "eligibleSince": since.to_rfc3339() }))
+            Some(json!({
+                "principalId": other,
+                "eligibleSince": since.to_rfc3339(),
+                "avatarReference": avatars.get(&other),
+            }))
         })
         .collect();
     (
@@ -281,6 +288,55 @@ fn png(size: usize) -> Vec<u8> {
     let mut v = b"\x89PNG\r\n\x1a\n".to_vec();
     v.resize(size, 7);
     v
+}
+
+/// 1.34.0: the audience picker's people carry their profile photo (`avatarUrl`) when the Hub
+/// has a plain `https://` one; nobody outside the mutual contacts is listed.
+#[tokio::test]
+async fn the_audience_picker_lists_mutual_contacts_with_their_photos() {
+    let Some(w) = world().await else {
+        return;
+    };
+    let early = w.h.now() - Duration::days(3);
+    let (alice, bob, frank, gina, stranger) =
+        (w.person(), w.person(), w.person(), w.person(), w.person());
+    for p in [bob, frank, gina] {
+        w.hub.connect(alice, p, early);
+    }
+    let photo = "https://api.cfmeet.com/api/v2/avatars/bob-photo";
+    {
+        let mut avatars = w.hub.avatars.lock().unwrap();
+        avatars.insert(bob, photo.to_owned());
+        avatars.insert(gina, "javascript:alert(1)".to_owned());
+        avatars.insert(
+            stranger,
+            "https://api.cfmeet.com/api/v2/avatars/stranger".to_owned(),
+        );
+    }
+    let r = w.get(alice, "/v1/messaging/status/eligible-contacts").await;
+    assert_eq!(r.status.as_u16(), 200, "{}", r.text);
+    let contacts = r.json["contacts"].as_array().unwrap().clone();
+    let of = |p: Uuid| {
+        contacts
+            .iter()
+            .find(|c| c["principalId"] == json!(p))
+            .cloned()
+    };
+    assert_eq!(contacts.len(), 3, "{}", r.text);
+    assert_eq!(of(bob).unwrap()["avatarUrl"], json!(photo));
+    assert!(
+        of(frank).unwrap().get("avatarUrl").is_none(),
+        "no photo: no field"
+    );
+    assert!(
+        of(gina).unwrap().get("avatarUrl").is_none(),
+        "only https:// photos"
+    );
+    assert!(
+        of(stranger).is_none() && !r.text.contains("stranger"),
+        "{}",
+        r.text
+    );
 }
 
 #[tokio::test]

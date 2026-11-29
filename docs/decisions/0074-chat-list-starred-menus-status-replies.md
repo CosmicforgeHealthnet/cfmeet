@@ -98,3 +98,15 @@ notifications, report and management entries.
   still listed (and jumps to the chat) when the text is not available here.
 * Reaction indicators refresh when Chats opens or regains focus, not instantly: Status has
   no realtime push yet (ADR 0069).
+
+## Amendment (29 Nov 2026): @mentions in text statuses
+
+Status @mentions were offered only in captions. The web text status
+editor now has the same @ picker: it lists only the people the chosen audience reaches, and
+a picked person is sent as a mention only while their "@Name" is still in the text and they
+are inside the audience. Messaging already accepted `mentions` for every kind and keeps
+them only inside the audience snapshot; the mentioned person alone sees "mentioned you"
+(`mentionedMe`, the rings' `mentionedMe` flags) and gets the `messaging.status.mentioned`
+notice through the existing status notice path. No server change and no migration;
+cfmeet.messaging.http-api 1.34.0 / common 1.46.0 document that `mentions` applies to TEXT
+statuses too.

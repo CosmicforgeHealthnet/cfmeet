@@ -317,7 +317,9 @@ pub const MAX_ELIGIBLE_CONTACTS: i64 = 5000;
 /// the pair: the owner (Messaging) never shows a status published before it, so removing
 /// and re-adding a contact, or blocking and unblocking, never restores access to older
 /// statuses. With `principalIds` only those principals are considered; the actor itself
-/// and unknown ids are left out without an error.
+/// and unknown ids are left out without an error. `avatarReference` (1.13.0) is the
+/// contact's profile photo as the actor's own contact list shows it (the Account profile's
+/// `https://` avatar address, or null), so status screens show photos, not only initials.
 async fn eligible_contacts(
     HttpState(s): HttpState<State>,
     Extension(ctx): Extension<InternalServiceContext>,
@@ -353,7 +355,7 @@ async fn eligible_contacts(
     }
     let contacts: Vec<Value> = store::rows(
         &s.store.db,
-        "SELECT jsonb_build_object('principalId',o.principal_id,'eligibleSince',greatest(c.connected_at,             (SELECT max(b.updated_at) FROM communication_block_bridge b               WHERE (b.blocker_profile_id=$1 AND b.blocked_profile_id=o.id) OR (b.blocker_profile_id=o.id AND b.blocked_profile_id=$1)))) doc            FROM communication_connections c            JOIN communication_profiles o ON o.id=CASE WHEN c.left_profile_id=$1 THEN c.right_profile_id ELSE c.left_profile_id END           WHERE (c.left_profile_id=$1 OR c.right_profile_id=$1) AND c.state='CONNECTED' AND c.connected_at IS NOT NULL             AND o.tenant_id=$2 AND o.application_id=$3 AND o.environment_id=$4 AND o.activation_state='ACTIVE'             AND EXISTS (SELECT 1 FROM communication_contact_aliases a WHERE a.connection_id=c.id AND a.owner_profile_id=$1)             AND EXISTS (SELECT 1 FROM communication_contact_aliases a WHERE a.connection_id=c.id AND a.owner_profile_id=o.id)             AND NOT EXISTS (SELECT 1 FROM communication_block_bridge b WHERE b.active                 AND ((b.blocker_profile_id=$1 AND b.blocked_profile_id=o.id) OR (b.blocker_profile_id=o.id AND b.blocked_profile_id=$1)))             AND ($5::jsonb IS NULL OR o.principal_id IN (SELECT jsonb_array_elements_text($5::jsonb)::uuid))           ORDER BY o.principal_id LIMIT $6",
+        "SELECT jsonb_build_object('principalId',o.principal_id,'avatarReference',o.avatar_reference,'eligibleSince',greatest(c.connected_at,             (SELECT max(b.updated_at) FROM communication_block_bridge b               WHERE (b.blocker_profile_id=$1 AND b.blocked_profile_id=o.id) OR (b.blocker_profile_id=o.id AND b.blocked_profile_id=$1)))) doc            FROM communication_connections c            JOIN communication_profiles o ON o.id=CASE WHEN c.left_profile_id=$1 THEN c.right_profile_id ELSE c.left_profile_id END           WHERE (c.left_profile_id=$1 OR c.right_profile_id=$1) AND c.state='CONNECTED' AND c.connected_at IS NOT NULL             AND o.tenant_id=$2 AND o.application_id=$3 AND o.environment_id=$4 AND o.activation_state='ACTIVE'             AND EXISTS (SELECT 1 FROM communication_contact_aliases a WHERE a.connection_id=c.id AND a.owner_profile_id=$1)             AND EXISTS (SELECT 1 FROM communication_contact_aliases a WHERE a.connection_id=c.id AND a.owner_profile_id=o.id)             AND NOT EXISTS (SELECT 1 FROM communication_block_bridge b WHERE b.active                 AND ((b.blocker_profile_id=$1 AND b.blocked_profile_id=o.id) OR (b.blocker_profile_id=o.id AND b.blocked_profile_id=$1)))             AND ($5::jsonb IS NULL OR o.principal_id IN (SELECT jsonb_array_elements_text($5::jsonb)::uuid))           ORDER BY o.principal_id LIMIT $6",
         vec![
             actor.id.into(),
             sc.tenant_id.into(),

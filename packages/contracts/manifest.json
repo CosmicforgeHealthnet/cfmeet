@@ -555,7 +555,7 @@
     },
     {
       "id": "cfmeet.messaging.common",
-      "version": "1.43.0",
+      "version": "1.46.0",
       "kind": "json-schema",
       "path": "messaging/common/v1.schema.json",
       "owner": "messaging",
@@ -566,7 +566,7 @@
     },
     {
       "id": "cfmeet.messaging.http-api",
-      "version": "1.31.0",
+      "version": "1.34.0",
       "kind": "openapi",
       "path": "messaging/http/v1.openapi.json",
       "owner": "messaging",
@@ -622,7 +622,7 @@
     },
     {
       "id": "cfmeet.messaging.http-api-bundled",
-      "version": "1.31.0",
+      "version": "1.34.0",
       "kind": "openapi",
       "path": "bundled/messaging/http/v1.openapi.json",
       "owner": "messaging",
@@ -754,7 +754,7 @@
     },
     {
       "id": "cfmeet.communications.communications-internal-bundled",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "kind": "openapi",
       "path": "bundled/communications/internal/v1.openapi.json",
       "owner": "communications",
@@ -962,7 +962,7 @@
     },
     {
       "id": "cfmeet.messaging.public-api",
-      "version": "1.31.0",
+      "version": "1.34.0",
       "kind": "openapi",
       "path": "bundled/public/messaging/v1.openapi.json",
       "owner": "messaging",
@@ -1057,7 +1057,7 @@
     },
     {
       "id": "cfmeet.communications.communications-internal",
-      "version": "1.12.0",
+      "version": "1.13.0",
       "kind": "openapi",
       "path": "communications/internal/v1.openapi.json",
       "owner": "communications",
