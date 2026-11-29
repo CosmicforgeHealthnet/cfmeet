@@ -71,6 +71,10 @@ jobs:
       # inside the audience, time left, unique viewers, reactions, segmented rings, contact matching.
       - name: Status privacy tests
         run: node --experimental-strip-types --test tests/status-privacy.test.mjs
+      # The "Turn on notifications" reminder: until push is on, every 24 hours after "Not now",
+      # again when push is turned off later, never after "Don't show again".
+      - name: Push reminder tests
+        run: node --experimental-strip-types --test tests/push-reminder.test.mjs
 
       # ADR 0072: channel helpers mirror the server's rules (usernames, reserved words, invite
       # tokens only in URL fragments, poll percentages, scheduling window, media kinds) and the
