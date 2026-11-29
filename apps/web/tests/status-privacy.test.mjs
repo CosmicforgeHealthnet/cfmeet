@@ -168,6 +168,33 @@ test("the queue sends the chosen audience with every split segment, mentions wit
   q.stop();
 });
 
+test("a text status carries its @mentions (the same rules as captions)", async () => {
+  const creates = [];
+  const transport = {
+    capabilities: { listParts: true, idempotentCreate: true, cancelUpload: true },
+    async startUpload() { return { uploadId: "u", partSize: 1024, partCount: 1 }; },
+    async storedParts() { return []; },
+    async uploadPart() {},
+    async completeUpload() { return { mediaId: "m" }; },
+    async cancelUpload() {},
+    async createStatus(req) { creates.push(req); return { postId: "s" }; },
+  };
+  // What the text editor hands over: the people picked with "@", kept only while their
+  // "@Name" is still in the text and only inside the chosen audience.
+  const picked = [{ principalId: "bo", name: "Bo" }, { principalId: "cara", name: "Cara" }, { principalId: "dan", name: "Dan" }];
+  const text = "Lunch with @Bo and @Dan";
+  const mentions = mentionsWithinAudience(mentionsInText(text, picked), ["bo", "cara"]);
+  assert.deepEqual(mentions, ["bo"], "Cara's name was deleted; Dan is outside the audience");
+  const q = new StatusQueue({ storage: new MemoryQueueStorage(), transport, persistent: false });
+  await q.start("owner", true);
+  const done = new Promise((resolve) => q.onEvent((e) => { if (e.type === "published") resolve(e.job); }));
+  await q.enqueue({ items: [{ kind: "TEXT", text, mentions }], audience: { mode: "ONLY", principalIds: ["bo", "cara"] } });
+  await done;
+  assert.equal(creates[0].kind, "TEXT");
+  assert.deepEqual(creates[0].mentions, ["bo"]);
+  q.stop();
+});
+
 test("without a choice the queue sends no audience (the server applies the saved default)", async () => {
   const creates = [];
   const transport = {
