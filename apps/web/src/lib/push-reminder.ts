@@ -4,6 +4,7 @@
  * - Once push is on, never ask. If it is later turned off (subscription gone or permission
  *   revoked), reminders start again on the same 24-hour rhythm.
  * - "Don't show again" stops the reminder on this browser for good.
+ * - Only for a signed-in person, and only while the browser is online.
  * Push is per browser, so this state lives in this browser's storage only.
  */
 
@@ -18,6 +19,10 @@ export type ReminderRecord = {
 };
 
 export type PushFacts = {
+  /** Someone is signed in on this page. */
+  signedIn: boolean;
+  /** The browser is online (navigator.onLine). */
+  online: boolean;
   /** The browser can do Web Push (service worker, PushManager, Notification). */
   supported: boolean;
   /** The server offers Web Push. */
@@ -36,6 +41,7 @@ export type ReminderView =
   | { show: true; mode: "blocked" };
 
 export function reminderView(facts: PushFacts, record: ReminderRecord, now: number): ReminderView {
+  if (!facts.signedIn || !facts.online) return { show: false };
   if (!facts.supported || !facts.available || facts.enabled || record.never) return { show: false };
   if (record.snoozedAt !== undefined && now - record.snoozedAt < REMIND_EVERY_MS) return { show: false };
   return { show: true, mode: facts.permission === "denied" ? "blocked" : "ask" };

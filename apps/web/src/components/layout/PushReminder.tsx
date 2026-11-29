@@ -15,29 +15,39 @@ const RECHECK_MS = 10 * 60 * 1000;
  * App-wide "Turn on notifications" pop-up: shown until this browser gets push, again every
  * 24 hours after "Not now", again if push is turned off later, never after "Don't show again".
  */
-export function PushReminder() {
+export function PushReminder({ signedIn }: { signedIn: boolean }) {
   const [view, setView] = useState<ReminderView>({ show: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const check = useCallback(async () => {
-    if (!webPushSupported()) { setView({ show: false }); return; }
+    // Never for a signed-out page or an offline browser (turning push on needs the network).
+    if (!signedIn || !navigator.onLine || !webPushSupported()) { setView({ show: false }); return; }
     const record = loadRecord();
     if (record.never) { setView({ show: false }); return; }
     const [available, enabled] = await Promise.all([
       webPushAvailable().catch(() => false),
       webPushEnabled().catch(() => false),
     ]);
-    setView(reminderView({ supported: true, available, enabled, permission: Notification.permission }, record, Date.now()));
-  }, []);
+    setView(reminderView({ signedIn, online: navigator.onLine, supported: true, available, enabled, permission: Notification.permission },
+      record, Date.now()));
+  }, [signedIn]);
 
   useEffect(() => {
     // A short delay so the pop-up never lands on top of the page's first paint.
     const first = window.setTimeout(() => void check(), 4000);
     const timer = window.setInterval(() => void check(), RECHECK_MS);
     const onVisible = () => { if (document.visibilityState === "visible") void check(); };
+    const onOnline = () => void check();
+    const onOffline = () => setView({ show: false });
     document.addEventListener("visibilitychange", onVisible);
-    return () => { window.clearTimeout(first); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.clearTimeout(first); window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline); window.removeEventListener("offline", onOffline);
+    };
   }, [check]);
 
   if (!view.show) return null;

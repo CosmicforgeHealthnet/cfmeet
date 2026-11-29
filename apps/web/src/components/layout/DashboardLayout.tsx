@@ -103,7 +103,7 @@ export default function DashboardLayout({
         <Toaster />
         <ChatAlerts />
         {/* "Turn on notifications" until this browser has push (24-hour reminders). */}
-        <PushReminder />
+        <PushReminder signedIn={!!user} />
         {/* Background status publishing (WhatsApp-style): resumes pending statuses, runs across pages. */}
         <StatusQueueRoot ownerId={user.id} />
       </div>

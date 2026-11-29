@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { neverAgain, parseRecord, REMIND_EVERY_MS, reminderView, snooze } from "../src/lib/push-reminder.ts";
 
-const off = { supported: true, available: true, enabled: false, permission: "default" };
+const off = { signedIn: true, online: true, supported: true, available: true, enabled: false, permission: "default" };
 const now = 1_800_000_000_000;
 
 test("asks until push is on, and never while it is on", () => {
@@ -30,6 +30,12 @@ test("Don't show again is final, even after a snooze expires or push is turned o
   const r = neverAgain(snooze({}, now - 10 * REMIND_EVERY_MS));
   assert.deepEqual(reminderView(off, r, now), { show: false });
   assert.deepEqual(reminderView({ ...off, permission: "denied" }, r, now), { show: false });
+});
+
+test("only for a signed-in person who is online", () => {
+  assert.deepEqual(reminderView({ ...off, signedIn: false }, {}, now), { show: false });
+  assert.deepEqual(reminderView({ ...off, online: false }, {}, now), { show: false });
+  assert.deepEqual(reminderView({ ...off, online: false, permission: "denied" }, {}, now), { show: false });
 });
 
 test("blocked in the browser shows how to unblock instead of asking", () => {
