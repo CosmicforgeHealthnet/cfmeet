@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  audienceButtonLabel, audienceMembers, audienceShortLabel, canShare, deselectAll, insertMention, matchContacts, mentionQuery,
+  audienceButtonLabel, audienceMembers, audienceShortLabel, canShare, contactPrincipals, deselectAll, insertMention, mentionQuery,
   mentionsInText, mentionsWithinAudience, normalizeSelection, reactionSummary, ringArcs, ringBatches, ringLook, searchPeople,
   searchStatusAuthors, selectAll, selectionToChoice, snapshotLabel, timeLeft, toggle, uniqueViewers,
 } from "../src/lib/status-privacy.ts";
@@ -104,23 +104,21 @@ test("rings: none when nothing is visible, segmented, unseen / seen, close frien
   assert.deepEqual(batches.map((b) => b.length), [200, 50], "unique, at most 200 per request");
 });
 
-test("contacts match principals only when the name is unambiguous", () => {
+test("contacts get rings by their principal id, never by name", () => {
   const contacts = [
-    { cfMeetId: "CF-1", displayName: "Ada Lovelace", alias: null },
-    { cfMeetId: "CF-2", displayName: "Sam", alias: null },
-    { cfMeetId: "CF-3", displayName: "Sam", alias: null },
-    { cfMeetId: "CF-4", displayName: "Bo", alias: "Bobby" },
+    { cfMeetId: "CF-1", displayName: "Sam", alias: null, principalId: "p-sam-1" },
+    { cfMeetId: "CF-2", displayName: "Sam", alias: null, principalId: "p-sam-2" },
+    { cfMeetId: "CF-3", displayName: "Bo", alias: "Bobby", principalId: null },
+    { cfMeetId: "CF-4", displayName: "Ada", alias: null },
   ];
-  const principals = [
-    { principalId: "pa", displayName: "ada lovelace" },
-    { principalId: "ps", displayName: "Sam" },
-    { principalId: "pb", displayName: "Bo", alias: "Bobby" },
-    { principalId: "pb2", displayName: "Bo" },
-  ];
-  const m = matchContacts(contacts, principals);
-  assert.equal(m.get("CF-1"), "pa");
-  assert.equal(m.get("CF-2"), undefined, "two contacts named Sam: no ring rather than a wrong one");
-  assert.equal(m.get("CF-4"), "pb");
+  const m = contactPrincipals(contacts);
+  // Two contacts with the same name each get their own ring (the old name match showed none).
+  assert.equal(m.get("CF-1"), "p-sam-1");
+  assert.equal(m.get("CF-2"), "p-sam-2");
+  // No principal (not connected, or an older Hub): no ring rather than a guess.
+  assert.equal(m.get("CF-3"), undefined);
+  assert.equal(m.get("CF-4"), undefined);
+  assert.equal(m.size, 2);
 });
 
 test("status search and sharing", () => {
