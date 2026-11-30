@@ -418,7 +418,9 @@ async fn send_replay(
     if conversation.profile() != SecurityProfile::Managed {
         return Ok(None);
     }
-    if request.text.is_none() && request.attachment_ids.is_empty() {
+    // As in [`managed::send`]: blank text counts as none, and only attachments go without.
+    let text = request.text.clone().filter(|t| !t.trim().is_empty());
+    if text.is_none() && request.attachment_ids.is_empty() {
         return Ok(None);
     }
     let Some(existing) = load_by_client_id(
@@ -432,7 +434,10 @@ async fn send_replay(
         return Ok(None);
     };
     same_attachments(&state.db, &existing, &request.attachment_ids).await?;
-    let content = managed::admit_send(request.text.clone(), !request.attachment_ids.is_empty())?;
+    let content = match text {
+        Some(text) => managed::admit(text)?,
+        None => crate::domain::profile::ManagedContent::attachments_only(),
+    };
     managed::same_text(state, &existing, content.text()).await?;
     Ok(Some((200, render(state, &existing, false).await)))
 }

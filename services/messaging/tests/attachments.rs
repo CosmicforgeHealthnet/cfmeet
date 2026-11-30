@@ -3560,7 +3560,7 @@ async fn managed_media_retention_keeps_the_current_group_photo() {
 }
 
 /// A photo or voice note on its own: attachments without text are a MANAGED message, as
-/// long as they are READY. Nothing at all, or an explicitly blank text, still is not.
+/// long as they are READY; blank text counts as none. Nothing at all still is not.
 #[tokio::test]
 async fn a_managed_message_may_carry_attachments_without_text() {
     let Some(e) = env().await else { return };
@@ -3588,7 +3588,7 @@ async fn a_managed_message_may_carry_attachments_without_text() {
         .await;
     let pending = pending.json["attachmentId"].clone();
 
-    // Neither text nor attachments; a blank text; not READY; mixed READY / not READY.
+    // Neither text nor attachments; not READY; mixed READY / not READY.
     let r =
         e.h.post(
             &c,
@@ -3598,15 +3598,6 @@ async fn a_managed_message_may_carry_attachments_without_text() {
         )
         .await;
     assert_eq!(r.code(), "VALIDATION_ERROR", "{}", r.text);
-    let r =
-        e.h.post(
-            &c,
-            Some(alice),
-            &path,
-            json!({ "clientMessageId": Uuid::new_v4(), "text": " ", "attachmentIds": [ids[0]] }),
-        )
-        .await;
-    assert_eq!(r.reason(), "MANAGED_TEXT", "{}", r.text);
     for attempt in [json!([pending]), json!([ids[0], pending])] {
         let r =
             e.h.post(
@@ -3647,6 +3638,10 @@ async fn a_managed_message_may_carry_attachments_without_text() {
     let again = e.h.post(&c, Some(alice), &path, body).await;
     assert_eq!(again.status, StatusCode::OK, "{}", again.text);
     assert_eq!(again.json["messageId"], sent.json["messageId"]);
+    // Also when the retry spells "no text" as blank text.
+    let blank = json!({ "clientMessageId": key, "text": " ", "attachmentIds": [ids[0]] });
+    let again = e.h.post(&c, Some(alice), &path, blank).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.text);
     for other in [
         json!({ "clientMessageId": key, "text": "hi", "attachmentIds": [ids[0]] }),
         json!({ "clientMessageId": key, "attachmentIds": [ids[1]] }),

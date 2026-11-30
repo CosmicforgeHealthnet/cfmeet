@@ -107,19 +107,6 @@ pub(crate) fn admit(text: String) -> Result<ManagedContent> {
     }
 }
 
-/// Admits what a send submits: text, or attachments without text. That the attachments
-/// are the sender's own and READY is checked by `attachments::check_message_attachments`
-/// and again, in the send transaction, by `attachments::link_to_message`.
-pub(crate) fn admit_send(text: Option<String>, has_attachments: bool) -> Result<ManagedContent> {
-    match text {
-        Some(text) => admit(text),
-        None if has_attachments => Ok(ManagedContent::attachments_only()),
-        None => Err(Error::validation(
-            "MANAGED messages need text or an attachment",
-        )),
-    }
-}
-
 fn ring(state: &AppState) -> Result<&ManagedKeyring> {
     state.managed_keys.as_deref().ok_or(Error::reason(
         ErrorCode::FeatureDisabled,
@@ -343,7 +330,15 @@ pub(crate) async fn send_with(
     };
     let notify = request.notify.unwrap_or(true);
     let reply_to = request.reply_to_message_id;
-    let text = request.text;
+    // Text may be omitted (or blank) when the message carries attachments: a voice note
+    // or photo on its own. `send_checked` has already required every attachment to be
+    // READY, so a non-empty list means at least one READY attachment.
+    let text = request.text.filter(|t| !t.trim().is_empty());
+    if text.is_none() && request.attachment_ids.is_empty() {
+        return Err(Error::validation(
+            "MANAGED messages need text or an attachment",
+        ));
+    }
     // A poll: the text is its question; no attachments; the presentation is POLL.
     let poll = match &request.poll {
         None => None,
@@ -354,10 +349,11 @@ pub(crate) async fn send_with(
             if !request.attachment_ids.is_empty() {
                 return Err(Error::validation("a poll carries no attachments"));
             }
-            Some(super::polls::validate(
-                text.as_deref().unwrap_or_default(),
-                p,
-            )?)
+            // No attachments, so the text check above guarantees a question.
+            let question = text
+                .as_deref()
+                .ok_or_else(|| Error::validation("a poll needs its question as text"))?;
+            Some(super::polls::validate(question, p)?)
         }
     };
     let presentation = if poll.is_some() {
@@ -365,7 +361,10 @@ pub(crate) async fn send_with(
     } else {
         presentation
     };
-    let content = admit_send(text, !request.attachment_ids.is_empty())?;
+    let content = match text {
+        Some(text) => admit(text)?,
+        None => ManagedContent::attachments_only(),
+    };
     let ring = ring(state)?;
     if let Some(existing) = load_by_client_id(
         &state.db,
