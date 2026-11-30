@@ -105,6 +105,14 @@ pub struct ManagedContent {
 }
 
 impl ManagedContent {
+    /// The content of a MANAGED message that is only its attachments (a voice note or
+    /// photo sent alone). The caller must have checked that a READY attachment is bound.
+    pub fn attachments_only() -> Self {
+        Self {
+            text: String::new(),
+        }
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }

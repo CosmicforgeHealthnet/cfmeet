@@ -330,9 +330,15 @@ pub(crate) async fn send_with(
     };
     let notify = request.notify.unwrap_or(true);
     let reply_to = request.reply_to_message_id;
-    let text = request
-        .text
-        .ok_or_else(|| Error::validation("MANAGED messages need text"))?;
+    // Text may be omitted (or blank) when the message carries attachments: a voice note
+    // or photo on its own. `send_checked` has already required every attachment to be
+    // READY, so a non-empty list means at least one READY attachment.
+    let text = request.text.filter(|t| !t.trim().is_empty());
+    if text.is_none() && request.attachment_ids.is_empty() {
+        return Err(Error::validation(
+            "MANAGED messages need text or an attachment",
+        ));
+    }
     // A poll: the text is its question; no attachments; the presentation is POLL.
     let poll = match &request.poll {
         None => None,
@@ -343,7 +349,11 @@ pub(crate) async fn send_with(
             if !request.attachment_ids.is_empty() {
                 return Err(Error::validation("a poll carries no attachments"));
             }
-            Some(super::polls::validate(&text, p)?)
+            // No attachments, so the text check above guarantees a question.
+            let question = text
+                .as_deref()
+                .ok_or_else(|| Error::validation("a poll needs its question as text"))?;
+            Some(super::polls::validate(question, p)?)
         }
     };
     let presentation = if poll.is_some() {
@@ -351,7 +361,10 @@ pub(crate) async fn send_with(
     } else {
         presentation
     };
-    let content = admit(text)?;
+    let content = match text {
+        Some(text) => admit(text)?,
+        None => ManagedContent::attachments_only(),
+    };
     let ring = ring(state)?;
     if let Some(existing) = load_by_client_id(
         &state.db,
