@@ -16138,7 +16138,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 16384,
-            "description": "MANAGED plain text (UTF-8, 1-16384 characters, no control characters). No markup subset is defined: the server never interprets HTML, Markdown or scripts, stores the text exactly as given and returns it as a JSON string; clients render it as text (escaping it), never as markup."
+            "description": "MANAGED plain text (UTF-8, 1-16384 characters, no control characters). Required unless attachmentIds names at least one attachment (every one READY): a message sent without text has an empty managed.text and no SMS copy. No markup subset is defined: the server never interprets HTML, Markdown or scripts, stores the text exactly as given and returns it as a JSON string; clients render it as text (escaping it), never as markup."
           },
           "kind": {
             "enum": [

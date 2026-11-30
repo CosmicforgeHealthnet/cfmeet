@@ -3558,3 +3558,146 @@ async fn managed_media_retention_keeps_the_current_group_photo() {
     assert_eq!(report.media_expired, 0, "{report:?}");
     assert!(e.grant(&c, &conv, member, &aid).await.status.is_success());
 }
+
+/// A photo or voice note on its own: attachments without text are a MANAGED message, as
+/// long as they are READY. Nothing at all, or an explicitly blank text, still is not.
+#[tokio::test]
+async fn a_managed_message_may_carry_attachments_without_text() {
+    let Some(e) = env().await else { return };
+    let c = e.h.customer(ALL_SCOPES);
+    e.policy(&c, json!({})).await;
+    let (conv, people) = e.managed_group(&c, 2).await;
+    let (alice, bob) = (people[0], people[1]);
+    let path = format!("/v1/conversations/{}/messages", cid(&conv));
+    let mut ids = Vec::new();
+    for name in ["one.png", "two.png"] {
+        let f = e
+            .managed_upload(&c, &conv, alice, "IMAGE", "image/png", name, &png(400))
+            .await;
+        assert_eq!(f.json["state"], "READY", "{}", f.text);
+        ids.push(f.json["attachmentId"].clone());
+    }
+    let bytes = png(500);
+    let pending = e
+        .intent(
+            &c,
+            &conv,
+            alice,
+            json!({ "kind": "IMAGE", "size": bytes.len(), "sha256": sha256_hex(&bytes), "mediaType": "image/png", "fileName": "p.png" }),
+        )
+        .await;
+    let pending = pending.json["attachmentId"].clone();
+
+    // Neither text nor attachments; a blank text; not READY; mixed READY / not READY.
+    let r =
+        e.h.post(
+            &c,
+            Some(alice),
+            &path,
+            json!({ "clientMessageId": Uuid::new_v4() }),
+        )
+        .await;
+    assert_eq!(r.code(), "VALIDATION_ERROR", "{}", r.text);
+    let r =
+        e.h.post(
+            &c,
+            Some(alice),
+            &path,
+            json!({ "clientMessageId": Uuid::new_v4(), "text": " ", "attachmentIds": [ids[0]] }),
+        )
+        .await;
+    assert_eq!(r.reason(), "MANAGED_TEXT", "{}", r.text);
+    for attempt in [json!([pending]), json!([ids[0], pending])] {
+        let r =
+            e.h.post(
+                &c,
+                Some(alice),
+                &path,
+                json!({ "clientMessageId": Uuid::new_v4(), "attachmentIds": attempt }),
+            )
+            .await;
+        assert_eq!(
+            (r.code(), r.reason()),
+            ("ATTACHMENT_NOT_READY", "NOT_READY"),
+            "{}",
+            r.text
+        );
+    }
+    // A poll still needs its question.
+    let r =
+        e.h.post(
+            &c,
+            Some(alice),
+            &path,
+            json!({ "clientMessageId": Uuid::new_v4(), "poll": { "options": ["a", "b"] } }),
+        )
+        .await;
+    assert!(r.status.is_client_error(), "{}", r.text);
+
+    // READY and no text: sent.
+    let key = Uuid::new_v4();
+    let body = json!({ "clientMessageId": key, "attachmentIds": [ids[0]] });
+    let sent = e.h.post(&c, Some(alice), &path, body.clone()).await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.text);
+    conforms("messaging/common/v1.schema.json#/$defs/Message", &sent.json);
+    assert_eq!(sent.json["managed"]["text"], "");
+    assert_eq!(sent.json["attachmentIds"], json!([ids[0]]));
+
+    // The same retry answers the same message; text or another file reuses the key.
+    let again = e.h.post(&c, Some(alice), &path, body).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.text);
+    assert_eq!(again.json["messageId"], sent.json["messageId"]);
+    for other in [
+        json!({ "clientMessageId": key, "text": "hi", "attachmentIds": [ids[0]] }),
+        json!({ "clientMessageId": key, "attachmentIds": [ids[1]] }),
+    ] {
+        let r = e.h.post(&c, Some(alice), &path, other).await;
+        assert_eq!(r.code(), "IDEMPOTENCY_KEY_REUSED", "{}", r.text);
+    }
+
+    // The other member sees it and can download the file.
+    let list = e.h.get(&c, Some(bob), &path).await;
+    let seen = list.json["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["messageId"] == sent.json["messageId"])
+        .cloned()
+        .unwrap();
+    assert_eq!(seen["managed"]["text"], "");
+    assert_eq!(
+        e.grant(&c, &conv, bob, &ids[0]).await.status,
+        StatusCode::OK
+    );
+
+    // SMS carries text only: in a bridged conversation a message without text queues no
+    // (empty) SMS, while one with text does.
+    let party = e.h.principal_of_kind(&c, "TELEPHONE_ENDPOINT");
+    e.h.sql(&format!(
+        "INSERT INTO messaging_sms_bridges (id, tenant_id, application_id, environment_id, environment_kind, \n         service_account_id, conversation_id, number_resource_id, external_principal_id, remote_masked, \n         disclosure_version, created_by_principal_id, created_at) \n         SELECT gen_random_uuid(), tenant_id, application_id, environment_id, 'SANDBOX', gen_random_uuid(), id, \n         gen_random_uuid(), '{party}', '***', 'test', '{alice}', now() \n         FROM messaging_conversations WHERE id = '{}'",
+        cid(&conv)
+    ))
+    .await
+    .unwrap();
+    let transports = "SELECT count(*) FROM messaging_sms_transports";
+    let r =
+        e.h.post(
+            &c,
+            Some(alice),
+            &path,
+            json!({ "clientMessageId": Uuid::new_v4(), "attachmentIds": [ids[1]] }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text);
+    assert_eq!(e.h.scalar(transports).await, 0);
+    let r =
+        e.h.post(
+            &c,
+            Some(alice),
+            &path,
+            json!({ "clientMessageId": Uuid::new_v4(), "text": "words" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.text);
+    assert_eq!(e.h.scalar(transports).await, 1);
+}

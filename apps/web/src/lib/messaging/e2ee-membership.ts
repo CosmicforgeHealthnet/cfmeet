@@ -217,7 +217,7 @@ export function chatPreview({ e2ee, groupReady, loaded, latest, summary, joinedA
   }
   if (!summary) return "No messages yet";
   if (summary.lifecycle !== "ACTIVE") return "Message deleted";
-  if (!e2ee) return summary.attachmentCount && summary.previewText ? attachmentPreview({ name: summary.previewText }) : summary.previewText ?? (summary.attachmentCount ? "Attachment" : "");
+  if (!e2ee) return summary.attachmentCount && summary.previewText ? attachmentPreview({ name: summary.previewText }) : summary.previewText || (summary.attachmentCount ? "Attachment" : "");
   if (groupReady && !loaded) return null;
   return sentBeforeJoin(summary.createdAt, joinedAt) ? BEFORE_JOIN_PREVIEW : WAITING_PREVIEW;
 }

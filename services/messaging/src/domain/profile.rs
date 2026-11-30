@@ -105,6 +105,14 @@ pub struct ManagedContent {
 }
 
 impl ManagedContent {
+    /// The content of a message that carries attachments and no text (a voice note or a
+    /// photo on its own). Callers must have checked that it has attachments.
+    pub(crate) fn attachments_only() -> Self {
+        Self {
+            text: String::new(),
+        }
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
