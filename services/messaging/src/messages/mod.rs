@@ -434,11 +434,7 @@ async fn send_replay(
         return Ok(None);
     };
     same_attachments(&state.db, &existing, &request.attachment_ids).await?;
-    let content = match text {
-        Some(text) => managed::admit(text)?,
-        None => crate::domain::profile::ManagedContent::attachments_only(),
-    };
-    managed::same_text(state, &existing, content.text()).await?;
+    managed::same_text(state, &existing, &managed::admitted_text(text)?).await?;
     Ok(Some((200, render(state, &existing, false).await)))
 }
 

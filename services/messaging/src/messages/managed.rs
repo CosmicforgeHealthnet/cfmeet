@@ -107,6 +107,14 @@ pub(crate) fn admit(text: String) -> Result<ManagedContent> {
     }
 }
 
+/// The stored text of a send: its admitted text, or "" for attachments without text.
+pub(crate) fn admitted_text(text: Option<String>) -> Result<String> {
+    Ok(match text {
+        Some(text) => admit(text)?.text().to_owned(),
+        None => ManagedContent::attachments_only().text().to_owned(),
+    })
+}
+
 fn ring(state: &AppState) -> Result<&ManagedKeyring> {
     state.managed_keys.as_deref().ok_or(Error::reason(
         ErrorCode::FeatureDisabled,
