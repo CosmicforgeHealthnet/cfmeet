@@ -13,7 +13,7 @@ use ed25519_dalek::{
     SigningKey, VerifyingKey,
 };
 use jsonwebtoken::{DecodingKey, EncodingKey};
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -54,7 +54,10 @@ impl ServiceSigningKey {
 
     /// A fresh key from the OS CSPRNG (key generation tooling and tests).
     pub fn generate(kid: KeyId) -> Self {
-        Self::from_signing_key(kid, SigningKey::generate(&mut OsRng))
+        // A 32-byte seed from the OS CSPRNG (ed25519-dalek 3 takes a rand_core 0.10 RNG).
+        let mut seed = Zeroizing::new([0u8; 32]);
+        OsRng.fill_bytes(seed.as_mut());
+        Self::from_signing_key(kid, SigningKey::from_bytes(&seed))
             .expect("a freshly generated key encodes")
     }
 
@@ -156,6 +159,31 @@ mod tests {
         assert!(pem.starts_with("-----BEGIN PRIVATE KEY-----"));
         let loaded = ServiceSigningKey::from_pkcs8_pem(kid(), &pem).unwrap();
         assert_eq!(loaded.public_jwk(), key.public_jwk());
+        assert!(decoding_key("k", &key.public_jwk().x).is_ok());
+    }
+
+    /// Keys already deployed (PKCS#8 PEM written by earlier releases and by OpenSSL) load
+    /// unchanged and sign exactly as before: RFC 8032 section 7.1, test 1.
+    #[test]
+    fn deployed_pem_keys_keep_their_rfc_8032_signatures() {
+        let pem = concat!(
+            "-----BEGIN PRIVATE KEY-----\n",
+            "MC4CAQAwBQYDK2VwBCIEIJ1hsZ3v/VpguoRK9JLsLMREScVpezJpGXA7rAMcrn9g\n",
+            "-----END PRIVATE KEY-----\n",
+        );
+        let key = ServiceSigningKey::from_pkcs8_pem(kid(), pem).unwrap();
+        assert_eq!(
+            hex::encode(key.signing.verifying_key().to_bytes()),
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+        );
+        let signature = ed25519_dalek::Signer::sign(&key.signing, b"");
+        assert_eq!(
+            hex::encode(signature.to_bytes()),
+            concat!(
+                "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155",
+                "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+            )
+        );
         assert!(decoding_key("k", &key.public_jwk().x).is_ok());
     }
 

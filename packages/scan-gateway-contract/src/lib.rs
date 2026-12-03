@@ -348,7 +348,9 @@ mod tests {
     use super::*;
 
     fn key() -> SigningKey {
-        SigningKey::generate(&mut rand_core::OsRng)
+        let mut seed = [0u8; 32];
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut seed);
+        SigningKey::from_bytes(&seed)
     }
 
     fn clean() -> ScanResponse {
