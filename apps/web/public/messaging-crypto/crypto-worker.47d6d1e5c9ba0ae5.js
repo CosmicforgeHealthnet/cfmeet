@@ -19,8 +19,8 @@
 //   would fork it.
 import init, * as core from "./cf-messaging-crypto.10a025959e37d129.js";
 
-const WASM_URL = new URL("./cf-messaging-crypto.1a13255bf1413795.wasm", import.meta.url);
-const WASM_SHA384 = "Y5G82ax/kLUG/zltG5pCCLtP+wTeJ3s8tHAlkP11xrSWUzAEVLGgrXKOOBxPrckS";
+const WASM_URL = new URL("./cf-messaging-crypto.f9fb5bc10d6c0562.wasm", import.meta.url);
+const WASM_SHA384 = "NL4FMCkJx8QSRpTdlT8BJ77qdhi+uyFk3hnPgV8XnQlGpM6hdEmZtG6DVE7oB1Zx";
 const DB_NAME = "cfmeet-messaging";
 const DB_VERSION = 1;
 const MAX_TEXT = 16384;

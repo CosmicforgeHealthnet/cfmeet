@@ -29,7 +29,7 @@ client = ["dep:reqwest", "dep:url"]
 jsonwebtoken = { version = "11", default-features = false }
 hmac = "0.12"
 sha2 = "0.10"
-ed25519-dalek = { version = "2", features = ["pkcs8", "pem", "rand_core", "zeroize"] }
+ed25519-dalek = { version = "3", features = ["pkcs8", "pem", "zeroize"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 base64 = "0.22"
 hex = "0.4"

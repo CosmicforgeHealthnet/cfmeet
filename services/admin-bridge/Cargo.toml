@@ -33,7 +33,7 @@ hex = "0.4"
 thiserror = "2.0"
 hmac = "0.12"
 base64 = "0.22"
-ed25519-dalek = { version = "2", features = ["pkcs8", "pem", "zeroize"] }
+ed25519-dalek = { version = "3", features = ["pkcs8", "pem", "zeroize"] }
 admin-bridge-migration = { path = "migration" }
 cf-service-auth = { path = "../../packages/service-auth", features = ["client"] }
 tokio = { version = "1.42", features = ["macros", "rt-multi-thread", "signal", "time", "sync", "net"] }

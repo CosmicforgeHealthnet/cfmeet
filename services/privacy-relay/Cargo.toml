@@ -51,5 +51,5 @@ http-body-util = "0.1"
 # Forging tokens with self-declared claims (negative tests only; signed through
 # cf_service_auth::jwt: no bundled crypto provider, EdDSA / HMAC only).
 jsonwebtoken = { version = "11", default-features = false }
-ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
+ed25519-dalek = { version = "3", features = ["pkcs8", "pem"] }
 futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }

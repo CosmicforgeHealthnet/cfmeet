@@ -418,9 +418,11 @@ async fn send_replay(
     if conversation.profile() != SecurityProfile::Managed {
         return Ok(None);
     }
-    let Some(text) = request.text.clone() else {
+    // As in [`managed::send`]: blank text counts as none, and only attachments go without.
+    let text = request.text.clone().filter(|t| !t.trim().is_empty());
+    if text.is_none() && request.attachment_ids.is_empty() {
         return Ok(None);
-    };
+    }
     let Some(existing) = load_by_client_id(
         &state.db,
         conversation.id,
@@ -432,7 +434,7 @@ async fn send_replay(
         return Ok(None);
     };
     same_attachments(&state.db, &existing, &request.attachment_ids).await?;
-    managed::same_text(state, &existing, managed::admit(text)?.text()).await?;
+    managed::same_text(state, &existing, &managed::admitted_text(text)?).await?;
     Ok(Some((200, render(state, &existing, false).await)))
 }
 

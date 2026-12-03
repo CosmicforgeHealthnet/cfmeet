@@ -227,7 +227,9 @@ async fn gateway_with(
         Some(b) => b,
         None => fake_clamd(engine.clone()).await,
     };
-    let verdict_key = SigningKey::generate(&mut rand_core::OsRng);
+    let mut seed = [0u8; 32];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut seed);
+    let verdict_key = SigningKey::from_bytes(&seed);
     let verdict_keys = VerdictKeys::new(&[public_key("scan-verdict-1", &verdict_key)]).unwrap();
     let verifier_clock: SharedClock = if real {
         app_clock.clone()

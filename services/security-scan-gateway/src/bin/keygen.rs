@@ -22,7 +22,10 @@ fn main() {
         let pem = std::fs::read_to_string(path).expect("readable key file");
         SigningKey::from_pkcs8_pem(&pem).expect("existing file is a PKCS#8 Ed25519 key")
     } else {
-        let key = SigningKey::generate(&mut rand_core::OsRng);
+        // A 32-byte seed from the OS CSPRNG, wiped once the key holds it.
+        let mut seed = zeroize::Zeroizing::new([0u8; 32]);
+        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, seed.as_mut());
+        let key = SigningKey::from_bytes(&seed);
         let pem = key
             .to_pkcs8_pem(ed25519_dalek::pkcs8::spki::der::pem::LineEnding::LF)
             .expect("encodable key");

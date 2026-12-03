@@ -107,6 +107,14 @@ pub(crate) fn admit(text: String) -> Result<ManagedContent> {
     }
 }
 
+/// The stored text of a send: its admitted text, or "" for attachments without text.
+pub(crate) fn admitted_text(text: Option<String>) -> Result<String> {
+    Ok(match text {
+        Some(text) => admit(text)?.text().to_owned(),
+        None => ManagedContent::attachments_only().text().to_owned(),
+    })
+}
+
 fn ring(state: &AppState) -> Result<&ManagedKeyring> {
     state.managed_keys.as_deref().ok_or(Error::reason(
         ErrorCode::FeatureDisabled,
@@ -456,8 +464,11 @@ pub(crate) async fn send_with(
                 if !bots.is_empty() {
                     crate::apps::record_bot_events(txn, &ctx2, &bots, &row, &request_ctx, now).await?;
                 }
-                // A bridged conversation: queue the SMS copy in the same transaction.
-                crate::sms_bridge::enqueue_outbound(txn, &conversation, &row, now).await?;
+                // A bridged conversation: queue the SMS copy in the same transaction. The
+                // bridge carries text only: a message without text has no SMS copy.
+                if !content.text().is_empty() {
+                    crate::sms_bridge::enqueue_outbound(txn, &conversation, &row, now).await?;
+                }
                 Ok((201, row))
             })
         })

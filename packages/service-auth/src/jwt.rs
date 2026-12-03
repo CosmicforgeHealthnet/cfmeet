@@ -56,8 +56,9 @@ struct EdDsaVerifier(ed25519_dalek::VerifyingKey);
 
 impl Verifier<Vec<u8>> for EdDsaVerifier {
     fn verify(&self, msg: &[u8], sig: &Vec<u8>) -> std::result::Result<(), signature::Error> {
-        let sig = ed25519_dalek::Signature::from_slice(sig)?;
-        ed25519_dalek::Verifier::verify(&self.0, msg, &sig)
+        // ed25519-dalek 3 speaks `signature` 3; jsonwebtoken still speaks `signature` 2.
+        let sig = ed25519_dalek::Signature::from_slice(sig).map_err(|_| signature::Error::new())?;
+        ed25519_dalek::Verifier::verify(&self.0, msg, &sig).map_err(|_| signature::Error::new())
     }
 }
 

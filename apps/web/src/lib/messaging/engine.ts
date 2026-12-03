@@ -3005,12 +3005,12 @@ export class MessagingEngine {
    */
   async starredText(conversationId: string, messageId: string): Promise<string | null> {
     const loaded = this.snapshot.messages[conversationId]?.find((m) => m.messageId === messageId);
-    if (loaded) return loaded.text ?? loaded.file?.name ?? loaded.note ?? null;
+    if (loaded) return (loaded.text || null) ?? loaded.file?.name ?? loaded.note ?? null;
     if (this.server.get(conversationId)?.securityProfile !== "MANAGED") return null;
     const r = await relay<{ message: ManagedServerMessage }>("GET", `v1/conversations/${conversationId}/messages/${messageId}`).catch(() => null);
     const m = r?.message;
     if (!m || m.lifecycle !== "ACTIVE") return null;
-    return m.managed?.text ?? (m.attachmentIds?.length ? "Attachment" : null);
+    return m.managed?.text || (m.attachmentIds?.length ? "Attachment" : null);
   }
 
   /**

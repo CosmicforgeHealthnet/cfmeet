@@ -7863,7 +7863,7 @@ export namespace Messaging {
     epoch?: number;
     /** PRIVATE_E2EE: the MLS PrivateMessage (MLSMessage bytes, base64url). Never plaintext. */
     ciphertext?: string;
-    /** MANAGED plain text (UTF-8, 1-16384 characters, no control characters). No markup subset is defined: the server never interprets HTML, Markdown or scripts, stores the text exactly as given and returns it as a JSON string; clients render it as text (escaping it), never as markup. */
+    /** MANAGED plain text (UTF-8, 1-16384 characters, no control characters). Required unless attachmentIds names at least one attachment (every one READY): a message sent without text has an empty managed.text and no SMS copy. No markup subset is defined: the server never interprets HTML, Markdown or scripts, stores the text exactly as given and returns it as a JSON string; clients render it as text … */
     text?: string;
     kind?: "APPLICATION" | "EDIT";
     targetMessageId?: Uuid;

@@ -69,3 +69,20 @@ jobs:
 
       - name: rebuild from source and compare byte for byte
         run: scripts/messaging/build-web-crypto.sh --check
+
+      # A dependency or source change needs a new committed artifact, and only this
+      # pinned Linux build reproduces it. When the check fails, write the rebuilt artifact
+      # and upload it, so the commit that follows is exactly what CI built.
+      - name: write the rebuilt artifact (check failed)
+        if: failure()
+        run: scripts/messaging/build-web-crypto.sh
+
+      - name: upload the rebuilt artifact (check failed)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-crypto-rebuilt
+          path: |
+            apps/web/public/messaging-crypto/
+            apps/web/src/lib/messaging/crypto-artifact.ts
+          retention-days: 7
