@@ -2554,6 +2554,30 @@ export namespace DeveloperPlatform {
     items: Array<ActivityEvent>;
     nextCursor: string | null;
   };
+  export type Alert = {
+    id: Uuid;
+    kind: AlertRuleKind;
+    environmentId: Uuid | null;
+    firedAt: string;
+    resolvedAt: string | null;
+    summary: string;
+  };
+  /** A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page). */
+  export type AlertList = {
+    items: Array<Alert>;
+    nextCursor: string | null;
+  };
+  export type AlertRule = {
+    kind: AlertRuleKind;
+    enabled: boolean;
+    threshold: number;
+    environmentId?: Uuid;
+  };
+  /** ERROR_RATE: percent over 15 minutes; USAGE_PERCENT_OF_LIMIT: percent; WEBHOOK_FAILURES: consecutive failures; KEY_EXPIRING: days. */
+  export type AlertRuleKind = "ERROR_RATE" | "USAGE_PERCENT_OF_LIMIT" | "WEBHOOK_FAILURES" | "KEY_EXPIRING";
+  export type AlertRules = {
+    rules: Array<AlertRule>;
+  };
   /** ADR 0062: an environment's allowed websites (exact origins). */
   export type AllowedOrigins = {
     environmentId: Uuid;
@@ -2657,6 +2681,18 @@ export namespace DeveloperPlatform {
     role: Role;
     expectedVersion?: number;
   };
+  export type ChangelogEntry = {
+    id: Uuid;
+    publishedAt: string;
+    title: string;
+    body: string;
+    kind: "FEATURE" | "CHANGE" | "DEPRECATION" | "FIX";
+  };
+  /** A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page). */
+  export type ChangelogList = {
+    items: Array<ChangelogEntry>;
+    nextCursor: string | null;
+  };
   /** An immutable commercial plan version. No price exists in Part VI. */
   export type CommercialPlan = {
     id: Uuid;
@@ -2745,6 +2781,18 @@ export namespace DeveloperPlatform {
     name: string;
     description?: string;
   };
+  export type CreateSsoDomainRequest = {
+    domain: string;
+  };
+  export type CreateSupportTicketRequest = {
+    subject: string;
+    category: SupportTicketCategory;
+    priority: SupportTicketPriority;
+    body: string;
+    projectId?: Uuid;
+    environmentId?: Uuid;
+    requestId?: string;
+  };
   export type CreateWebhookRequest = {
     /** Public https endpoint. Server-side validation additionally refuses every loopback / private / link-local / CGNAT / metadata address and re-checks the resolved address at connection time (DNS rebinding); redirects are never followed. */
     url: string;
@@ -2779,6 +2827,9 @@ export namespace DeveloperPlatform {
     createdAt: string | null;
     updatedAt: string | null;
     limits: QuotaRestrictionValues;
+    lastUsedAt?: string | null;
+    /** No use for 30 days. */
+    unused?: boolean;
   };
   /** ADR 0068 A4: an API key HQ staff issued or rotated through the admin bridge, held sealed by Platform Access for ONE reveal in this console (CONSOLE_REVEAL_ONCE) until expiresAt. Never a secret. */
   export type CredentialDelivery = {
@@ -2851,6 +2902,19 @@ export namespace DeveloperPlatform {
     lastFailureAt: string | null;
     /** CONSECUTIVE_FAILURES: disabled automatically; re-enabling resets the health. */
     disabledReason: "CONSECUTIVE_FAILURES" | null;
+  };
+  export type EndpointUsage = {
+    operation: string;
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    path: string;
+    requests: number;
+    errors: number;
+    p50Ms: number | null;
+    p95Ms: number | null;
+  };
+  export type EndpointUsageList = {
+    items: Array<EndpointUsage>;
+    nextCursor: string | null;
   };
   export type EntitlementValues = {
     apiRequestsPerMinute?: number;
@@ -2954,6 +3018,19 @@ export namespace DeveloperPlatform {
     };
   };
   export type ErrorCode = "VALIDATION_ERROR" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "PAYLOAD_TOO_LARGE" | "INTERNAL_AUTHENTICATION_FAILED" | "INTERNAL_PERMISSION_DENIED" | "DELEGATED_CONTEXT_REQUIRED" | "DELEGATED_CONTEXT_INVALID" | "AUTHENTICATION_REQUIRED" | "PERMISSION_DENIED" | "INSUFFICIENT_SCOPE" | "ORGANIZATION_RESTRICTED" | "ORGANIZATION_SUSPENDED" | "ORGANIZATION_CLOSED" | "ORGANIZATION_NOT_ACTIVE" | "VERSION_CONFLICT" | "INVALID_STATE" | "LAST_OWNER" | "ALREADY_MEMBER" | "INVITATION_PENDING" | "INVITATION_INVALID" | "INVITATION_EMAIL_MISMATCH" | "IDEMPOTENCY_KEY_REUSED" | "CONFLICTING_REPLAY" | "POLICY_VIOLATION" | "OPERATOR_REQUIRED" | "APPROVAL_EXPIRED" | "SELF_APPROVAL_FORBIDDEN" | "PRODUCTION_ACCESS_REQUIRED" | "LIMIT_EXCEEDED" | "RATE_LIMITED" | "CAPABILITY_UNAVAILABLE" | "SERVICE_UNAVAILABLE" | "INTERNAL_ERROR";
+  export type ErrorGroup = {
+    errorCode: string;
+    status: number;
+    operation: string;
+    count: number;
+    lastSeenAt: string;
+    hint: string | null;
+    docsUrl: string | null;
+  };
+  export type ErrorGroupList = {
+    items: Array<ErrorGroup>;
+    nextCursor: string | null;
+  };
   export type FcmPushCredentialUpload = {
     provider: "FCM";
     projectId: string;
@@ -2990,6 +3067,8 @@ export namespace DeveloperPlatform {
     decidedAt: string | null;
     /** One-time acceptance token, returned ONLY in this response (stored as a digest; never readable again). */
     token: string;
+    /** Partner Portal: the invitee is emailed a link to https://console.cfmeet.com/invitations/accept#token=… (UNAVAILABLE: copy the link instead). */
+    emailDelivery?: "QUEUED" | "UNAVAILABLE";
   };
   export type IssueUserTokenRequest = {
     grants: UserTokenGrants;
@@ -3005,6 +3084,11 @@ export namespace DeveloperPlatform {
     secretRedacted?: true;
     rotatedFromCredentialId?: Uuid;
   };
+  export type MarkPartnerNotificationsReadRequest = {
+      ids: Array<Uuid>;
+    } | {
+      all: true;
+    };
   export type Member = {
     id: Uuid;
     organizationId: Uuid;
@@ -3016,6 +3100,10 @@ export namespace DeveloperPlatform {
     createdAt: string;
     updatedAt: string;
     version: number;
+    displayName?: string | null;
+    email?: string | null;
+    /** ADR 0075: whether the member is a legacy CF Meet account or a Partner Portal account. */
+    identityKind?: "CFMEET" | "PARTNER";
   };
   /** A page of results; pass `nextCursor` as `cursor` for the next page (null: last page). */
   export type MemberList = {
@@ -3079,6 +3167,17 @@ export namespace DeveloperPlatform {
     picture: string | null;
     email?: string;
   };
+  /** Onboarding checklist, ticked from real events (automation 2). */
+  export type Onboarding = {
+    steps: Array<{
+        key: OnboardingStepKey;
+        done: boolean;
+        doneAt: string | null;
+      }>;
+    firstSuccessfulCallAt: string | null;
+    timeToFirstCallSeconds: number | null;
+  };
+  export type OnboardingStepKey = "API_KEY_CREATED" | "FIRST_API_CALL" | "WEBHOOK_ADDED" | "USER_TOKEN_ISSUED" | "GO_LIVE_REQUESTED";
   export type Organization = {
     /** The organization id IS the canonical Platform Access tenant id. */
     id: Uuid;
@@ -3105,7 +3204,197 @@ export namespace DeveloperPlatform {
     items: Array<Organization>;
     nextCursor: string | null;
   };
+  export type OrganizationSso = {
+    issuer: string | null;
+    clientId: string | null;
+    /** The client secret is write-only (sealed). */
+    clientSecretConfigured: boolean;
+    enabled: boolean;
+    enforce: boolean;
+  };
   export type OrganizationState = "INVITED" | "ACTIVE" | "RESTRICTED" | "SUSPENDED" | "CLOSED";
+  /** A partner account (the person signed in to the Partner Portal). */
+  export type PartnerAccount = {
+    id: Uuid;
+    email: string;
+    displayName: string;
+    companyName: string;
+    country: string | null;
+    website: string | null;
+    status: PartnerAccountStatus;
+    weeklyDigest: boolean;
+    createdAt: string;
+    lastSignInAt: string | null;
+    version: number;
+  };
+  export type PartnerAccountStatus = "ACTIVE" | "SUSPENDED" | "CLOSED";
+  /** Always returned (202) whether or not an account exists: no enumeration. Over the per-email limits the challenge can never verify and no email is sent. */
+  export type PartnerEmailCodeChallenge = {
+    challengeId: Uuid;
+    expiresAt: string;
+    resendAfter: string;
+    codeLength: 6;
+  };
+  /** Partner Portal sign-in: the email to send a 6-digit code to (trimmed, lower-cased). */
+  export type PartnerEmailCodeRequest = {
+    email: string;
+  };
+  /** A pending invitation addressed to the signed-in partner's verified email. */
+  export type PartnerInvitation = {
+    id: Uuid;
+    organizationId: Uuid;
+    organizationName: string;
+    role: Role;
+    invitedAt: string;
+    expiresAt: string;
+  };
+  export type PartnerInvitationList = {
+    items: Array<PartnerInvitation>;
+    nextCursor: string | null;
+  };
+  /** Two-step sign-in: finish with POST /v1/partner-auth/mfa/verify. */
+  export type PartnerMfaRequired = {
+    outcome: "MFA_REQUIRED";
+    mfaToken: string;
+  };
+  export type PartnerMfaVerifyRequest = {
+    mfaToken: string;
+    /** A 6-digit authenticator code or an unused recovery code. */
+    code: string;
+  };
+  /** An in-portal notification (alerts, decisions, invitations). */
+  export type PartnerNotification = {
+    id: Uuid;
+    kind: string;
+    title: string;
+    body: string;
+    link: string | null;
+    createdAt: string;
+    readAt: string | null;
+  };
+  /** A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page). */
+  export type PartnerNotificationList = {
+    items: Array<PartnerNotification>;
+    nextCursor: string | null;
+  };
+  /** Health tiles for the last 24 hours (each null when there is no data). Rates are fractions (0-1). */
+  export type PartnerOverview = {
+    calls: number | null;
+    errorRate: number | null;
+    p95LatencyMs: number | null;
+    webhookSuccessRate: number | null;
+    asOf: string;
+  };
+  /** Verified email without an account: finish with POST /v1/partner-auth/sign-up (token single use, 30 min). */
+  export type PartnerProfileRequired = {
+    outcome: "PROFILE_REQUIRED";
+    signUpToken: string;
+    signUpTokenExpiresAt: string;
+    email: string;
+  };
+  /** Ten single-use recovery codes, shown once. */
+  export type PartnerRecoveryCodes = {
+    recoveryCodes: Array<string>;
+  };
+  export type PartnerRefreshRequest = {
+    refreshToken: string;
+  };
+  export type PartnerRefreshResult = {
+    session: PartnerSession;
+  };
+  export type PartnerSecurityEvent = {
+    id: Uuid;
+    type: PartnerSecurityEventType;
+    occurredAt: string;
+    clientLabel: string | null;
+  };
+  /** A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page). */
+  export type PartnerSecurityEventList = {
+    items: Array<PartnerSecurityEvent>;
+    nextCursor: string | null;
+  };
+  export type PartnerSecurityEventType = "SIGNED_IN" | "SIGNED_OUT" | "SESSION_REVOKED" | "NEW_DEVICE" | "PROFILE_UPDATED" | "SIGNED_OUT_BY_HQ" | "SUSPENDED" | "RESTORED" | "SSO_SIGNED_IN" | "MFA_ENABLED" | "MFA_DISABLED";
+  /** A Partner Portal session: `cfps_` access token (15 min) and `cfpr_` refresh token (rotated on every use, 30 days). Stored as SHA-256 digests only. */
+  export type PartnerSession = {
+    sessionId: Uuid;
+    accessToken: string;
+    accessTokenExpiresAt: string;
+    refreshToken: string;
+    refreshTokenExpiresAt: string;
+  };
+  export type PartnerSessionInfo = {
+    id: Uuid;
+    current: boolean;
+    /** Derived from the user agent ("Chrome on macOS"), never the raw header. */
+    clientLabel: string;
+    createdAt: string;
+    lastUsedAt: string;
+    expiresAt: string;
+  };
+  export type PartnerSessionList = {
+    items: Array<PartnerSessionInfo>;
+    nextCursor: string | null;
+  };
+  export type PartnerSignInResult = PartnerSignedIn | PartnerProfileRequired | PartnerMfaRequired;
+  export type PartnerSignUpRequest = {
+    signUpToken: string;
+    displayName: string;
+    companyName: string;
+    /** ISO 3166-1 alpha-2. */
+    country?: string;
+    website?: string;
+    useCase?: string;
+    acceptTerms: true;
+  };
+  export type PartnerSignUpResult = {
+    session: PartnerSession;
+    account: PartnerAccount;
+    /** Sign-up provisioning (automation 1): workspace, "My first project", a SANDBOX environment, a service account and a SANDBOX key. PARTIAL: Platform Access was unreachable; the worker finishes provisioning (ids are null until created) and the partner creates the key. */
+    starter: {
+      organizationId: Uuid | null;
+      projectId: Uuid | null;
+      environmentId: Uuid | null;
+      credential: PartnerStarterCredential | null;
+      status: "READY" | "PARTIAL";
+    };
+  };
+  export type PartnerSignedIn = {
+    outcome: "SIGNED_IN";
+    session: PartnerSession;
+    account: PartnerAccount;
+  };
+  export type PartnerSsoCompleteRequest = {
+    state: string;
+    code: string;
+  };
+  export type PartnerSsoStartRequest = {
+    email: string;
+  };
+  export type PartnerSsoStartResult = {
+    authorizationUrl: string;
+  };
+  export type PartnerStarterCredential = {
+    id: Uuid;
+    /** Shown exactly once (this response). */
+    secret: string;
+    prefix: string;
+  };
+  export type PartnerTotpCodeRequest = {
+    code: string;
+  };
+  export type PartnerTotpDisableRequest = {
+    /** A 6-digit authenticator code or an unused recovery code. */
+    code: string;
+  };
+  export type PartnerTotpEnrollment = {
+    /** Base32 TOTP secret (shown once; confirm to enable). */
+    secret: string;
+    otpauthUrl: string;
+  };
+  export type PartnerVerifyCodeRequest = {
+    challengeId: Uuid;
+    code: string;
+  };
   export type PlanAssignment = {
     id: Uuid;
     organizationId: Uuid;
@@ -3125,6 +3414,21 @@ export namespace DeveloperPlatform {
   export type PlanAssignmentList = {
     items: Array<PlanAssignment>;
     nextCursor: string | null;
+  };
+  export type PlatformIncident = {
+    id: Uuid;
+    title: string;
+    status: "INVESTIGATING" | "IDENTIFIED" | "MONITORING" | "RESOLVED";
+    startedAt: string;
+    resolvedAt: string | null;
+    components: Array<string>;
+  };
+  export type PlatformStatus = {
+    status: "OPERATIONAL" | "DEGRADED" | "OUTAGE";
+    incidents: Array<PlatformIncident>;
+  };
+  export type PostSupportTicketMessageRequest = {
+    body: string;
   };
   /** Section 55 production-access request: SANDBOX_READY → PRODUCTION_REQUESTED → UNDER_REVIEW → APPROVED / REJECTED → LIVE / SUSPENDED. */
   export type ProductionAccessRequest = {
@@ -3172,8 +3476,28 @@ export namespace DeveloperPlatform {
         scopes: Array<string>;
       }>;
   };
+  /** Partner-visible history: staff identities are never shown; only messages meant for the partner. */
+  export type ProductionAccessTimeline = {
+    items: Array<{
+        at: string;
+        state: ProductionRequestState;
+        actorKind: "PARTNER" | "STAFF" | "SYSTEM";
+        reasonCode: string | null;
+        message: string | null;
+      }>;
+    nextCursor: string | null;
+  };
   export type ProductionCapability = "PLATFORM_CONTROL" | "MEETINGS" | "MESSAGING" | "APP_CALLING" | "PUBLIC_NETWORK_CALLING" | "PRIVACY_RELAY" | "NUMBERS" | "SMS" | "END_USERS" | "PUSH";
-  export type ProductionRequestState = "PRODUCTION_REQUESTED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "CANCELLED" | "LIVE" | "SUSPENDED";
+  export type ProductionPrecheckKey = "WEBHOOK_HTTPS_REACHABLE" | "ALLOWED_WEBSITES_SET" | "SUPPORT_CONTACT_SET" | "ERROR_RATE_OK" | "SANDBOX_TRAFFIC_SEEN";
+  /** A recommendation only: go-live is decided by HQ verification. */
+  export type ProductionPrechecks = {
+    checks: Array<{
+        key: ProductionPrecheckKey;
+        status: "PASS" | "WARN" | "FAIL";
+        detail: string | null;
+      }>;
+  };
+  export type ProductionRequestState = "PRODUCTION_REQUESTED" | "UNDER_REVIEW" | "NEEDS_INFO" | "APPROVED" | "REJECTED" | "CANCELLED" | "LIVE" | "SUSPENDED";
   export type Project = {
     /** The project id IS the canonical Platform Access application id. */
     id: Uuid;
@@ -3262,6 +3586,14 @@ export namespace DeveloperPlatform {
     maxLifetimeDays: number;
     maxRotationOverlapMinutes: number;
   };
+  export type PutOrganizationSsoRequest = {
+    issuer: string;
+    clientId: string;
+    /** Write-only; sealed. Omit to keep the stored secret. */
+    clientSecret?: string;
+    enabled: boolean;
+    enforce: boolean;
+  };
   export type PutSupportContactsRequest = {
     primaryTechnicalContactMemberId?: Uuid | null;
     incidentContactMemberId?: Uuid | null;
@@ -3282,6 +3614,40 @@ export namespace DeveloperPlatform {
     }) | null;
   /** Server-generated identifier of one request / one service hop. */
   export type RequestId = string;
+  export type RequestLogDetail = {
+    entry: RequestLogEntry;
+    webhookDeliveries: Array<{
+        deliveryId: Uuid;
+        webhookId: Uuid;
+        eventType: string;
+        status: string;
+        createdAt: string;
+      }>;
+  };
+  /** One API request as the API Gateway saw it: no bodies, no query strings, no addresses; kept 30 days. */
+  export type RequestLogEntry = {
+    requestId: string;
+    occurredAt: string;
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+    /** The route template (never the raw path or query). */
+    path: string;
+    operation: string;
+    status: number;
+    latencyMs: number;
+    credentialId: Uuid | null;
+    /** The `X-CF-SDK` request header (null when absent or not of this form). */
+    sdk: string | null;
+    /** `error.code` of the JSON error answer (status >= 400), else null. */
+    errorCode: string | null;
+  };
+  /** A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page). */
+  export type RequestLogList = {
+    items: Array<RequestLogEntry>;
+    nextCursor: string | null;
+  };
+  export type RespondProductionAccessRequest = {
+    message: string;
+  };
   export type RevokeSessionsResult = {
     /** Tokens issued before this instant (and every device credential derived from them) no longer work. */
     tokensNotBefore: string;
@@ -3320,6 +3686,12 @@ export namespace DeveloperPlatform {
     scope: string;
     removed: boolean;
   };
+  /** requireSso: members in a claimed domain must use SSO; requireMfa: members without TOTP set it up before console access; allowedIpRanges: other console addresses get 403 IP_NOT_ALLOWED. */
+  export type SecurityPolicy = {
+    requireSso: boolean;
+    requireMfa: boolean;
+    allowedIpRanges: Array<string>;
+  };
   /** A Platform Access service account (machine identity) of one environment, read through the Developer Platform. Platform Access is its only store; API credentials (secrets) are never part of it (Section 54). */
   export type ServiceAccount = {
     /** The canonical Platform Access service account id. */
@@ -3341,9 +3713,29 @@ export namespace DeveloperPlatform {
   };
   /** Platform Access service-account status. The Developer Platform suspends / resumes (ACTIVE ⇄ SUSPENDED); REVOKED is terminal and an operator decision. A non-ACTIVE service account's API credentials do not authenticate. */
   export type ServiceAccountStatus = "ACTIVE" | "SUSPENDED" | "REVOKED";
+  export type SsoDomain = {
+    domain: string;
+    status: "PENDING" | "VERIFIED";
+    /** The DNS TXT record to publish on the domain. */
+    verificationRecord: string;
+    verifiedAt: string | null;
+    createdAt: string;
+  };
+  export type SsoDomainList = {
+    items: Array<SsoDomain>;
+    nextCursor: string | null;
+  };
   export type SubmitProductionAccessRequest = {
     capabilities: Array<ProductionCapability>;
     useCaseSummary?: string;
+    legalEntityName?: string;
+    registeredAddress?: string;
+    /** ISO 3166-1 alpha-2. */
+    country?: string;
+    website?: string;
+    useCase?: string;
+    expectedMonthlyActiveUsers?: number;
+    dataProcessingAgreementAccepted?: true;
   };
   /** Section 57 support / incident routing metadata: member references only, no ticket content, emails or phone numbers. */
   export type SupportProfile = {
@@ -3360,6 +3752,39 @@ export namespace DeveloperPlatform {
     updatedAt: string | null;
     version: number;
   };
+  export type SupportTicket = {
+    id: Uuid;
+    organizationId: Uuid;
+    subject: string;
+    category: SupportTicketCategory;
+    priority: SupportTicketPriority;
+    state: SupportTicketState;
+    projectId: Uuid | null;
+    environmentId: Uuid | null;
+    requestId: string | null;
+    createdAt: string;
+    updatedAt: string;
+  };
+  export type SupportTicketCategory = "TECHNICAL" | "BILLING" | "ACCOUNT" | "GO_LIVE" | "OTHER";
+  export type SupportTicketDetail = {
+    ticket: SupportTicket;
+    messages: Array<SupportTicketMessage>;
+  };
+  /** A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page). */
+  export type SupportTicketList = {
+    items: Array<SupportTicket>;
+    nextCursor: string | null;
+  };
+  export type SupportTicketMessage = {
+    id: Uuid;
+    authorKind: "PARTNER" | "STAFF";
+    /** Staff are shown as "CF Meet Support". */
+    authorName: string;
+    body: string;
+    createdAt: string;
+  };
+  export type SupportTicketPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
+  export type SupportTicketState = "OPEN" | "WAITING_ON_PARTNER" | "WAITING_ON_CF_MEET" | "RESOLVED" | "CLOSED";
   export type SuspendCredentialRequest = {
     reasonCode?: string;
   };
@@ -3376,6 +3801,13 @@ export namespace DeveloperPlatform {
     expectedVersion: number;
     displayName?: string;
     supportEmail?: string | null;
+  };
+  export type UpdatePartnerAccountRequest = {
+    displayName?: string;
+    companyName?: string;
+    country?: string | null;
+    website?: string | null;
+    weeklyDigest?: boolean;
   };
   export type UpdateProjectRequest = {
     expectedVersion: number;
@@ -3426,6 +3858,15 @@ export namespace DeveloperPlatform {
     sandbox: boolean;
     dimensions: { [key: string]: unknown };
     recordedAt: string;
+  };
+  export type UsageSeries = {
+    series: Array<{
+        bucket: string;
+        requests: number;
+        errors: number;
+        p50Ms: number | null;
+        p95Ms: number | null;
+      }>;
   };
   /** Section 55: environment-scoped daily usage rollups and period totals (billing-neutral quantities). */
   export type UsageSummary = {
@@ -3529,12 +3970,27 @@ export namespace DeveloperPlatform {
   };
   /** The public event catalog: Calling, Privacy Relay, SMS Gateway and Messaging families (Part G §68, unchanged) plus the Section 53 meeting, participant, artifact, number, credential and production-access families. ADR 0064 install events: app.installed / app.uninstalled / app.grant_revoked (the installed app's own lifecycle) and bot.message_received / bot.mentioned (Messaging, ids only, never … */
   export type WebhookEventType = "call.requested" | "call.incoming" | "call.ringing" | "call.ring_cancelled" | "call.accepted" | "call.declined" | "call.cancelled" | "call.answered" | "call.connected" | "call.route_changed" | "call.held" | "call.resumed" | "call.transfer_started" | "call.transferred" | "call.transfer_failed" | "call.ended" | "call.failed" | "call.no_answer" | "call.busy" | "call.answered_elsewhere" | "call.invitation_expired" | "call.kind_changed" | "call.screen_share_started" | "call.screen_share_stopped" | "call.participant_added" | "voicemail.received" | "voicemail.ready" | "voicemail.deleted" | "recording.started" | "recording.stopped" | "recording.failed" | "recording.ready" | "recording.deleted" | "relay.created" | "relay.updated" | "relay.revoked" | "relay.expired" | "relay.participant_changed" | "usage.recorded" | "limit.warning" | "limit.exceeded" | "sms.received" | "sms.requested" | "sms.submitted" | "sms.delivered" | "sms.failed" | "sms.unknown" | "sms.blocked" | "conversation.created" | "conversation.updated" | "conversation.member_added" | "conversation.member_removed" | "message.created" | "message.deleted" | "message.moderated" | "message.expired" | "meeting.created" | "meeting.started" | "meeting.ended" | "participant.joined" | "participant.left" | "artifact.ready" | "artifact.deleted" | "number.reservation_changed" | "number.assignment_changed" | "number.binding_changed" | "number.port_changed" | "number.release_changed" | "number.lifecycle_changed" | "number.suspended" | "number.restored" | "credential.created" | "credential.rotated" | "credential.revoked" | "credential.expiring_soon" | "credential.expired" | "production_access.requested" | "production_access.approved" | "production_access.rejected" | "app.installed" | "app.uninstalled" | "app.grant_revoked" | "bot.message_received" | "bot.mentioned";
+  export type WebhookHealth = {
+    successRate24h: number | null;
+    failingEndpoints: Array<{
+        webhookId: Uuid;
+        url: string;
+        lastStatus: number | null;
+        consecutiveFailures: number;
+        disabled: boolean;
+      }>;
+  };
 
   /** Typed parameters and response of every REST operation of this domain. */
   export interface Operations {
     /** POST /v1/invitations/accept; auth DEVELOPER_SESSION; retry NO_RETRY */
     acceptInvitation: {
       params: { body: AcceptInvitationRequest };
+      response: Member;
+    };
+    /** POST /v1/partner-account/invitations/{invitationId}/accept; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    acceptPartnerInvitation: {
+      params: { path: { invitationId: Uuid }; idempotencyKey?: string };
       response: Member;
     };
     /** POST /v1/production-access-requests/{requestId}/activate — scope production_access.request; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry NO_RETRY */
@@ -3561,6 +4017,16 @@ export namespace DeveloperPlatform {
     closeOrganization: {
       params: { path: { organizationId: Uuid } };
       response: Organization;
+    };
+    /** POST /v1/support-tickets/{ticketId}/close; auth DEVELOPER_SESSION; retry NO_RETRY */
+    closeSupportTicket: {
+      params: { path: { ticketId: Uuid } };
+      response: SupportTicket;
+    };
+    /** POST /v1/partner-account/mfa/totp/confirm; auth DEVELOPER_SESSION; retry NO_RETRY */
+    confirmPartnerTotp: {
+      params: { body: PartnerTotpCodeRequest };
+      response: PartnerRecoveryCodes;
     };
     /** POST /v1/environments/{environmentId}/service-accounts/{serviceAccountId}/credentials — scope credentials.manage; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry IDEMPOTENT */
     createCredential: {
@@ -3602,10 +4068,25 @@ export namespace DeveloperPlatform {
       params: { path: { environmentId: Uuid }; body: CreateServiceAccountRequest; idempotencyKey?: string };
       response: ServiceAccount;
     };
+    /** POST /v1/organizations/{organizationId}/sso/domains; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    createSsoDomain: {
+      params: { path: { organizationId: Uuid }; body: CreateSsoDomainRequest; idempotencyKey?: string };
+      response: SsoDomain;
+    };
+    /** POST /v1/organizations/{organizationId}/support-tickets; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    createSupportTicket: {
+      params: { path: { organizationId: Uuid }; body: CreateSupportTicketRequest; idempotencyKey?: string };
+      response: SupportTicket;
+    };
     /** POST /v1/users — scope principals.write; auth PLATFORM_CREDENTIAL; retry IDEMPOTENT */
     createUser: {
       params: { body: CreateEndUserRequest; idempotencyKey?: string };
       response: EndUser;
+    };
+    /** POST /v1/partner-account/invitations/{invitationId}/decline; auth DEVELOPER_SESSION; retry NO_RETRY */
+    declinePartnerInvitation: {
+      params: { path: { invitationId: Uuid } };
+      response: void;
     };
     /** DELETE /v1/environments/{environmentId}/webhooks/{webhookId}; auth DEVELOPER_SESSION; retry IDEMPOTENT */
     deleteEnvironmentWebhook: {
@@ -3617,15 +4098,30 @@ export namespace DeveloperPlatform {
       params: { path: { environmentId: Uuid; credentialRef: Uuid } };
       response: void;
     };
+    /** DELETE /v1/organizations/{organizationId}/sso/domains/{domain}; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    deleteSsoDomain: {
+      params: { path: { organizationId: Uuid; domain: string } };
+      response: void;
+    };
     /** DELETE /v1/users/{userId} — scope principals.write; auth PLATFORM_CREDENTIAL; retry IDEMPOTENT */
     deleteUser: {
       params: { path: { userId: Uuid } };
+      response: void;
+    };
+    /** DELETE /v1/partner-account/mfa/totp; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    disablePartnerTotp: {
+      params: { body: PartnerTotpDisableRequest };
       response: void;
     };
     /** GET /v1/environments/{environmentId}/usage/export — scope usage.read; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry SAFE */
     exportEnvironmentUsage: {
       params: { path: { environmentId: Uuid }; query?: { from?: string; to?: string; usageType?: UsageType; format?: "csv" | "json"; granularity?: "daily" | "facts" } };
       response: ArrayBuffer;
+    };
+    /** GET /v1/organizations/{organizationId}/alert-rules; auth DEVELOPER_SESSION; retry SAFE */
+    getAlertRules: {
+      params: { path: { organizationId: Uuid } };
+      response: AlertRules;
     };
     /** GET /v1/environments/{environmentId}/allowed-origins — scope projects.read; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry SAFE */
     getAllowedOrigins: {
@@ -3646,6 +4142,11 @@ export namespace DeveloperPlatform {
     getCredentialPolicy: {
       params: { path: { organizationId: Uuid } };
       response: CredentialPolicy;
+    };
+    /** GET /v1/organizations/{organizationId}/usage/endpoints; auth DEVELOPER_SESSION; retry SAFE */
+    getEndpointUsage: {
+      params: { path: { organizationId: Uuid }; query?: { from?: string; to?: string; environmentId?: Uuid } };
+      response: EndpointUsageList;
     };
     /** GET /v1/environments/{environmentId} — scope projects.read; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry SAFE */
     getEnvironment: {
@@ -3672,6 +4173,11 @@ export namespace DeveloperPlatform {
       params: { path: { environmentId: Uuid; webhookId: Uuid } };
       response: ConsoleWebhook;
     };
+    /** GET /v1/organizations/{organizationId}/onboarding; auth DEVELOPER_SESSION; retry SAFE */
+    getOnboarding: {
+      params: { path: { organizationId: Uuid } };
+      response: Onboarding;
+    };
     /** GET /v1/organizations/{organizationId} — scope organizations.read; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry SAFE */
     getOrganization: {
       params: { path: { organizationId: Uuid } };
@@ -3681,6 +4187,26 @@ export namespace DeveloperPlatform {
     getOrganizationCommercial: {
       params: { path: { organizationId: Uuid } };
       response: OrganizationCommercial;
+    };
+    /** GET /v1/organizations/{organizationId}/sso; auth DEVELOPER_SESSION; retry SAFE */
+    getOrganizationSso: {
+      params: { path: { organizationId: Uuid } };
+      response: OrganizationSso;
+    };
+    /** GET /v1/partner-account; auth DEVELOPER_SESSION; retry SAFE */
+    getPartnerAccount: {
+      params: {};
+      response: PartnerAccount;
+    };
+    /** GET /v1/organizations/{organizationId}/overview; auth DEVELOPER_SESSION; retry SAFE */
+    getPartnerOverview: {
+      params: { path: { organizationId: Uuid }; query?: { environmentId?: Uuid } };
+      response: PartnerOverview;
+    };
+    /** GET /v1/platform-status; auth ANONYMOUS; retry SAFE */
+    getPlatformStatus: {
+      params: {};
+      response: PlatformStatus;
     };
     /** GET /v1/projects/{projectId}/production-access — scope projects.read; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry SAFE */
     getProductionAccess: {
@@ -3692,6 +4218,16 @@ export namespace DeveloperPlatform {
       params: { path: { requestId: Uuid } };
       response: ProductionAccessRequest;
     };
+    /** GET /v1/production-access-requests/{requestId}/timeline; auth DEVELOPER_SESSION; retry SAFE */
+    getProductionAccessTimeline: {
+      params: { path: { requestId: Uuid } };
+      response: ProductionAccessTimeline;
+    };
+    /** GET /v1/projects/{projectId}/production-access/prechecks; auth DEVELOPER_SESSION; retry SAFE */
+    getProductionPrechecks: {
+      params: { path: { projectId: Uuid } };
+      response: ProductionPrechecks;
+    };
     /** GET /v1/projects/{projectId} — scope projects.read; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry SAFE */
     getProject: {
       params: { path: { projectId: Uuid } };
@@ -3701,6 +4237,16 @@ export namespace DeveloperPlatform {
     getProjectApp: {
       params: { path: { projectId: Uuid } };
       response: App;
+    };
+    /** GET /v1/environments/{environmentId}/request-logs/{requestId}; auth DEVELOPER_SESSION; retry SAFE */
+    getRequestLog: {
+      params: { path: { environmentId: Uuid; requestId: string } };
+      response: RequestLogDetail;
+    };
+    /** GET /v1/organizations/{organizationId}/security-policy; auth DEVELOPER_SESSION; retry SAFE */
+    getSecurityPolicy: {
+      params: { path: { organizationId: Uuid } };
+      response: SecurityPolicy;
     };
     /** GET /v1/environments/{environmentId}/service-accounts/{serviceAccountId} — scope service_accounts.manage; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry SAFE */
     getServiceAccount: {
@@ -3712,10 +4258,25 @@ export namespace DeveloperPlatform {
       params: { path: { organizationId: Uuid } };
       response: SupportProfile;
     };
+    /** GET /v1/support-tickets/{ticketId}; auth DEVELOPER_SESSION; retry SAFE */
+    getSupportTicket: {
+      params: { path: { ticketId: Uuid } };
+      response: SupportTicketDetail;
+    };
+    /** GET /v1/organizations/{organizationId}/usage/series; auth DEVELOPER_SESSION; retry SAFE */
+    getUsageSeries: {
+      params: { path: { organizationId: Uuid }; query?: { from?: string; to?: string; granularity?: "hour" | "day"; projectId?: Uuid; environmentId?: Uuid } };
+      response: UsageSeries;
+    };
     /** GET /v1/users/{userId} — scope principals.read; auth PLATFORM_CREDENTIAL; retry SAFE */
     getUser: {
       params: { path: { userId: Uuid } };
       response: EndUser;
+    };
+    /** GET /v1/environments/{environmentId}/webhooks/health; auth DEVELOPER_SESSION; retry SAFE */
+    getWebhookHealth: {
+      params: { path: { environmentId: Uuid } };
+      response: WebhookHealth;
     };
     /** POST /v1/projects/{projectId}/scopes — scope projects.manage; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry NO_RETRY */
     grantProjectScope: {
@@ -3738,11 +4299,23 @@ export namespace DeveloperPlatform {
       response: ActivityList;
       item: NonNullable<(ActivityList)["items"]>[number];
     };
+    /** GET /v1/organizations/{organizationId}/alerts; auth DEVELOPER_SESSION; retry SAFE */
+    listAlerts: {
+      params: { path: { organizationId: Uuid }; query?: { limit?: number; cursor?: string } };
+      response: AlertList;
+      item: NonNullable<(AlertList)["items"]>[number];
+    };
     /** GET /v1/app-directory; auth ANONYMOUS; retry SAFE */
     listAppDirectory: {
       params: { query?: { limit?: number; cursor?: string } };
       response: DirectoryAppList;
       item: NonNullable<(DirectoryAppList)["items"]>[number];
+    };
+    /** GET /v1/changelog; auth ANONYMOUS; retry SAFE */
+    listChangelog: {
+      params: { query?: { limit?: number; cursor?: string } };
+      response: ChangelogList;
+      item: NonNullable<(ChangelogList)["items"]>[number];
     };
     /** GET /v1/commercial-plans; auth DEVELOPER_SESSION; retry SAFE */
     listCommercialPlans: {
@@ -3795,6 +4368,11 @@ export namespace DeveloperPlatform {
       response: EnvironmentList;
       item: NonNullable<(EnvironmentList)["items"]>[number];
     };
+    /** GET /v1/environments/{environmentId}/error-groups; auth DEVELOPER_SESSION; retry SAFE */
+    listErrorGroups: {
+      params: { path: { environmentId: Uuid }; query?: { from?: string; to?: string } };
+      response: ErrorGroupList;
+    };
     /** GET /v1/organizations/{organizationId}/invitations; auth DEVELOPER_SESSION; retry SAFE */
     listInvitations: {
       params: { path: { organizationId: Uuid }; query?: { limit?: number; cursor?: string } };
@@ -3812,6 +4390,28 @@ export namespace DeveloperPlatform {
       params: { query?: { limit?: number; cursor?: string } };
       response: OrganizationList;
       item: NonNullable<(OrganizationList)["items"]>[number];
+    };
+    /** GET /v1/partner-account/invitations; auth DEVELOPER_SESSION; retry SAFE */
+    listPartnerInvitations: {
+      params: {};
+      response: PartnerInvitationList;
+    };
+    /** GET /v1/partner-account/notifications; auth DEVELOPER_SESSION; retry SAFE */
+    listPartnerNotifications: {
+      params: { query?: { limit?: number; cursor?: string } };
+      response: PartnerNotificationList;
+      item: NonNullable<(PartnerNotificationList)["items"]>[number];
+    };
+    /** GET /v1/partner-account/security-events; auth DEVELOPER_SESSION; retry SAFE */
+    listPartnerSecurityEvents: {
+      params: { query?: { limit?: number; cursor?: string } };
+      response: PartnerSecurityEventList;
+      item: NonNullable<(PartnerSecurityEventList)["items"]>[number];
+    };
+    /** GET /v1/partner-account/sessions; auth DEVELOPER_SESSION; retry SAFE */
+    listPartnerSessions: {
+      params: {};
+      response: PartnerSessionList;
     };
     /** GET /v1/organizations/{organizationId}/plan-assignments; auth DEVELOPER_SESSION; retry SAFE */
     listPlanAssignments: {
@@ -3847,6 +4447,12 @@ export namespace DeveloperPlatform {
       params: { path: { environmentId: Uuid } };
       response: PushCredentialList;
     };
+    /** GET /v1/environments/{environmentId}/request-logs; auth DEVELOPER_SESSION; retry SAFE */
+    listRequestLogs: {
+      params: { path: { environmentId: Uuid }; query?: { status?: number; method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; credentialId?: Uuid; operation?: string; from?: string; to?: string; limit?: number; cursor?: string } };
+      response: RequestLogList;
+      item: NonNullable<(RequestLogList)["items"]>[number];
+    };
     /** GET /v1/scopes — scope projects.read; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry SAFE */
     listScopeRegistry: {
       params: {};
@@ -3857,6 +4463,17 @@ export namespace DeveloperPlatform {
       params: { path: { environmentId: Uuid }; query?: { limit?: number; cursor?: string } };
       response: ServiceAccountList;
       item: NonNullable<(ServiceAccountList)["items"]>[number];
+    };
+    /** GET /v1/organizations/{organizationId}/sso/domains; auth DEVELOPER_SESSION; retry SAFE */
+    listSsoDomains: {
+      params: { path: { organizationId: Uuid } };
+      response: SsoDomainList;
+    };
+    /** GET /v1/organizations/{organizationId}/support-tickets; auth DEVELOPER_SESSION; retry SAFE */
+    listSupportTickets: {
+      params: { path: { organizationId: Uuid }; query?: { state?: SupportTicketState; limit?: number; cursor?: string } };
+      response: SupportTicketList;
+      item: NonNullable<(SupportTicketList)["items"]>[number];
     };
     /** GET /v1/users — scope principals.read; auth PLATFORM_CREDENTIAL; retry SAFE */
     listUsers: {
@@ -3869,6 +4486,11 @@ export namespace DeveloperPlatform {
       params: { path: { environmentId: Uuid; deliveryId: Uuid }; query?: { limit?: number; cursor?: string } };
       response: WebhookAttemptList;
       item: NonNullable<(WebhookAttemptList)["items"]>[number];
+    };
+    /** POST /v1/partner-account/notifications/read; auth DEVELOPER_SESSION; retry NO_RETRY */
+    markPartnerNotificationsRead: {
+      params: { body: MarkPartnerNotificationsReadRequest };
+      response: void;
     };
     /** GET /v1/oauth/metadata; auth ANONYMOUS; retry SAFE */
     oauthMetadata: {
@@ -3890,6 +4512,56 @@ export namespace DeveloperPlatform {
       params: { headers: { authorization: string } };
       response: OAuthUserinfo;
     };
+    /** POST /v1/partner-auth/sso/complete; auth ANONYMOUS; retry NO_RETRY */
+    partnerCompleteSso: {
+      params: { body: PartnerSsoCompleteRequest };
+      response: PartnerSignInResult;
+    };
+    /** POST /v1/partner-auth/refresh; auth ANONYMOUS; retry NO_RETRY */
+    partnerRefreshSession: {
+      params: { body: PartnerRefreshRequest };
+      response: PartnerRefreshResult;
+    };
+    /** POST /v1/partner-auth/email-codes; auth ANONYMOUS; retry NO_RETRY */
+    partnerRequestEmailCode: {
+      params: { body: PartnerEmailCodeRequest };
+      response: PartnerEmailCodeChallenge;
+    };
+    /** POST /v1/partner-auth/sign-out; auth ANONYMOUS; retry NO_RETRY */
+    partnerSignOut: {
+      params: {};
+      response: void;
+    };
+    /** POST /v1/partner-auth/sign-up; auth ANONYMOUS; retry NO_RETRY */
+    partnerSignUp: {
+      params: { body: PartnerSignUpRequest };
+      response: PartnerSignUpResult;
+    };
+    /** POST /v1/partner-auth/sso/start; auth ANONYMOUS; retry NO_RETRY */
+    partnerStartSso: {
+      params: { body: PartnerSsoStartRequest };
+      response: PartnerSsoStartResult;
+    };
+    /** POST /v1/partner-auth/email-codes/verify; auth ANONYMOUS; retry NO_RETRY */
+    partnerVerifyEmailCode: {
+      params: { body: PartnerVerifyCodeRequest };
+      response: PartnerSignInResult;
+    };
+    /** POST /v1/partner-auth/mfa/verify; auth ANONYMOUS; retry NO_RETRY */
+    partnerVerifyMfa: {
+      params: { body: PartnerMfaVerifyRequest };
+      response: PartnerSignInResult;
+    };
+    /** POST /v1/support-tickets/{ticketId}/messages; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    postSupportTicketMessage: {
+      params: { path: { ticketId: Uuid }; body: PostSupportTicketMessageRequest; idempotencyKey?: string };
+      response: SupportTicketMessage;
+    };
+    /** PUT /v1/organizations/{organizationId}/alert-rules; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    putAlertRules: {
+      params: { path: { organizationId: Uuid }; body: AlertRules };
+      response: AlertRules;
+    };
     /** PUT /v1/environments/{environmentId}/allowed-origins — scope credentials.manage; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry IDEMPOTENT */
     putAllowedOrigins: {
       params: { path: { environmentId: Uuid }; body: PutAllowedOriginsRequest };
@@ -3910,6 +4582,11 @@ export namespace DeveloperPlatform {
       params: { path: { organizationId: Uuid }; body: PutCredentialPolicyRequest };
       response: CredentialPolicy;
     };
+    /** PUT /v1/organizations/{organizationId}/sso; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    putOrganizationSso: {
+      params: { path: { organizationId: Uuid }; body: PutOrganizationSsoRequest };
+      response: OrganizationSso;
+    };
     /** PUT /v1/projects/{projectId}/app; auth DEVELOPER_SESSION; retry IDEMPOTENT */
     putProjectApp: {
       params: { path: { projectId: Uuid }; body: PutAppRequest };
@@ -3919,6 +4596,11 @@ export namespace DeveloperPlatform {
     putProjectAppTestAccounts: {
       params: { path: { projectId: Uuid }; body: PutAppTestAccountsRequest };
       response: App;
+    };
+    /** PUT /v1/organizations/{organizationId}/security-policy; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    putSecurityPolicy: {
+      params: { path: { organizationId: Uuid }; body: SecurityPolicy };
+      response: SecurityPolicy;
     };
     /** PUT /v1/environments/{environmentId}/service-accounts/{serviceAccountId}/limits — scope credentials.manage; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry IDEMPOTENT */
     putServiceAccountLimits: {
@@ -3939,6 +4621,16 @@ export namespace DeveloperPlatform {
     replayEnvironmentWebhookDelivery: {
       params: { path: { environmentId: Uuid; deliveryId: Uuid } };
       response: WebhookDelivery;
+    };
+    /** POST /v1/organizations/{organizationId}/invitations/{invitationId}/resend; auth DEVELOPER_SESSION; retry NO_RETRY */
+    resendInvitation: {
+      params: { path: { organizationId: Uuid; invitationId: Uuid } };
+      response: Invitation;
+    };
+    /** POST /v1/production-access-requests/{requestId}/respond; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    respondProductionAccessRequest: {
+      params: { path: { requestId: Uuid }; body: RespondProductionAccessRequest; idempotencyKey?: string };
+      response: ProductionAccessRequest;
     };
     /** POST /v1/environments/{environmentId}/credentials/{credentialId}/resume — scope credentials.manage; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry NO_RETRY */
     resumeCredential: {
@@ -3975,6 +4667,16 @@ export namespace DeveloperPlatform {
       params: { path: { organizationId: Uuid; invitationId: Uuid } };
       response: Invitation;
     };
+    /** POST /v1/partner-account/sessions/revoke-others; auth DEVELOPER_SESSION; retry NO_RETRY */
+    revokeOtherPartnerSessions: {
+      params: {};
+      response: void;
+    };
+    /** DELETE /v1/partner-account/sessions/{sessionId}; auth DEVELOPER_SESSION; retry IDEMPOTENT */
+    revokePartnerSession: {
+      params: { path: { sessionId: Uuid } };
+      response: void;
+    };
     /** POST /v1/users/{userId}/revoke-sessions — scope principals.write; auth PLATFORM_CREDENTIAL; retry NO_RETRY */
     revokeUserSessions: {
       params: { path: { userId: Uuid } };
@@ -3999,6 +4701,11 @@ export namespace DeveloperPlatform {
     sendEnvironmentWebhookTest: {
       params: { path: { environmentId: Uuid; webhookId: Uuid } };
       response: WebhookDelivery;
+    };
+    /** POST /v1/partner-account/mfa/totp; auth DEVELOPER_SESSION; retry NO_RETRY */
+    startPartnerTotp: {
+      params: {};
+      response: PartnerTotpEnrollment;
     };
     /** POST /v1/projects/{projectId}/production-access-requests — scope production_access.request; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry IDEMPOTENT */
     submitProductionAccessRequest: {
@@ -4045,6 +4752,11 @@ export namespace DeveloperPlatform {
       params: { path: { organizationId: Uuid }; body: UpdateOrganizationRequest };
       response: Organization;
     };
+    /** PATCH /v1/partner-account; auth DEVELOPER_SESSION; retry NO_RETRY */
+    updatePartnerAccount: {
+      params: { body: UpdatePartnerAccountRequest };
+      response: PartnerAccount;
+    };
     /** PATCH /v1/projects/{projectId} — scope projects.manage; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry NO_RETRY */
     updateProject: {
       params: { path: { projectId: Uuid }; body: UpdateProjectRequest };
@@ -4064,6 +4776,11 @@ export namespace DeveloperPlatform {
     verifyPushCredential: {
       params: { path: { environmentId: Uuid; credentialRef: Uuid } };
       response: PushCredential;
+    };
+    /** POST /v1/organizations/{organizationId}/sso/domains/{domain}/verify; auth DEVELOPER_SESSION; retry NO_RETRY */
+    verifySsoDomain: {
+      params: { path: { organizationId: Uuid; domain: string } };
+      response: SsoDomain;
     };
     /** DELETE /v1/projects/{projectId}/scopes/{scope} — scope projects.manage; auth DEVELOPER_SESSION | PLATFORM_CREDENTIAL; retry IDEMPOTENT */
     withdrawProjectScope: {

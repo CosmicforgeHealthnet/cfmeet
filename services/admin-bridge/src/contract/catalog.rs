@@ -2287,6 +2287,184 @@ pub fn catalog() -> Vec<Capability> {
         .risk(R::R2, V::OperationsMinimized)
         .purposes(&[U::OpsIncident]),
     );
+    // ADR 0075 (Partner Portal): HQ controls partner accounts, the support desk, the
+    // public status page and the changelog. Accounts show a masked address only; ticket
+    // subjects and messages are partner-authored free text (PERSONAL, read only).
+    let account_readers: &[Role] = &[L::PartnerOps, L::Support, L::SecurityAdmin];
+    let account_purposes: &[Purpose] = &[U::SupportReview, U::AbuseReview, U::OpsIncident];
+    c.push(
+        dp(
+            get(
+                "partners.accounts.search",
+                "/partners/accounts",
+                Q::ScopedSearch,
+            ),
+            S::Exists,
+            P::A4,
+        )
+        .risk(R::R1, V::Personal)
+        .roles(account_readers)
+        .purposes(account_purposes)
+        .source("GET /internal/v1/operator/partner-accounts"),
+    );
+    c.push(
+        dp(
+            get(
+                "partners.accounts.read",
+                "/partners/accounts/{account_id}",
+                Q::Scoped,
+            ),
+            S::Exists,
+            P::A4,
+        )
+        .uuid("account_id")
+        .risk(R::R1, V::Personal)
+        .roles(account_readers)
+        .purposes(account_purposes)
+        .source("GET /internal/v1/operator/partner-accounts/{accountId}"),
+    );
+    c.push(
+        dp(
+            get(
+                "partners.account-security-events.list",
+                "/partners/accounts/{account_id}/security-events",
+                Q::ScopedPage,
+            ),
+            S::Exists,
+            P::A4,
+        )
+        .uuid("account_id")
+        .risk(R::R1, V::OperationsMinimized)
+        .roles(account_readers)
+        .purposes(account_purposes)
+        .source("GET /internal/v1/operator/partner-accounts/{accountId}/security-events"),
+    );
+    c.push(
+        dp(
+            get(
+                "partners.sign-ups.list",
+                "/partners/sign-ups",
+                Q::ScopedWindow,
+            ),
+            S::Exists,
+            P::A4,
+        )
+        .risk(R::R1, V::Personal)
+        .roles(account_readers)
+        .purposes(account_purposes)
+        .source("GET /internal/v1/operator/partner-sign-ups"),
+    );
+    c.push(
+        dp(
+            cmd(
+                "partners.account.state.change",
+                "/partners/accounts/{account_id}/state",
+            ),
+            S::Exists,
+            P::A4,
+        )
+        .uuid("account_id")
+        .risk(R::R3, V::Internal)
+        .roles(&[L::PartnerOps, L::SecurityAdmin])
+        .purposes(account_purposes),
+    );
+    c.push(
+        dp(
+            cmd(
+                "partners.account.sign-out",
+                "/partners/accounts/{account_id}/sign-out",
+            ),
+            S::Exists,
+            P::A4,
+        )
+        .uuid("account_id")
+        .risk(R::R2, V::Internal)
+        .roles(&[L::PartnerOps, L::SecurityAdmin])
+        .purposes(account_purposes),
+    );
+    let desk: &[Role] = &[L::Support, L::PartnerOps];
+    c.push(
+        dp(
+            get("partners.tickets.list", "/partners/tickets", Q::ScopedPage),
+            S::Exists,
+            P::A4,
+        )
+        .risk(R::R1, V::Personal)
+        .roles(desk)
+        .purposes(&[U::SupportReview])
+        .source("GET /internal/v1/operator/support-tickets"),
+    );
+    c.push(
+        dp(
+            get(
+                "partners.tickets.read",
+                "/partners/tickets/{ticket_id}",
+                Q::Scoped,
+            ),
+            S::Exists,
+            P::A4,
+        )
+        .uuid("ticket_id")
+        .risk(R::R1, V::Personal)
+        .roles(desk)
+        .purposes(&[U::SupportReview])
+        .source("GET /internal/v1/operator/support-tickets/{ticketId}"),
+    );
+    for (id, path) in [
+        (
+            "partners.ticket.reply",
+            "/partners/tickets/{ticket_id}/reply",
+        ),
+        (
+            "partners.ticket.state.change",
+            "/partners/tickets/{ticket_id}/state",
+        ),
+    ] {
+        c.push(
+            dp(cmd(id, path), S::Exists, P::A4)
+                .uuid("ticket_id")
+                .risk(R::R2, V::Personal)
+                .roles(desk)
+                .purposes(&[U::SupportReview]),
+        );
+    }
+    c.push(
+        dp(
+            cmd(
+                "partners.status-incident.record",
+                "/partners/status-incidents",
+            ),
+            S::Exists,
+            P::A4,
+        )
+        .risk(R::R2, V::Public)
+        .roles(&[L::PlatformOps, L::PartnerOps])
+        .purposes(&[U::OpsIncident]),
+    );
+    c.push(
+        dp(
+            cmd(
+                "partners.status-incident.update",
+                "/partners/status-incidents/{incident_id}",
+            ),
+            S::Exists,
+            P::A4,
+        )
+        .uuid("incident_id")
+        .risk(R::R2, V::Public)
+        .roles(&[L::PlatformOps, L::PartnerOps])
+        .purposes(&[U::OpsIncident]),
+    );
+    c.push(
+        dp(
+            cmd("partners.changelog.publish", "/partners/changelog"),
+            S::Exists,
+            P::A4,
+        )
+        .risk(R::R2, V::Public)
+        .roles(&[L::PartnerOps, L::ReleaseManager])
+        .purposes(&[U::ReleaseRequest, U::SupportReview]),
+    );
 
     // ---- 6.8 Identity (Platform Access) ------------------------------------------
     let pa = |b: B, st, ph| b.at(PlatformAccess, st, ph);
@@ -2669,6 +2847,23 @@ pub fn catalog() -> Vec<Capability> {
         .body("VerificationClaimRequest")
         .result("VerificationCommandResult")
         .served(&["verification_commands_reach_the_right_owner_route_once"]),
+    );
+    // ADR 0075: ask the partner for more information (the case stays CLAIMED while the
+    // request waits on the partner's answer). Partner go-live cases only.
+    c.push(
+        dp(
+            cmd(
+                "verification.case.request-info",
+                "/verification/cases/{case_id}/request-info",
+            ),
+            S::Exists,
+            P::A3,
+        )
+        .risk(R::R2, V::Internal)
+        .source("POST /internal/v1/operator/production-access-requests/{requestId}/request-info")
+        .body("VerificationRequestInfoRequest")
+        .result("VerificationCommandResult")
+        .served(&["verification_request_info_sends_the_note_once"]),
     );
     for (id, path, body, source) in [
         (
@@ -3298,6 +3493,8 @@ pub fn catalog() -> Vec<Capability> {
 const CONTACT_SEARCH: &[&str] = &[
     "accounts.users.search",
     "partners.users.list",
+    // ADR 0075: an address is matched by the owner's keyed digest, never returned.
+    "partners.accounts.search",
     "identity.partner-users.list",
     "notifications.suppressions.list",
     // A partner-chosen principal reference may be an email address (plaintext telephone
@@ -3438,6 +3635,37 @@ const SERVED_OWNER_READS: &[(&str, &str, &[&str])] = &[
         "partners.incidents.list",
         "PartnerIncidentPage",
         &["partners_usage_and_incidents_map_the_window"],
+    ),
+    // ADR 0075 Partner Portal (Developer Platform).
+    (
+        "partners.accounts.search",
+        "PartnerAccountPage",
+        &["partners_accounts_never_relay_an_address"],
+    ),
+    (
+        "partners.accounts.read",
+        "PartnerAccount",
+        &["partners_accounts_never_relay_an_address"],
+    ),
+    (
+        "partners.account-security-events.list",
+        "PartnerAccountSecurityEventPage",
+        &["partners_account_security_events_drop_the_client_label"],
+    ),
+    (
+        "partners.sign-ups.list",
+        "PartnerAccountPage",
+        &["partners_sign_ups_map_the_window"],
+    ),
+    (
+        "partners.tickets.list",
+        "PartnerTicketPage",
+        &["partners_tickets_translate_strictly"],
+    ),
+    (
+        "partners.tickets.read",
+        "PartnerTicketDetail",
+        &["partners_tickets_translate_strictly"],
     ),
     ("apps.apps.search", "AppPage", &["apps_search_and_detail"]),
     ("apps.apps.read", "AppDetail", &["apps_search_and_detail"]),

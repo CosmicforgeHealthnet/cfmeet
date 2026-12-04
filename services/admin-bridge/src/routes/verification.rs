@@ -222,6 +222,8 @@ fn decision(
     Some(match (capability, kind) {
         ("verification.case.claim", PARTNER_GO_LIVE) => (pa("review"), &[]),
         ("verification.case.claim", APP_REVIEW) => (app("review"), &[]),
+        // ADR 0075: a go-live request waits on the partner (the case stays CLAIMED).
+        ("verification.case.request-info", PARTNER_GO_LIVE) => (pa("request-info"), &[]),
         ("verification.partner-go-live.approve", PARTNER_GO_LIVE) => {
             (pa("approve"), &["approved_capabilities"])
         }
@@ -267,6 +269,11 @@ async fn command(bridge: &Bridge, auth: &Authorized) -> Result<Answer, ErrorCode
     let mut owner_body = json!({"expectedVersion": version});
     if let Some(r) = &base.reason_code {
         owner_body["reasonCode"] = json!(r);
+    }
+    if auth.capability.id == "verification.case.request-info" {
+        // What HQ asks the partner: required, shown to the partner by the owner.
+        let note = base.note.as_ref().ok_or(ErrorCode::CommandBodyInvalid)?;
+        owner_body["note"] = json!(note);
     }
     if let Some(caps) = body.get("approved_capabilities") {
         let ok = caps.as_array().is_some_and(|a| {
@@ -396,6 +403,13 @@ mod tests {
         );
         assert!(decision("verification.partner-go-live.approve", APP_REVIEW, id).is_none());
         assert!(decision("verification.app-review.publish", PARTNER_GO_LIVE, id).is_none());
+        assert!(decision("verification.case.request-info", APP_REVIEW, id).is_none());
+        assert_eq!(
+            decision("verification.case.request-info", PARTNER_GO_LIVE, id)
+                .unwrap()
+                .0,
+            format!("/internal/v1/operator/production-access-requests/{id}/request-info")
+        );
         assert_eq!(
             decision("verification.case.claim", APP_REVIEW, id)
                 .unwrap()

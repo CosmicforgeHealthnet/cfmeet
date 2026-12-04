@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { INBOX_PAGE_SIZE, inboxHref, mergeInboxPages } from "../src/lib/notifications/inbox.ts";
+import { INBOX_PAGE_SIZE, inboxHref, isExternalInboxHref, mergeInboxPages } from "../src/lib/notifications/inbox.ts";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const item = (kind, ref = ID, extra = {}) => ({ id: `${kind}-${ref}`, action: { kind, ref }, ...extra });
@@ -28,7 +28,10 @@ test("each notification opens the place it is about", () => {
   assert.equal(inboxHref(item("OPEN_CHANNEL", null)), "/dashboard/updates");
   assert.equal(inboxHref(item("OPEN_ORGANIZATION")), "/dashboard/organizations");
   assert.equal(inboxHref(item("OPEN_SECURITY_SETTINGS", null)), "/dashboard/settings?tab=security");
-  assert.equal(inboxHref(item("OPEN_DEVELOPER_APPLICATION")), "/developers");
+  // A partner application update opens the CF Meet Partner Portal (a separate app).
+  assert.equal(inboxHref(item("OPEN_DEVELOPER_APPLICATION")), "https://console.cfmeet.com/go-live");
+  assert.equal(isExternalInboxHref(inboxHref(item("OPEN_DEVELOPER_APPLICATION"))), true);
+  assert.equal(isExternalInboxHref(inboxHref(item("OPEN_CONVERSATION"))), false);
   assert.equal(inboxHref(item("NONE", null)), null);
   // A reference is always a path segment / query value, never markup or another path.
   assert.equal(inboxHref(item("OPEN_CALL_HISTORY", "../x?y")), "/calling?call=..%2Fx%3Fy");

@@ -358,13 +358,16 @@ pub enum LocalOutcome {
 }
 
 /// The owner event types the bridge appends to the HQ feed (design §11).
-pub const EVENT_TYPES: [&str; 6] = [
+pub const EVENT_TYPES: [&str; 8] = [
     "verification.case.changed.v1",
     "abuse.report.changed.v1",
     "partner.workspace.changed.v1",
     "app.review.changed.v1",
     "incident.changed.v1",
     "pricing.version.changed.v1",
+    // ADR 0075 (migration m20261204_000001_admin_partner_portal_events).
+    "partner.account.changed.v1",
+    "partner.ticket.changed.v1",
 ];
 
 /// One owner event as received (ids, states, versions and times only).

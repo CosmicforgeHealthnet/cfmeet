@@ -853,6 +853,7 @@ async fn approvals_expire_rejections_carry_reasons_and_software_only_may_be_auto
         gateway_api: true,
         production_auto_approval: true,
         production_access_workflow: true,
+        hq_decisions_only: false,
     })
     .await
     else {

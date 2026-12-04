@@ -41,6 +41,9 @@ pub struct PeriodicJobs {
     /// ADR 0068 A7 (`CF_ADMIN_BRIDGE_BASE_URL`, None: off): owner events to the admin
     /// bridge (the worker's own state changes are recorded too, and the outbox is posted).
     pub bridge_events: Option<BridgeEventJobs>,
+    /// ADR 0075 P4 (`DEVELOPER_PLATFORM_INSIGHTS_ENABLED`, None: off): request-log purge,
+    /// alert evaluation and the weekly digest.
+    pub insights: Option<crate::insights::worker::InsightsJobs>,
 }
 
 /// The admin bridge's events listener.
@@ -88,6 +91,7 @@ impl Default for PeriodicJobs {
             retention: crate::retention::RetentionSettings::disabled(),
             app_grants: None,
             bridge_events: None,
+            insights: None,
         }
     }
 }
@@ -265,6 +269,59 @@ pub async fn bridge_event_pass(
 
 /// The worker schedule key of the owner delivery maintenance.
 pub const OWNER_DELIVERY_MAINTENANCE_JOB: &str = "owner-deliveries";
+
+/// ADR 0075: the partner email outbox relay and its maintenance (at most hourly).
+pub const PARTNER_EMAIL_MAINTENANCE_JOB: &str = "partner-emails";
+
+/// ADR 0075: one relay pass of partner emails (sign-in codes, invitations, notices).
+pub async fn partner_email_pass(
+    db: &DatabaseConnection,
+    sink: &dyn NotificationEventSink,
+    now: DateTime<Utc>,
+) -> Option<crate::partner::emails::RelayReport> {
+    use crate::partner::emails;
+    if let Ok(true) = claim_schedule(
+        db,
+        PARTNER_EMAIL_MAINTENANCE_JOB,
+        Duration::from_secs(3600),
+        now,
+    )
+    .await
+    {
+        let outcome = match emails::maintain(db, now, 1_000).await {
+            Ok((expired, purged)) => {
+                if expired + purged > 0 {
+                    tracing::info!(expired, purged, "partner email maintenance");
+                }
+                "SUCCEEDED"
+            }
+            Err(e) => {
+                tracing::warn!(summary = %crate::db::summarize_db_error(&e), "partner email maintenance failed");
+                "FAILED"
+            }
+        };
+        let _ = complete_schedule(db, PARTNER_EMAIL_MAINTENANCE_JOB, outcome, Utc::now()).await;
+    }
+    match emails::relay_due(db, sink, now).await {
+        Ok(r) => {
+            if r != emails::RelayReport::default() {
+                // Counts only: never an address, a code or a token.
+                tracing::info!(
+                    sent = r.sent,
+                    failed = r.failed,
+                    retried = r.retried,
+                    expired = r.expired,
+                    "partner email relay pass"
+                );
+            }
+            Some(r)
+        }
+        Err(e) => {
+            tracing::warn!(summary = %crate::db::summarize_db_error(&e), "partner email relay failed");
+            None
+        }
+    }
+}
 
 /// ADR 0068 A4: one relay pass of the owner-delivered secrets (sealed claim links to the
 /// recipient's own address) and their maintenance at most hourly.
@@ -584,11 +641,17 @@ pub async fn run_pass_with_jobs(
         }
         notification_publication_pass(db, n.sink.as_ref(), Utc::now()).await;
         owner_delivery_pass(db, n.sink.as_ref(), Utc::now()).await;
+        partner_email_pass(db, n.sink.as_ref(), Utc::now()).await;
     }
     // ADR 0064: the APP_GRANT projection runs before the delivery pass so its lifecycle
     // events go out in the same pass.
     if let Some(a) = &jobs.app_grants {
         crate::apps::installations::sync_pass(db, &a.port, webhooks).await;
+    }
+    // ADR 0075 P4: request-log purge, alerts and the weekly digest (before the email relay
+    // of the next pass).
+    if let Some(i) = &jobs.insights {
+        crate::insights::worker::pass(db, i, platform, Utc::now()).await;
     }
     // P9: bounded retention purge (at most once per hour across instances).
     crate::retention::retention_pass(db, &jobs.retention, Utc::now()).await;

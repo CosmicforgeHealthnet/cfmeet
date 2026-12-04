@@ -268,6 +268,11 @@ struct CasePage {
     limit: Option<u64>,
     #[serde(default)]
     cursor: Option<String>,
+    /// ADR 0075: server-side filters.
+    #[serde(default)]
+    state: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
 }
 
 async fn verification_cases(
@@ -278,7 +283,14 @@ async fn verification_cases(
 ) -> Result<Json<Value>, ApiError> {
     operator_of(&caller, &headers)?;
     Ok(Json(
-        crate::control::verification::list(&s.db, q.limit, q.cursor.as_deref()).await?,
+        crate::control::verification::list_filtered(
+            &s.db,
+            q.limit,
+            q.cursor.as_deref(),
+            q.state.as_deref(),
+            q.kind.as_deref(),
+        )
+        .await?,
     ))
 }
 

@@ -25,8 +25,10 @@ pub mod db;
 pub mod digest;
 pub mod domain;
 pub mod http;
+pub mod insights;
 pub mod ledger;
 pub mod notification_publications;
+pub mod partner;
 pub mod platform_access;
 pub mod pricing;
 pub mod push_providers;
@@ -34,6 +36,7 @@ pub mod reference_reconciliation;
 pub mod retention;
 pub mod session;
 pub mod state;
+pub mod support_desk;
 pub mod webhooks;
 pub mod worker;
 

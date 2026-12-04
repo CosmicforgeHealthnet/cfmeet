@@ -169,14 +169,133 @@ pub fn undo_link(app_url: &str, token: &str) -> String {
     )
 }
 
-/// The single-use claim link of a developer workspace owner invitation (ADR 0068 A4),
-/// rebuilt from the sealed token; the token travels in the fragment only.
-pub fn workspace_claim_link(app_url: &str, token: &str) -> String {
+/// The Partner Portal accept link of a partner workspace invitation (ADR 0075; also the
+/// single-use claim link of a first-party workspace owner invitation, ADR 0068 A4),
+/// rebuilt from the sealed token; the token travels in the fragment only, so it never
+/// reaches a server log.
+pub fn partner_invitation_link(portal_url: &str, token: &str) -> String {
     format!(
-        "{}/developers/invitations/accept#token={}",
-        app_url.trim_end_matches('/'),
+        "{}/invitations/accept#token={}",
+        portal_url.trim_end_matches('/'),
         url_encode(token)
     )
+}
+
+/// A Partner Portal page (`path` starts with `/`).
+pub fn portal_link(portal_url: &str, path: &str) -> String {
+    format!("{}{path}", portal_url.trim_end_matches('/'))
+}
+
+/// A Partner Portal workspace role in words, with its article (`a developer`).
+pub fn partner_role_words(role: &str) -> Option<&'static str> {
+    match role {
+        "OWNER" => Some("an owner"),
+        "ADMIN" => Some("an admin"),
+        "DEVELOPER" => Some("a developer"),
+        "ANALYST" => Some("an analyst"),
+        "BILLING" => Some("a billing manager"),
+        _ => None,
+    }
+}
+
+/// The title and sentence of a fired Partner Portal alert, per `kind` and threshold.
+fn partner_alert_words(kind: Option<&str>, threshold: Option<i64>) -> (&'static str, String) {
+    match (kind, threshold) {
+        (Some("ERROR_RATE"), Some(t)) => (
+            "Error rate alert",
+            format!("The error rate of your partner workspace rose above {t}% over 15 minutes."),
+        ),
+        (Some("ERROR_RATE"), None) => (
+            "Error rate alert",
+            "The error rate of your partner workspace rose above its alert threshold.".into(),
+        ),
+        (Some("USAGE_PERCENT_OF_LIMIT"), Some(t)) => (
+            "Usage alert",
+            format!("Your partner workspace used {t}% of its limit."),
+        ),
+        (Some("USAGE_PERCENT_OF_LIMIT"), None) => (
+            "Usage alert",
+            "Your partner workspace reached its usage alert threshold.".into(),
+        ),
+        (Some("WEBHOOK_FAILURES"), Some(t)) => (
+            "Webhook failures",
+            format!("A webhook of your partner workspace failed {t} times in a row."),
+        ),
+        (Some("WEBHOOK_FAILURES"), None) => (
+            "Webhook failures",
+            "A webhook of your partner workspace keeps failing.".into(),
+        ),
+        (Some("KEY_EXPIRING"), Some(1)) => (
+            "Partner API key expiring",
+            "A partner API key of your workspace expires within 1 day.".into(),
+        ),
+        (Some("KEY_EXPIRING"), Some(t)) => (
+            "Partner API key expiring",
+            format!("A partner API key of your workspace expires within {t} days."),
+        ),
+        (Some("KEY_EXPIRING"), None) => (
+            "Partner API key expiring",
+            "A partner API key of your workspace expires soon.".into(),
+        ),
+        _ => (
+            "Alert fired",
+            "An alert fired for your partner workspace.".into(),
+        ),
+    }
+}
+
+/// A go-live decision in words: (subject ending, sentence).
+fn partner_go_live_words(decision: Option<&str>) -> (&'static str, &'static str) {
+    match decision {
+        Some("APPROVED") => (
+            "approved",
+            "Your go-live request was approved. Your project can now use production.",
+        ),
+        Some("REJECTED") => ("not approved", "Your go-live request was not approved."),
+        Some("SUSPENDED") => (
+            "production suspended",
+            "Production access for your project was suspended.",
+        ),
+        Some("NEEDS_INFO") => (
+            "more information needed",
+            "CF Meet needs more information to decide your go-live request.",
+        ),
+        _ => ("decided", "Your go-live request was decided."),
+    }
+}
+
+/// An HQ reason code in words (`INCOMPLETE_APPLICATION` → `Incomplete application`);
+/// anything but an upper-snake code is not shown.
+fn reason_words(reason: &str) -> Option<String> {
+    let ok = (2..=64).contains(&reason.len())
+        && reason.starts_with(|c: char| c.is_ascii_uppercase())
+        && reason
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+    if !ok {
+        return None;
+    }
+    let lower = reason.to_ascii_lowercase().replace('_', " ");
+    let mut c = lower.chars();
+    c.next()
+        .map(|f| f.to_ascii_uppercase().to_string() + c.as_str())
+}
+
+/// An integer with thousands separators (`182340` → `182,340`).
+fn thousands(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if n < 0 {
+        format!("-{out}")
+    } else {
+        out
+    }
 }
 
 /// The single-use download link of an organization export (ADR 0068 A4), rebuilt from
@@ -408,20 +527,20 @@ pub fn inbox_text(template: &str, params: &Value) -> (String, String) {
             "A new device was linked to your CF Meet account.".into(),
         ),
         "developer.credential_expiring" => (
-            "Credential expiring",
-            "A developer credential expires soon.".into(),
+            "Partner API key expiring",
+            "A partner API key expires soon.".into(),
         ),
         "developer.credential_expired" => (
-            "Credential expired",
-            "A developer credential expired.".into(),
+            "Partner API key expired",
+            "A partner API key expired.".into(),
         ),
         "org.export_ready" => (
             "Organization export ready",
             "An export of your organization is ready to download.".into(),
         ),
         "developer.workspace_owner_invitation" => (
-            "Developer workspace invitation",
-            "You were invited to own a CF Meet developer workspace.".into(),
+            "Partner workspace invitation",
+            "You were invited to own a partner workspace on CF Meet Partner Portal.".into(),
         ),
         "developer.production_access" => (
             "Production access decided",
@@ -430,6 +549,49 @@ pub fn inbox_text(template: &str, params: &Value) -> (String, String) {
                 Some("REJECTED") => "Your production access request was not approved.".into(),
                 _ => "Your production access request was decided.".into(),
             },
+        ),
+        // ADR 0075 Partner Portal notices (email only today; ids, enums and counts only).
+        "partner.sign_in_code" => (
+            "Partner Portal sign-in code",
+            "A sign-in code for CF Meet Partner Portal was sent to your email address.".into(),
+        ),
+        "partner.invitation" => (
+            "Partner workspace invitation",
+            match data_str(p, "role").and_then(partner_role_words) {
+                Some(r) => format!("You're invited to join a partner workspace as {r}."),
+                None => "You're invited to join a partner workspace.".into(),
+            },
+        ),
+        "partner.new_sign_in" => (
+            "New sign-in",
+            "Your CF Meet Partner Portal account was signed in to from a new device.".into(),
+        ),
+        "partner.welcome" => (
+            "Welcome to CF Meet Partner Portal",
+            "Your partner account is ready. Make your first API call.".into(),
+        ),
+        "partner.alert" => {
+            let (title, body) = partner_alert_words(data_str(p, "kind"), data_i64(p, "threshold"));
+            (title, body)
+        }
+        "partner.weekly_digest" => (
+            "Your weekly summary",
+            match (data_i64(p, "requests"), data_i64(p, "errors")) {
+                (Some(r), Some(e)) => format!(
+                    "Last week: {} requests, {} errors.",
+                    thousands(r),
+                    thousands(e)
+                ),
+                _ => "Your partner workspaces' weekly summary is ready.".into(),
+            },
+        ),
+        "partner.ticket_replied" => (
+            "Support replied",
+            "CF Meet Support replied to your support ticket.".into(),
+        ),
+        "partner.go_live" => (
+            "Go-live decided",
+            partner_go_live_words(data_str(p, "decision")).1.into(),
         ),
         _ => ("Notification", "You have a new notification.".into()),
     };
@@ -472,6 +634,7 @@ pub fn render_email(
     secrets: &Secrets,
     meeting: Option<&MeetingFacts>,
     app_url: &str,
+    portal_url: &str,
 ) -> Result<RenderedEmail, RenderError> {
     let obj: Map<String, Value> = data.clone().into_iter().collect();
     let name = recipient.display_name.as_deref().unwrap_or("there");
@@ -796,17 +959,19 @@ pub fn render_email(
         }
         "developer.workspace_owner_invitation" => {
             // ADR 0068 A4: a single-use claim link to the invited address only. The token is
-            // in the fragment, so it never reaches a server log; accepting needs a CF Meet
-            // sign-in with this verified address.
+            // in the fragment, so it never reaches a server log; accepting needs a Partner
+            // Portal sign-in with this verified address (ADR 0075).
             let token = secrets
                 .token
                 .as_deref()
                 .ok_or(RenderError::SecretUnavailable)?;
-            let link = workspace_claim_link(app_url, token);
-            let subject = "You're invited to own a CF Meet developer workspace".to_string();
+            let link = partner_invitation_link(portal_url, token);
+            let subject =
+                "You're invited to own a partner workspace on CF Meet Partner Portal".to_string();
             let mut paragraphs = vec![
-                "CF Meet registered a developer workspace and invited you as its owner.".into(),
-                "Sign in to CF Meet with this email address to accept. The link works once.".into(),
+                "CF Meet registered a partner workspace and invited you as its owner.".into(),
+                "Sign in to the CF Meet Partner Portal with this email address to accept. The link works once."
+                    .into(),
             ];
             if let Some(at) = obj
                 .get("expiresAt")
@@ -841,15 +1006,255 @@ pub fn render_email(
         | "developer.credential_expired"
         | "developer.production_access" => {
             let (title, body) = inbox_text(template, &params_of(data));
-            let subject = format!("CF Meet Developer Platform: {title}");
+            let subject = format!("CF Meet Partner Portal: {title}");
             let t = render_notice(&NotificationBody {
                 subject: &subject,
                 greeting_name: recipient.display_name.as_deref(),
                 paragraphs: vec![body],
-                action: Some((
-                    "Open Developer Console",
-                    &format!("{}/developers", app_url.trim_end_matches('/')),
-                )),
+                action: Some(("Open CF Meet Partner Portal", &portal_link(portal_url, "/"))),
+                footnote: None,
+            });
+            RenderedEmail {
+                subject,
+                html: t.html,
+                text: t.text,
+            }
+        }
+        // ADR 0075 Partner Portal notices: to the sealed address of a partner account (not a
+        // CF Meet account: no greeting name), links into the Partner Portal only.
+        "partner.sign_in_code" => {
+            let subject = "Your CF Meet Partner Portal sign-in code".to_string();
+            let t = render_notice(&NotificationBody {
+                subject: &subject,
+                greeting_name: None,
+                paragraphs: vec![
+                    "Use this code to sign in to the CF Meet Partner Portal:".into(),
+                    code()?.to_string(),
+                    format!(
+                        "The code is valid for {}.",
+                        ttl.as_deref().unwrap_or("10 minutes")
+                    ),
+                ],
+                action: None,
+                footnote: Some("If you didn't try to sign in, ignore this email.".into()),
+            });
+            RenderedEmail {
+                subject,
+                html: t.html,
+                text: t.text,
+            }
+        }
+        "partner.invitation" => {
+            let token = secrets
+                .token
+                .as_deref()
+                .ok_or(RenderError::SecretUnavailable)?;
+            let link = partner_invitation_link(portal_url, token);
+            let subject =
+                "You're invited to join a partner workspace on CF Meet Partner Portal".to_string();
+            let mut paragraphs = vec![match data_str(&obj, "role").and_then(partner_role_words) {
+                Some(r) => format!(
+                    "You're invited to join a partner workspace on CF Meet Partner Portal as {r}."
+                ),
+                None => {
+                    "You're invited to join a partner workspace on CF Meet Partner Portal.".into()
+                }
+            }];
+            paragraphs.push(
+                "Sign in to the CF Meet Partner Portal with this email address to accept.".into(),
+            );
+            if let Some(at) =
+                data_str(&obj, "expiresAt").and_then(|v| DateTime::parse_from_rfc3339(v).ok())
+            {
+                paragraphs.push(format!(
+                    "The invitation expires on {}.",
+                    format_time(
+                        at.with_timezone(&Utc),
+                        recipient.time_zone.as_deref(),
+                        "UTC"
+                    )
+                ));
+            }
+            let t = render_notice(&NotificationBody {
+                subject: &subject,
+                greeting_name: None,
+                paragraphs,
+                action: Some(("Accept invitation", &link)),
+                footnote: Some(
+                    "If you did not expect this invitation, you can ignore this email.".into(),
+                ),
+            });
+            RenderedEmail {
+                subject,
+                html: t.html,
+                text: t.text,
+            }
+        }
+        "partner.new_sign_in" => {
+            let when = data_str(&obj, "signedInAt")
+                .and_then(|v| DateTime::parse_from_rfc3339(v).ok())
+                .ok_or(RenderError::NoEmail)?;
+            let when = format_time(
+                when.with_timezone(&Utc),
+                recipient.time_zone.as_deref(),
+                "UTC",
+            );
+            let client = secrets
+                .request_client
+                .as_deref()
+                .map(|c| clean(c, 80))
+                .filter(|c| !c.is_empty());
+            let subject = "New sign-in to your CF Meet Partner Portal account".to_string();
+            let first = match client {
+                Some(c) => format!(
+                    "Your CF Meet Partner Portal account was signed in to from a new device ({c}) on {when}."
+                ),
+                None => format!(
+                    "Your CF Meet Partner Portal account was signed in to from a new device on {when}."
+                ),
+            };
+            let link = portal_link(portal_url, "/account/security");
+            let t = render_notice(&NotificationBody {
+                subject: &subject,
+                greeting_name: None,
+                paragraphs: vec![
+                    first,
+                    "If this was you, there is nothing to do. If it wasn't, sign that device out and review your account security now.".into(),
+                ],
+                action: Some(("Review account security", &link)),
+                footnote: Some(
+                    "We send this notice to keep your partner account secure.".into(),
+                ),
+            });
+            RenderedEmail {
+                subject,
+                html: t.html,
+                text: t.text,
+            }
+        }
+        "partner.welcome" => {
+            let subject = "Welcome to CF Meet Partner Portal".to_string();
+            let link = portal_link(portal_url, "/");
+            let t = render_notice(&NotificationBody {
+                subject: &subject,
+                greeting_name: None,
+                paragraphs: vec![
+                    "Your partner account is ready.".into(),
+                    "Next steps: create a sandbox API key, make your first API call, then add a webhook when you're ready.".into(),
+                ],
+                action: Some(("Open CF Meet Partner Portal", &link)),
+                footnote: None,
+            });
+            RenderedEmail {
+                subject,
+                html: t.html,
+                text: t.text,
+            }
+        }
+        "partner.alert" => {
+            let (title, sentence) =
+                partner_alert_words(data_str(&obj, "kind"), data_i64(&obj, "threshold"));
+            let subject = format!("CF Meet Partner Portal alert: {title}");
+            let mut paragraphs = vec![sentence];
+            if let Some(at) =
+                data_str(&obj, "firedAt").and_then(|v| DateTime::parse_from_rfc3339(v).ok())
+            {
+                paragraphs.push(format!(
+                    "It fired on {}.",
+                    format_time(
+                        at.with_timezone(&Utc),
+                        recipient.time_zone.as_deref(),
+                        "UTC"
+                    )
+                ));
+            }
+            let link = portal_link(portal_url, "/alerts");
+            let t = render_notice(&NotificationBody {
+                subject: &subject,
+                greeting_name: None,
+                paragraphs,
+                action: Some(("View alerts", &link)),
+                footnote: Some(
+                    "You receive alert emails as an owner or admin of this workspace. You can change alert rules in the Partner Portal.".into(),
+                ),
+            });
+            RenderedEmail {
+                subject,
+                html: t.html,
+                text: t.text,
+            }
+        }
+        "partner.weekly_digest" => {
+            let n = |k: &str| {
+                data_i64(&obj, k)
+                    .map(thousands)
+                    .unwrap_or_else(|| "0".into())
+            };
+            let subject = "Your CF Meet Partner Portal weekly summary".to_string();
+            let week = data_str(&obj, "weekStart")
+                .filter(|w| w.len() == 10 && w.bytes().all(|b| b.is_ascii_digit() || b == b'-'))
+                .map(|w| format!("Your week starting {w}:"))
+                .unwrap_or_else(|| "Your week:".into());
+            let link = portal_link(portal_url, "/");
+            let t = render_notice(&NotificationBody {
+                subject: &subject,
+                greeting_name: None,
+                paragraphs: vec![
+                    week,
+                    format!("API requests: {}", n("requests")),
+                    format!("Errors: {}", n("errors")),
+                    format!(
+                        "Partner API keys expiring soon: {}",
+                        n("credentialsExpiringSoon")
+                    ),
+                    format!("Partner workspaces: {}", n("workspaces")),
+                ],
+                action: Some(("Open CF Meet Partner Portal", &link)),
+                footnote: Some(
+                    "You can turn the weekly summary off in your Partner Portal account settings."
+                        .into(),
+                ),
+            });
+            RenderedEmail {
+                subject,
+                html: t.html,
+                text: t.text,
+            }
+        }
+        "partner.ticket_replied" => {
+            // Never the reply itself: the partner reads it after signing in.
+            let ticket = data_str(&obj, "ticketId").ok_or(RenderError::NoEmail)?;
+            let link = portal_link(portal_url, &format!("/support/{}", url_encode(ticket)));
+            let subject = "CF Meet Support replied to your ticket".to_string();
+            let t = render_notice(&NotificationBody {
+                subject: &subject,
+                greeting_name: None,
+                paragraphs: vec![
+                    "CF Meet Support replied to your support ticket.".into(),
+                    "Sign in to the CF Meet Partner Portal to read the reply.".into(),
+                ],
+                action: Some(("View ticket", &link)),
+                footnote: None,
+            });
+            RenderedEmail {
+                subject,
+                html: t.html,
+                text: t.text,
+            }
+        }
+        "partner.go_live" => {
+            let (ending, sentence) = partner_go_live_words(data_str(&obj, "decision"));
+            let subject = format!("Your CF Meet go-live request: {ending}");
+            let mut paragraphs = vec![sentence.to_string()];
+            if let Some(r) = data_str(&obj, "reason").and_then(reason_words) {
+                paragraphs.push(format!("Reason: {r}."));
+            }
+            let link = portal_link(portal_url, "/go-live");
+            let t = render_notice(&NotificationBody {
+                subject: &subject,
+                greeting_name: None,
+                paragraphs,
+                action: Some(("View go-live", &link)),
                 footnote: None,
             });
             RenderedEmail {
@@ -886,6 +1291,8 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
+    const PORTAL: &str = "https://console.cfmeet.com";
+
     fn data(pairs: &[(&str, Value)]) -> BTreeMap<String, Value> {
         pairs
             .iter()
@@ -908,6 +1315,7 @@ mod tests {
             },
             None,
             "https://cfmeet.com",
+            PORTAL,
         )
         .unwrap();
         let legacy = verification_email("Ada", "123456", "24 hours");
@@ -925,6 +1333,7 @@ mod tests {
             &Secrets::default(),
             None,
             "https://cfmeet.com",
+            PORTAL,
         );
         assert_eq!(e, Err(RenderError::SecretUnavailable));
         let p = params_of(&data(&[
@@ -956,7 +1365,8 @@ mod tests {
                 &RecipientFacts::default(),
                 &Secrets::default(),
                 None,
-                "https://cfmeet.com"
+                "https://cfmeet.com",
+                PORTAL
             ),
             Err(RenderError::SecretUnavailable)
         );
@@ -971,6 +1381,7 @@ mod tests {
             &secrets,
             None,
             "https://cfmeet.com/",
+            PORTAL,
         )
         .unwrap();
         let link = "https://cfmeet.com/organizations/exports/download#org=6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b&export=7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d&token=exp_fixture_0123456789abcdefghij";
@@ -1015,7 +1426,8 @@ mod tests {
                 &RecipientFacts::default(),
                 &Secrets::default(),
                 None,
-                "https://cfmeet.com"
+                "https://cfmeet.com",
+                PORTAL
             ),
             Err(RenderError::SecretUnavailable)
         );
@@ -1031,17 +1443,277 @@ mod tests {
             &secrets,
             None,
             "https://cfmeet.com/",
+            "https://console.cfmeet.com/",
         )
         .unwrap();
+        // ADR 0075: the claim link points at the Partner Portal, never the CF Meet app.
         let link =
-            "https://cfmeet.com/developers/invitations/accept#token=cfinv_fixture_0123456789abcdefghij";
+            "https://console.cfmeet.com/invitations/accept#token=cfinv_fixture_0123456789abcdefghij";
         assert!(e.text.contains(link) && e.html.contains(link));
+        // (The shared footer names https://cfmeet.com; no link goes into the CF Meet app.)
+        assert!(!e.text.contains("https://cfmeet.com/"));
         assert!(e.text.contains("Sat 28 Nov 2026, 12:00 (UTC)"));
+        assert!(e
+            .text
+            .contains("Sign in to the CF Meet Partner Portal with this email address"));
+        assert!(e.subject.contains("partner workspace"));
+        assert!(!e.text.to_ascii_lowercase().contains("developer"));
         assert!(!e.text.contains("owner@example.com"));
         let p = params_of(&d);
         assert!(!p.to_string().contains("cfinv_"));
         let (title, _) = inbox_text(template, &p);
         assert_ne!(title, "Notification");
+    }
+
+    fn partner_render(
+        template: &str,
+        d: &BTreeMap<String, Value>,
+        secrets: &Secrets,
+    ) -> Result<RenderedEmail, RenderError> {
+        render_email(
+            template,
+            d,
+            &RecipientFacts::default(),
+            secrets,
+            None,
+            "https://cfmeet.com",
+            "https://console.cfmeet.com/",
+        )
+    }
+
+    fn partner_address() -> Secrets {
+        Secrets {
+            address: Some("ada@acme.example".into()),
+            ..Default::default()
+        }
+    }
+
+    /// Every Partner Portal email: links into the Partner Portal only, never the address,
+    /// never the CF Meet app, never "developer" wording.
+    fn assert_partner_email(e: &RenderedEmail) {
+        assert!(!e.text.contains("ada@acme.example"), "{}", e.text);
+        assert!(!e.html.contains("ada@acme.example"));
+        // The shared footer names https://cfmeet.com; no link goes into the CF Meet app.
+        assert!(!e.text.contains("https://cfmeet.com/"), "{}", e.text);
+        assert!(!e.subject.to_ascii_lowercase().contains("developer"));
+        assert!(
+            !e.text.to_ascii_lowercase().contains("developer"),
+            "{}",
+            e.text
+        );
+    }
+
+    /// ADR 0075: the sign-in code needs its sealed code, shows it with its validity and no
+    /// link, and never keeps it in params.
+    #[test]
+    fn partner_sign_in_code_shows_the_code_and_no_link() {
+        let d = data(&[
+            ("challengeId", json!("6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b")),
+            ("ttlMinutes", json!(10)),
+        ]);
+        let t = "partner.sign_in_code";
+        assert_eq!(
+            partner_render(t, &d, &partner_address()),
+            Err(RenderError::SecretUnavailable)
+        );
+        let secrets = Secrets {
+            code: Some("482913".into()),
+            ..partner_address()
+        };
+        let e = partner_render(t, &d, &secrets).unwrap();
+        assert_eq!(e.subject, "Your CF Meet Partner Portal sign-in code");
+        assert!(e.text.contains("482913") && e.html.contains("482913"));
+        assert!(e.text.contains("valid for 10 minutes"));
+        assert!(e
+            .text
+            .contains("If you didn't try to sign in, ignore this email."));
+        assert!(
+            !e.text.contains("console.cfmeet.com") && !e.text.contains(": http"),
+            "no link: {}",
+            e.text
+        );
+        assert_partner_email(&e);
+        assert!(!params_of(&d).to_string().contains("482913"));
+    }
+
+    /// ADR 0075: a partner workspace invitation: the accept link with the token in the
+    /// fragment (url-encoded), the role in words.
+    #[test]
+    fn partner_invitation_links_to_the_portal_with_the_token_in_the_fragment() {
+        let d = data(&[
+            (
+                "invitationId",
+                json!("6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b"),
+            ),
+            (
+                "organizationId",
+                json!("5e2a1b3c-4d5e-4f60-8a71-b2c3d4e5f607"),
+            ),
+            ("role", json!("DEVELOPER")),
+            ("expiresAt", json!("2026-12-11T12:00:00Z")),
+        ]);
+        let t = "partner.invitation";
+        assert_eq!(
+            partner_render(t, &d, &partner_address()),
+            Err(RenderError::SecretUnavailable)
+        );
+        let secrets = Secrets {
+            token: Some("cfpi_a+b/c=".into()),
+            ..partner_address()
+        };
+        let e = partner_render(t, &d, &secrets).unwrap();
+        assert_eq!(
+            e.subject,
+            "You're invited to join a partner workspace on CF Meet Partner Portal"
+        );
+        let link = "https://console.cfmeet.com/invitations/accept#token=cfpi_a%2Bb%2Fc%3D";
+        assert!(e.text.contains(link), "{}", e.text);
+        assert!(!e.text.contains("?token="));
+        assert!(e.text.contains("as a developer"));
+        assert!(e.text.contains("Fri 11 Dec 2026, 12:00 (UTC)"));
+        assert!(!e.text.contains("cfpi_a+b"));
+        assert!(!params_of(&d).to_string().contains("cfpi_"));
+        let (title, body) = inbox_text(t, &params_of(&d));
+        assert_eq!(title, "Partner workspace invitation");
+        assert!(body.contains("as a developer"));
+    }
+
+    /// ADR 0075: the other partner notices render from ids, enums and counts, link to
+    /// their Partner Portal page and show only what the event may carry.
+    #[test]
+    fn partner_notices_link_to_their_portal_pages() {
+        let ticket = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+        type Case<'a> = (&'a str, BTreeMap<String, Value>, &'a str, Vec<&'a str>);
+        let cases: Vec<Case> = vec![
+            (
+                "partner.new_sign_in",
+                data(&[
+                    ("sessionId", json!(ticket)),
+                    ("signedInAt", json!("2026-12-04T11:59:30Z")),
+                ]),
+                "https://console.cfmeet.com/account/security",
+                vec!["Fri 4 Dec 2026, 11:59 (UTC)", "new device"],
+            ),
+            (
+                "partner.welcome",
+                data(&[("accountId", json!(ticket))]),
+                "https://console.cfmeet.com/",
+                vec!["first API call"],
+            ),
+            (
+                "partner.alert",
+                data(&[
+                    ("alertId", json!(ticket)),
+                    ("kind", json!("USAGE_PERCENT_OF_LIMIT")),
+                    ("organizationId", json!(ticket)),
+                    ("firedAt", json!("2026-12-04T11:55:00Z")),
+                    ("threshold", json!(80)),
+                ]),
+                "https://console.cfmeet.com/alerts",
+                vec!["80% of its limit", "Usage alert"],
+            ),
+            (
+                "partner.weekly_digest",
+                data(&[
+                    ("accountId", json!(ticket)),
+                    ("weekStart", json!("2026-11-30")),
+                    ("requests", json!(182340)),
+                    ("errors", json!(412)),
+                    ("credentialsExpiringSoon", json!(2)),
+                    ("workspaces", json!(3)),
+                ]),
+                "https://console.cfmeet.com/",
+                vec![
+                    "week starting 2026-11-30",
+                    "API requests: 182,340",
+                    "Errors: 412",
+                    "Partner API keys expiring soon: 2",
+                    "Partner workspaces: 3",
+                ],
+            ),
+            (
+                "partner.ticket_replied",
+                data(&[("ticketId", json!(ticket)), ("messageId", json!(ticket))]),
+                "https://console.cfmeet.com/support/7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+                vec!["CF Meet Support replied"],
+            ),
+            (
+                "partner.go_live",
+                data(&[
+                    ("requestId", json!(ticket)),
+                    ("projectId", json!(ticket)),
+                    ("decision", json!("NEEDS_INFO")),
+                    ("reason", json!("INCOMPLETE_APPLICATION")),
+                ]),
+                "https://console.cfmeet.com/go-live",
+                vec!["more information", "Reason: Incomplete application."],
+            ),
+        ];
+        for (t, d, link, shows) in cases {
+            let e = partner_render(t, &d, &partner_address()).unwrap();
+            assert!(e.text.contains(link), "{t}: {}", e.text);
+            for s in shows {
+                assert!(
+                    e.text.contains(s) || e.subject.contains(s),
+                    "{t} shows {s}: {}",
+                    e.text
+                );
+            }
+            assert_partner_email(&e);
+            let (title, body) = inbox_text(t, &params_of(&d));
+            assert_ne!(title, "Notification", "{t}");
+            assert!(!body.is_empty());
+        }
+        // The new sign-in shows the sealed client label when there is one.
+        let d = data(&[
+            ("sessionId", json!(ticket)),
+            ("signedInAt", json!("2026-12-04T11:59:30Z")),
+        ]);
+        let secrets = Secrets {
+            request_client: Some("Chrome on macOS".into()),
+            ..partner_address()
+        };
+        let e = partner_render("partner.new_sign_in", &d, &secrets).unwrap();
+        assert!(e.text.contains("(Chrome on macOS)"));
+        // Every decision and alert kind has its own words.
+        for decision in ["APPROVED", "REJECTED", "SUSPENDED", "NEEDS_INFO"] {
+            let d = data(&[("decision", json!(decision))]);
+            let e = partner_render("partner.go_live", &d, &partner_address()).unwrap();
+            assert!(!e.subject.ends_with("decided"), "{decision}");
+        }
+        for kind in cf_notification_client::PARTNER_ALERT_KINDS {
+            let (title, _) = partner_alert_words(Some(kind), Some(5));
+            assert_ne!(title, "Alert fired", "{kind}");
+        }
+        for role in cf_notification_client::PARTNER_ROLES {
+            assert!(partner_role_words(role).is_some(), "{role}");
+        }
+        assert_eq!(reason_words("not a code"), None);
+        assert_eq!(thousands(1234567), "1,234,567");
+        assert_eq!(thousands(12), "12");
+    }
+
+    /// ADR 0075: the existing developer notices say "partner" and open the Partner Portal.
+    #[test]
+    fn developer_notices_use_partner_wording() {
+        for (t, d) in [
+            ("developer.credential_expiring", data(&[])),
+            ("developer.credential_expired", data(&[])),
+            (
+                "developer.production_access",
+                data(&[("decision", json!("APPROVED"))]),
+            ),
+        ] {
+            let e = partner_render(t, &d, &Secrets::default()).unwrap();
+            assert!(e.subject.starts_with("CF Meet Partner Portal: "), "{t}");
+            assert!(e.text.contains("https://console.cfmeet.com/"), "{t}");
+            assert!(!e.text.contains("/developers"), "{t}");
+            assert!(!e.text.contains("Developer Console"), "{t}");
+            assert!(!e.text.contains("developer credential"), "{t}");
+        }
+        let (title, body) = inbox_text("developer.credential_expired", &json!({}));
+        assert_eq!(title, "Partner API key expired");
+        assert_eq!(body, "A partner API key expired.");
     }
 
     #[test]
@@ -1066,6 +1738,7 @@ mod tests {
             &Secrets::default(),
             Some(&m),
             "https://cfmeet.com",
+            PORTAL,
         )
         .unwrap();
         assert_eq!(
@@ -1170,6 +1843,7 @@ mod tests {
             &sign_in_secrets(),
             None,
             "https://app.cfmeet.com/",
+            PORTAL,
         )
         .unwrap();
         let link = "https://app.cfmeet.com/auth/magic?email=Ada%2Bcf%40Example.com&token=tok_0123456789abcdefghij";
@@ -1206,6 +1880,7 @@ mod tests {
             &sign_in_secrets(),
             None,
             "https://app.cfmeet.com",
+            PORTAL,
         )
         .unwrap();
         assert!(r.text.contains("Requested on 2026-11-17 12:00 (UTC)."));
@@ -1228,6 +1903,7 @@ mod tests {
                     &s,
                     None,
                     "https://cfmeet.com",
+                    PORTAL,
                 ),
                 Err(RenderError::SecretUnavailable),
                 "{missing}"
@@ -1245,6 +1921,7 @@ mod tests {
                     &Secrets::default(),
                     None,
                     "https://cfmeet.com",
+                    PORTAL,
                 ),
                 Err(RenderError::SecretUnavailable),
                 "{template}"
@@ -1272,6 +1949,7 @@ mod tests {
             &code,
             None,
             "https://cfmeet.com",
+            PORTAL,
         )
         .unwrap();
         let legacy = email_change_code_email("ada", "715302", "10 minutes");
@@ -1291,6 +1969,7 @@ mod tests {
                 &code,
                 None,
                 "https://cfmeet.com",
+                PORTAL,
             )
             .unwrap();
             let legacy = step_up_code_email("ada", "715302", "10 minutes", action);
@@ -1306,6 +1985,7 @@ mod tests {
                 &code,
                 None,
                 "https://cfmeet.com",
+                PORTAL,
             ),
             Err(RenderError::NoEmail)
         );
@@ -1372,7 +2052,7 @@ mod tests {
         let mut h = Sha256::new();
         let mut rendered = Vec::new();
         for (template, d, secrets) in &cases {
-            let r = render_email(template, d, &ada(), secrets, None, app_url).unwrap();
+            let r = render_email(template, d, &ada(), secrets, None, app_url, PORTAL).unwrap();
             for part in [&r.subject, &r.text, &r.html] {
                 h.update(part.as_bytes());
                 h.update([0u8]);
@@ -1421,6 +2101,7 @@ mod tests {
             &notice_secrets(),
             None,
             app_url,
+            PORTAL,
         )
         .unwrap();
         assert!(r.text.contains("Signed in on 2026-11-17 12:00 (UTC)."));
@@ -1443,7 +2124,8 @@ mod tests {
                 &ada(),
                 &Secrets::default(),
                 None,
-                app_url
+                app_url,
+                PORTAL
             ),
             Err(RenderError::SecretUnavailable)
         );
@@ -1460,7 +2142,8 @@ mod tests {
                     &ada(),
                     &secrets,
                     None,
-                    app_url
+                    app_url,
+                    PORTAL
                 ),
                 Err(RenderError::NoEmail),
                 "{side}"
@@ -1473,7 +2156,8 @@ mod tests {
                 &ada(),
                 &notice_secrets(),
                 None,
-                app_url
+                app_url,
+                PORTAL
             ),
             Err(RenderError::NoEmail)
         );

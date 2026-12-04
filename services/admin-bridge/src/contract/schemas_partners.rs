@@ -256,4 +256,70 @@ pub fn insert(m: &mut Map<String, Value>) {
         ),
     );
     m.insert("AppInstallPage".into(), page("AppInstall"));
+    // ADR 0075 Partner Portal: partner accounts (masked address only) and the support
+    // desk (ticket subjects and messages are partner-authored free text: PERSONAL).
+    let email_masked = json!({"type": "string", "maxLength": 120, "pattern": r"^(\*\*\*|[^@\s*]\*\*\*@[^@\s*.]\*\*\*(\.[^@\s*.]{1,63})?)$", "description": "A masked address (first character of the local part and of the domain label), never the address."});
+    m.insert(
+        "PartnerAccount".into(),
+        object(
+            "One Partner Portal account: masked address, company, country, state, active workspace memberships and live sessions. Never the address, a password or a session.",
+            json!({
+                "account_id": uuid, "email_masked": email_masked, "company_name": name(200),
+                "country": {"type": ["string", "null"], "pattern": "^[A-Z]{2}$"}, "state": {"enum": ["ACTIVE", "SUSPENDED", "CLOSED"]},
+                "workspaces": count, "active_sessions": count, "created_at": ts, "last_sign_in_at": nullable_ts,
+                "version": {"type": "integer", "minimum": 1}
+            }),
+        ),
+    );
+    m.insert("PartnerAccountPage".into(), page("PartnerAccount"));
+    m.insert(
+        "PartnerAccountSecurityEvent".into(),
+        object(
+            "One security event of a partner account (sign-in, password change, sign-out by HQ, suspension, ...). The client label is not relayed.",
+            json!({"event_id": uuid, "event_type": code, "occurred_at": ts}),
+        ),
+    );
+    m.insert(
+        "PartnerAccountSecurityEventPage".into(),
+        page("PartnerAccountSecurityEvent"),
+    );
+    let ticket = json!({
+        "ticket_id": uuid, "number": {"type": "string", "pattern": "^CFM-[0-9]{6,}$"}, "workspace_id": uuid,
+        "subject": name(200), "category": code, "priority": {"enum": ["LOW", "NORMAL", "HIGH", "URGENT"]},
+        "state": {"enum": ["OPEN", "WAITING_ON_PARTNER", "WAITING_ON_CF_MEET", "RESOLVED", "CLOSED"]},
+        "project_id": nullable_uuid, "environment_id": nullable_uuid,
+        "request_ref": {"type": ["string", "null"], "maxLength": 128},
+        "opened_by_kind": code, "opened_by_ref": uuid,
+        "created_at": ts, "updated_at": ts, "last_message_at": ts, "resolved_at": nullable_ts, "closed_at": nullable_ts,
+        "version": {"type": "integer", "minimum": 1}
+    });
+    m.insert(
+        "PartnerTicket".into(),
+        object(
+            "One partner support ticket. subject is partner-authored free text (PERSONAL). opened_by_ref is the opener's account id; request_ref the partner-supplied API request id.",
+            ticket.clone(),
+        ),
+    );
+    m.insert("PartnerTicketPage".into(), page("PartnerTicket"));
+    let mut detail = ticket.as_object().cloned().unwrap_or_default();
+    detail.insert(
+        "messages".into(),
+        json!({"type": "array", "maxItems": 100, "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["message_id", "author_kind", "author_ref", "text", "internal_note", "created_at"],
+            "properties": {
+                "message_id": uuid, "author_kind": code,
+                "author_ref": {"type": "string", "pattern": "^[A-Za-z0-9._:@-]{1,160}$"},
+                "text": {"type": "string", "maxLength": 10000},
+                "internal_note": {"type": "boolean"}, "created_at": ts
+            }}}),
+    );
+    detail.insert("messages_truncated".into(), json!({"type": "boolean"}));
+    m.insert(
+        "PartnerTicketDetail".into(),
+        object(
+            "One partner support ticket with its latest 100 messages, oldest first (messages_truncated: older ones exist). Message text is free text written by the partner or staff (PERSONAL); internal notes are staff-only. author_ref: partner:<account id>, user:<id>, hq:<staff> or operator:<name>. No address.",
+            Value::Object(detail),
+        ),
+    );
 }

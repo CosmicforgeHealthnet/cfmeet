@@ -39,7 +39,7 @@ Request pipeline (`src/http/ingress.rs`):
    The domain service keeps final resource authorization; its status and JSON are relayed.
 
 The gateway owns **no database** and no communications data. It enforces platform
-request quotas on platform-credential traffic, with limits from the Developer Console (`services/developer-platform`).
+request quotas on platform-credential traffic, with limits from the Developer Platform (`services/developer-platform`).
 With `API_GATEWAY_REDIS_URL` set, the counters are shared across instances in Redis;
 otherwise each instance counts on its own. Setting
 `API_GATEWAY_TOKEN_RATE_LIMIT_PER_MINUTE` adds a per-token ceiling on end-user and
@@ -50,7 +50,8 @@ Anonymous requests carry no token and are rate-limited by the services and the n
 edge. Flags default off:
 `API_GATEWAY_PUBLIC_ROUTING_ENABLED`, `API_GATEWAY_WEBSOCKETS_ENABLED`,
 `API_GATEWAY_USER_TOKENS_ENABLED`, `API_GATEWAY_ENVIRONMENT_ORIGINS_ENABLED`,
-`API_GATEWAY_OAUTH_ENABLED`.
+`API_GATEWAY_OAUTH_ENABLED`, `API_GATEWAY_PARTNER_ACCOUNTS_ENABLED`,
+`API_GATEWAY_REQUEST_LOGS_ENABLED`.
 
 Partner devices and websites ([ADR 0062](../../docs/decisions/0062-cf-meet-platform-build-users-tokens-devices.md),
 [build contract §9](../../docs/platform/build-internal-contracts.md)):
@@ -105,6 +106,42 @@ CF Meet Apps ([ADR 0064](../../docs/decisions/0064-cf-meet-apps-oauth-installs-d
   refresh tokens and any other bearer value are refused `401`. Anonymous bodies of any declared
   media type (JSON, `application/x-www-form-urlencoded`) are forwarded verbatim, bounded by
   `API_GATEWAY_MAX_BODY_BYTES`.
+
+Partner Portal ([ADR 0075](../../docs/platform/partner-portal-api.md), console.cfmeet.com):
+
+* **Partner accounts** (`API_GATEWAY_PARTNER_ACCOUNTS_ENABLED`, default off; off, the routes are
+  not in the table: NOT_FOUND exactly like an unknown route). `/v1/partner-auth/*` (email code,
+  sign-up, refresh, SSO, two-step) is ANONYMOUS and forwarded without a gateway token, like the
+  OAuth endpoints; sign-out (`forwardAuthorization`) transports exactly `Authorization: Bearer
+  cfps_…` and nothing else. `/v1/partner-account*` and the console additions (onboarding,
+  overview, usage series / endpoints, request logs, error groups, webhook health, alerts,
+  go-live prechecks / respond / timeline, SSO, domains, security policy, support tickets,
+  invitation resend) are DEVELOPER_SESSION: a `Bearer cfps_…` partner session is forwarded as
+  `X-CF-User-Session` exactly like a CF Meet session. `cfps_` on any other anonymous route is
+  dropped; `cfpr_` / `cfpsu_` / `cfpmf_` are never a bearer credential (401); no partner token
+  is ever a machine credential (never sent to Platform Access). `/v1/platform-status` and
+  `/v1/changelog` are anonymous; the Developer Platform's `Cache-Control` is relayed.
+* **Sign-in ceiling.** `/v1/partner-auth/*` is limited per client address
+  (`API_GATEWAY_PARTNER_AUTH_RATE_LIMIT_PER_MINUTE`, default 20; IPv6 per /64; counted in the
+  quota store): `429 RATE_LIMITED` with `Retry-After` and `x-cf-quota-level:
+  GATEWAY_CLIENT_ADDRESS`. The address is the TCP peer or, behind a proxy, the entry it writes
+  (`API_GATEWAY_CLIENT_IP_HEADER`, `API_GATEWAY_TRUSTED_PROXY_HOPS`) — never a visitor-supplied
+  value. Deployments behind nginx must set the header (otherwise every client shares nginx's
+  bucket).
+* **CORS.** `API_GATEWAY_PARTNER_PORTAL_ORIGINS` (default `https://console.cfmeet.com`) is
+  answered on `developer-platform` routes only (preflight and actual responses); the static
+  `API_GATEWAY_CORS_ALLOWED_ORIGINS` list is unchanged. `X-CF-SDK` is an allowed request
+  header and is forwarded upstream unchanged.
+* **Request logs** (`API_GATEWAY_REQUEST_LOGS_ENABLED`, default off, `src/request_logs.rs`): one
+  entry per proxied PLATFORM_CREDENTIAL / OAUTH_ACCESS_TOKEN / USER_TOKEN request (the
+  environment of the authority chain or verified token) and per DEVELOPER_SESSION request on a
+  route naming `{environmentId}` that the Developer Platform answered 2xx: request id, time,
+  environment, tenant (null for console requests), credential id, method, the ROUTE TEMPLATE,
+  operation id, status, latency, the validated `X-CF-SDK` (≤ 64 of `[A-Za-z0-9._/@+-]`) and the
+  upstream JSON `error.code` (≥ 400). Never a body, a raw path, a query or an address. Buffered
+  in memory (`API_GATEWAY_REQUEST_LOG_BUFFER`, drop-oldest, `/ready` reports buffered / dropped /
+  sent) and flushed every 5 s or per full batch of 500 to `POST
+  /internal/v1/gateway/request-logs` (permission `developer-request-log.ingest`).
 
 Documentation (`src/docs.rs`): `GET /openapi.json` and `GET /openapi/{domain}.json` serve the
 generated public bundles REDUCED to the operations this deployment routes (P11): families in

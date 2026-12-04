@@ -214,6 +214,10 @@ pub async fn operator_decide(
     } else if command.bridge_only() {
         return Err(ApiError(ErrorCode::InternalPermissionDenied));
     } else if command.needs_reviewer() {
+        // ADR 0075: app review decisions come only from HQ's verification flow.
+        if state.flags.hq_decisions_only {
+            return Err(ApiError(ErrorCode::PolicyViolation));
+        }
         // Named reviewers only (none named: no decision is possible).
         if !state.apps.reviewers.iter().any(|n| n == operator) {
             return Err(ApiError(ErrorCode::PolicyViolation));

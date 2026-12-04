@@ -47,7 +47,8 @@ pub fn case_id(kind: &str, id: Uuid) -> String {
 pub fn hq_state(kind: &str, source: &str) -> Option<&'static str> {
     Some(match (kind, source) {
         (PARTNER_GO_LIVE, "PRODUCTION_REQUESTED") | (APP_REVIEW, "SUBMITTED") => "OPEN",
-        (PARTNER_GO_LIVE, "UNDER_REVIEW") | (APP_REVIEW, "IN_REVIEW") => "CLAIMED",
+        // ADR 0075: waiting on the partner's answer is still HQ's claimed case.
+        (PARTNER_GO_LIVE, "UNDER_REVIEW" | "NEEDS_INFO") | (APP_REVIEW, "IN_REVIEW") => "CLAIMED",
         (PARTNER_GO_LIVE, "APPROVED" | "LIVE") | (APP_REVIEW, "APPROVED") => "APPROVED",
         (_, "REJECTED") => "REJECTED",
         (APP_REVIEW, "PUBLISHED") => "PUBLISHED",
@@ -167,6 +168,46 @@ pub async fn list(
     limit: Option<u64>,
     cursor: Option<&str>,
 ) -> Result<Value, ApiError> {
+    list_filtered(db, limit, cursor, None, None).await
+}
+
+/// The source states behind one of HQ's case states.
+fn source_states(hq: &str) -> Option<&'static [&'static str]> {
+    Some(match hq {
+        "OPEN" => &["PRODUCTION_REQUESTED", "SUBMITTED"],
+        "CLAIMED" => &["UNDER_REVIEW", "NEEDS_INFO", "IN_REVIEW"],
+        "APPROVED" => &["APPROVED", "LIVE"],
+        "REJECTED" => &["REJECTED"],
+        "PUBLISHED" => &["PUBLISHED"],
+        "SUSPENDED" => &["SUSPENDED"],
+        _ => return None,
+    })
+}
+
+/// ADR 0075: the queue filtered on the server by HQ state and / or kind
+/// (`?state=OPEN|CLAIMED|APPROVED|REJECTED|PUBLISHED|SUSPENDED&kind=PARTNER_GO_LIVE|APP_REVIEW`).
+pub async fn list_filtered(
+    db: &DatabaseConnection,
+    limit: Option<u64>,
+    cursor: Option<&str>,
+    state: Option<&str>,
+    kind_filter: Option<&str>,
+) -> Result<Value, ApiError> {
+    let states: Option<Vec<String>> = match state {
+        None => None,
+        Some(s) => Some(
+            source_states(s)
+                .ok_or(ApiError(ErrorCode::ValidationError))?
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+        ),
+    };
+    let kind_filter = match kind_filter {
+        None => None,
+        Some(k @ (PARTNER_GO_LIVE | APP_REVIEW)) => Some(k.to_string()),
+        Some(_) => return Err(ApiError(ErrorCode::ValidationError)),
+    };
     let limit = limit_of(limit)?;
     let after = match cursor {
         None => None,
@@ -182,10 +223,19 @@ pub async fn list(
                 "SELECT * FROM ({CASES_SQL}) c WHERE c.source_state <> 'CANCELLED' \
                  AND ($1::bigint IS NULL OR (floor(extract(epoch FROM c.updated_at) * 1000000)::bigint, c.kind, c.id) \
                       < ($1::bigint, $2::text, $3::uuid)) \
+                 AND ($5::text[] IS NULL OR c.source_state = ANY($5)) \
+                 AND ($6::text IS NULL OR c.kind = $6) \
                  ORDER BY floor(extract(epoch FROM c.updated_at) * 1000000)::bigint DESC, c.kind DESC, c.id DESC \
                  LIMIT $4"
             ),
-            vec![micros.into(), kind.into(), id.into(), ((limit + 1) as i64).into()],
+            vec![
+                micros.into(),
+                kind.into(),
+                id.into(),
+                ((limit + 1) as i64).into(),
+                states.into(),
+                kind_filter.into(),
+            ],
         ))
         .await?;
     let mut items = Vec::new();

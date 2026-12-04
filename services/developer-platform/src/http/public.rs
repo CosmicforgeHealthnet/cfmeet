@@ -65,6 +65,10 @@ pub fn routes() -> Router<AppState> {
             "/organizations/:organization_id/invitations/:invitation_id/revoke",
             post(revoke_invitation),
         )
+        .route(
+            "/organizations/:organization_id/invitations/:invitation_id/resend",
+            post(resend_invitation),
+        )
         .route("/invitations/accept", post(accept_invitation))
         .route(
             "/organizations/:organization_id/projects",
@@ -166,6 +170,19 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/production-access-requests/:request_id/cancel",
             post(cancel_production_request),
+        )
+        // ADR 0075: go-live through HQ verification.
+        .route(
+            "/production-access-requests/:request_id/respond",
+            post(respond_production_request),
+        )
+        .route(
+            "/production-access-requests/:request_id/timeline",
+            get(production_request_timeline),
+        )
+        .route(
+            "/projects/:project_id/production-access/prechecks",
+            get(production_prechecks),
         )
         .route(
             "/production-access-requests/:request_id/activate",
@@ -318,6 +335,9 @@ pub async fn require_gateway_caller(
         correlation_id: ctx.correlation_id().clone(),
         causation_id: Some(CausationId::of_request(ctx.request_id())),
     };
+    // ADR 0075 P5: the client address for a workspace's allowed IP ranges (first
+    // `X-Forwarded-For` hop, set by the gateway).
+    let client_ip = crate::partner::policy::client_ip(request.headers());
     let session = request
         .headers()
         .get(USER_SESSION_HEADER)
@@ -332,9 +352,39 @@ pub async fn require_gateway_caller(
         }
         let principal = match (session, ctx.delegated_platform_context().cloned()) {
             (Some(_), Some(_)) => return Err(ApiError(ErrorCode::AuthenticationRequired)),
+            // ADR 0075: a Partner Portal session is verified here; while partner accounts
+            // are off a `cfps_` token is just an unknown session.
+            (Some(token), None)
+                if state.partner.is_some()
+                    && token.starts_with(crate::partner::tokens::ACCESS_PREFIX) =>
+            {
+                match crate::partner::auth::verify_access(&state.db, &token).await? {
+                    Some(user) => Principal::Human(user.with_client_ip(client_ip)),
+                    None => return Err(ApiError(ErrorCode::AuthenticationRequired)),
+                }
+            }
             (Some(token), None) => {
                 match state.sessions.verify(&token, &context.correlation_id).await {
-                    Ok(SessionOutcome::Verified(user)) => Principal::Human(user),
+                    Ok(SessionOutcome::Verified(user)) => {
+                        // ADR 0075 P2: remember the verified email of a legacy CF Meet
+                        // member so the matching partner account can take over.
+                        if let (Some(p), Some(email)) =
+                            (state.partner.as_ref(), user.verified_email.as_deref())
+                        {
+                            if let Err(e) = crate::partner::legacy::record_seen(
+                                &state.db,
+                                &p.pepper,
+                                user.user_id,
+                                email,
+                                chrono::Utc::now(),
+                            )
+                            .await
+                            {
+                                tracing::warn!(error = ?e, "legacy member email not recorded");
+                            }
+                        }
+                        Principal::Human(user)
+                    }
                     Ok(SessionOutcome::Rejected) => {
                         return Err(ApiError(ErrorCode::AuthenticationRequired))
                     }
@@ -588,6 +638,16 @@ async fn revoke_invitation(
 ) -> ApiResult<Json<Value>> {
     Ok(Json(
         members::revoke_invitation(&s, &c, id, invitation).await?,
+    ))
+}
+
+async fn resend_invitation(
+    State(s): State<AppState>,
+    c: Caller,
+    Path((id, invitation)): Path<(Uuid, Uuid)>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        members::resend_invitation(&s, &c, id, invitation).await?,
     ))
 }
 
@@ -1500,4 +1560,39 @@ pub(crate) async fn live_credential(
         .platform_access
         .credential_allows(delegated, correlation, credential_id, &[])
         .await
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RespondBody {
+    message: String,
+}
+
+async fn respond_production_request(
+    State(s): State<AppState>,
+    c: Caller,
+    Path(id): Path<Uuid>,
+    Json(body): Json<RespondBody>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        crate::control::production::respond(&s, &c, id, &body.message).await?,
+    ))
+}
+
+async fn production_request_timeline(
+    State(s): State<AppState>,
+    c: Caller,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(
+        crate::control::production::timeline(&s, &c, id).await?,
+    ))
+}
+
+async fn production_prechecks(
+    State(s): State<AppState>,
+    c: Caller,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(crate::partner::golive::prechecks(&s, &c, id).await?))
 }

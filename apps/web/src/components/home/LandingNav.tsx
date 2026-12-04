@@ -12,7 +12,6 @@ import { accountSession } from "@/lib/auth/session";
 const links = [
   { label: "Product", href: "#product" },
   { label: "Organizations", href: "#organizations" },
-  { label: "Developers", href: "#developers" },
 ];
 
 export default function LandingNav() {

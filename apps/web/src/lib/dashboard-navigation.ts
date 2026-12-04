@@ -1,4 +1,4 @@
-import { Home, Video, CalendarDays, CalendarHeart, Phone, MessageSquare, Code2, Settings, Building2, Users, CircleDashed, UsersRound } from "lucide-react";
+import { Home, Video, CalendarDays, CalendarHeart, Phone, MessageSquare, Settings, Building2, Users, CircleDashed, UsersRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { WorkspaceAwareNavItem } from "@/lib/workspace/workspace-core";
 
@@ -24,6 +24,5 @@ export const dashboardNavigation: DashboardNavItem[] = [
   // Personal contacts (Communications Hub); the screen gates itself on Hub capabilities.
   { label: "Contacts", icon: Users, href: "/dashboard/contacts" },
   { label: "Organizations", icon: Building2, href: "/dashboard/organizations" },
-  { label: "Developers", icon: Code2, href: "/dashboard/developers" },
   { label: "Settings", icon: Settings, href: "/dashboard/settings" },
 ];

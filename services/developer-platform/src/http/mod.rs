@@ -5,8 +5,9 @@
 //! * `/internal/v1/**` — service-authenticated (every request is authenticated by
 //!   construction, unknown paths included): [`internal`].
 //!
-//! There is no customer-facing route: customers reach the Developer Platform only through
-//! the API Gateway. Extractor rejections are normalized to the error envelope.
+//! * `/v1/**` — the customer API, reached only through the API Gateway (signed hop),
+//!   plus the anonymous `/v1/oauth/*`, `/v1/app-directory*` and (ADR 0075)
+//!   `/v1/partner-auth/*` the gateway forwards without a caller. Extractor rejections are normalized to the error envelope.
 
 pub mod apps;
 pub mod error;
@@ -51,6 +52,16 @@ pub fn app(state: AppState) -> Router {
             public::routes()
                 .merge(public::build_routes(state.build))
                 .merge(apps::console_routes(state.build))
+                .merge(crate::partner::http::console_routes(
+                    state.partner.is_some(),
+                ))
+                .merge(crate::insights::http::console_routes(
+                    state.insights,
+                    state.partner.is_some(),
+                ))
+                .merge(crate::support_desk::http::console_routes(
+                    state.support_desk,
+                ))
                 .fallback(not_found)
                 .method_not_allowed_fallback(method_not_allowed),
         )
@@ -70,6 +81,11 @@ pub fn app(state: AppState) -> Router {
                 .merge(pricing::routes())
                 .merge(crate::webhooks::migration::http::routes())
                 .merge(apps::operator_routes(state.build))
+                .merge(crate::insights::http::internal_routes(state.insights))
+                .merge(crate::partner::operator::routes(state.partner.is_some()))
+                .merge(crate::support_desk::http::operator_routes(
+                    state.support_desk,
+                ))
                 .fallback(not_found)
                 .method_not_allowed_fallback(method_not_allowed),
         )
@@ -80,6 +96,8 @@ pub fn app(state: AppState) -> Router {
     // ADR 0064 / 0065: the anonymous `/v1/oauth/*` and `/v1/app-directory*` routes (only
     // registered while their flags are on).
     public
+        .merge(crate::partner::http::anonymous_routes(state.clone()))
+        .merge(crate::support_desk::http::anonymous_routes(state.clone()))
         .merge(apps::anonymous_routes(state))
         .merge(customer)
         .merge(internal)

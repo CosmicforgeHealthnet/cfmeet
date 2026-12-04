@@ -253,6 +253,10 @@ These are new staff tools for CF Meet's own chats, closing gap MSG-017.
 | Usage operations | R0 / R2 | Exists |
 | Support tier | R2 | Exists |
 | Incidents: list / record | R2 | New / Exists |
+| Partner Portal accounts (ADR 0075): search, read (masked address only), security events, new sign-ups | R1 | Exists (2.2.0) |
+| Partner account: suspend / restore / close (`partners.account.state.change`, TWO_PERSON); sign out everywhere (`partners.account.sign-out`) | R3 / R2 | Exists (2.2.0) |
+| Support desk (ADR 0075): tickets list / read (`partners.tickets.*`, PERSONAL: partner-authored subject and messages); reply or internal note, state change | R1 / R2 | Exists (2.2.0) |
+| Public status page incidents: record / update (`partners.status-incident.*`); changelog publish (`partners.changelog.publish`) | R2 | Exists (2.2.0) |
 
 ### 6.8 Identity (Platform Access)
 
@@ -298,6 +302,7 @@ Every product uses one shared case shape, so HQ's Verification page can show the
 |---|---|---|
 | Case list, detail and history | R1 | New view over existing data |
 | Partner go-live: claim / approve / reject / suspend | R4 | Exists. Replaces `DEVELOPER_PLATFORM_PRODUCTION_REVIEWERS` |
+| Partner go-live: ask the partner for more information (`verification.case.request-info`, ADR 0075; the case stays CLAIMED) | R2 | Exists (2.2.0) |
 | App review: claim / approve / reject / publish | R4 | Exists. Replaces `DEVELOPER_PLATFORM_APP_REVIEWERS` |
 | Business verification | R3 | Future |
 | Phone-number identity checks | R4 | Disabled while telecom is off |
@@ -464,6 +469,8 @@ Approvals are kept in `cfmeet-admin`, on the HQ side, following HQ's Section 11 
   - `app.review.changed.v1`
   - `incident.changed.v1`
   - `pricing.version.changed.v1`
+  - `partner.account.changed.v1`, `partner.ticket.changed.v1` (ADR 0075, contract 2.2.0)
+- Every adapter declares its fields (`event-adapters.v1.json`): the subject id under its own name (`case_id`, `workspace_id`, `app_id`, `account_id`, `ticket_id`, ...), `state`, `version` and `occurred_at`, each with the `hq.events.feed` item member it is read from.
 - The bridge deduplicates events, checks their versions, and quarantines unknown ones.
 - It keeps small summaries and an append-only feed for HQ:
   - `GET /hq/events` and `POST /hq/event-acknowledgements`;
@@ -574,6 +581,7 @@ Agreed with the `centralize-admin` session building `services/cfmeet-admin` (202
 | 1.8.0 (A2.5) | *recorded when A2.5 merges* | Meeting Service reads served: account search (email matched, never returned) and detail (email masked), sessions, devices, MFA status, security history; meeting spaces, meeting search and detail, live meetings, participants, conference audit. No address, token, session label, device key, MFA secret, IP address, location, content or media. Additive over 1.7.0 |
 | 1.9.0 (A2.6) | *recorded when A2.6 merges* | Messaging reads served: reports (list and detail with moderation actions), legal holds, exports, deletion requests, chat audit, emergency off-switches, incidents, failed messages (outbox dead letters), key-transparency status. Ids, categories, states, counts and times only: never message content, ciphertext, keys, report evidence, audit detail, payloads, export object keys or case references. `messaging.policy.read` stays blocked (per-environment free-form document; no environment selector). Additive over 1.8.0 |
 | 1.10.0 (A2.7) | *recorded when A2.7 merges* | Calling reads served, every one scoped to the request's tenant (a Platform Access tenant id; another tenant's data is never reached): calls (search, detail with participants by id), live calls, open abuse reports, block rules (a blocked contact only as present), limits, routing, enterprise and spend policies (bounded, `truncated`), recording and voicemail metadata, retention holds and incidents (tenant and platform), webhook sealing keys (counts), operator audit. Never a telephone number, SIP URI, display name, object key or key material. Additive over 1.9.0 |
+| 2.2.0 (ADR 0075 Partner Portal) | *recorded when merged* | Developer Platform: partner accounts (`partners.accounts.search` (x-contact-search) / `.read`, `partners.account-security-events.list`, `partners.sign-ups.list`; masked address only, R1), `partners.account.state.change` (R3, TWO_PERSON), `partners.account.sign-out` (R2); support desk `partners.tickets.list` / `.read` (PERSONAL), `partners.ticket.reply`, `partners.ticket.state.change` (R2); `partners.status-incident.record` / `.update`, `partners.changelog.publish` (R2); `verification.case.request-info` (R2). Event adapters gain `partner.account.changed.v1` and `partner.ticket.changed.v1`, and every adapter declares its fields. No new error code. Additive over 2.1.0 (§17.9) |
 | 1.14.0 (A7 / A8, bridge-local) | *recorded when merged* | Owner events and the HQ feed: `hq.events.feed`, `hq.events.ack`; feature switch-on requests and release history: `operations.activation.request` (R4, two people), `operations.activations.list`, `operations.releases.list` (§17.7). No new error code. Additive over 1.13.0 |
 
 HQ pins a merged commit on `main` (the branch CF Meet production deploys from) and recomputes `SHA256SUMS`. The running bridge reports the sha256 of its own `openapi.json` in `bridge.capabilities.read`; HQ trusts runtime states only when it equals the pinned hash.
@@ -583,7 +591,7 @@ HQ pins a merged commit on `main` (the branch CF Meet production deploys from) a
 | Topic | Workplan §3 | Agreed |
 |---|---|---|
 | Contract directory | `services/admin-bridge/docs/openapi/` | `services/admin-bridge/docs/contract/` |
-| Event registry file | `admin-events.v1.json` | `event-adapters.v1.json` (karryam adapter shape, one entry per source service: 13 entries) |
+| Event registry file | `admin-events.v1.json` | `event-adapters.v1.json` (karryam adapter shape, one entry per source service and type: 14 entries, each with declared fields) |
 | Query shapes | `BASE`, `SCOPED`, `SCOPED_WINDOW` | No `BASE`: every route is scoped. `SCOPED`, `SCOPED_PAGE`, `SCOPED_WINDOW`, `SCOPED_SEARCH`, exact order `market, organization, zone, tenant, purpose`, then `limit, cursor`, then `start, end` or `q` |
 | `zone_scopes`, `tenant_scopes` | optional | always present |
 | Clock skew | 300 s | ±30 s (HMAC timestamp and assertion times) |
@@ -711,3 +719,29 @@ Bridge-local; no new error code.
 - **`operations.incident.resolve`** (R2): routed by that id through the command core to Messaging's or Calling's incident resolve. The ledger target is the owner's incident (`messaging:incident:<uuid>`, `calling:incident:<tenant>:<uuid>`). `reason_code` is required (Messaging receives it; Calling keeps it in the bridge's record). A partner incident record, or any other owner, is `RESOURCE_NOT_FOUND`.
 - **`operations.switches.list`** (one bounded page): Messaging's kill switches (`messaging:<NAME>` globally, `messaging:<NAME>:<scope>` per environment; ENGAGED / RELEASED) and Notifications' routing modes (`notifications:<CATEGORY>:<CHANNEL>`; OFF / SHADOW / ACTIVE), with their versions. `PARTIAL` when one owner does not answer.
 - **`operations.switch.change`** (R3, TWO_PERSON): routed by that id through the command core with `messaging.switch.change` semantics (`engaged`, `expected_version` ≥ 0) or `notifications.routing.change` semantics (`mode`, `expected_version` ≥ 1). The target is the owner's switch at its scope (`messaging:switch:<NAME>:<scope>`, `notifications:routing:<CATEGORY>:<CHANNEL>`).
+
+### 17.9 Partner Portal controls (ADR 0075, contract 2.2.0)
+
+Every capability below is served from the Developer Platform's operator routes, behind `ADMIN_BRIDGE_MODULE_PARTNERS` (`ADMIN_BRIDGE_MODULE_VERIFICATION` for request-info) and, for commands, `ADMIN_BRIDGE_WRITES_ENABLED`. Commands run through the command core (§17.6) as owner-command rows: UUID `Idempotency-Key` = `operation_id`, `expected_version` where the subject is versioned.
+
+| Capability | Bridge route | Owner route | Risk / approval | Privacy |
+|---|---|---|---|---|
+| `partners.accounts.search` | `GET /partners/accounts` (SCOPED_SEARCH, x-contact-search) | `GET /internal/v1/operator/partner-accounts?q=&cursor=&limit=` | R1 | PERSONAL (masked address) |
+| `partners.accounts.read` | `GET /partners/accounts/{account_id}` | `GET …/partner-accounts/{id}` | R1 | PERSONAL (masked address) |
+| `partners.account-security-events.list` | `GET /partners/accounts/{account_id}/security-events` (SCOPED_PAGE, one bounded list) | `GET …/partner-accounts/{id}/security-events` | R1 | OPERATIONS_MINIMIZED (client label dropped) |
+| `partners.sign-ups.list` | `GET /partners/sign-ups` (SCOPED_WINDOW → `from` / `to`) | `GET …/partner-sign-ups` | R1 | PERSONAL (masked address) |
+| `partners.account.state.change` | `POST /partners/accounts/{account_id}/state` `{state: SUSPENDED\|ACTIVE\|CLOSED, reason_code, expected_version}` | `POST …/partner-accounts/{id}/state` | R3, TWO_PERSON | INTERNAL |
+| `partners.account.sign-out` | `POST /partners/accounts/{account_id}/sign-out` (unversioned) | `POST …/partner-accounts/{id}/sign-out` | R2 | INTERNAL |
+| `partners.tickets.list` | `GET /partners/tickets` (SCOPED_PAGE) | `GET …/support-tickets?limit=&cursor=` | R1 | PERSONAL (subject) |
+| `partners.tickets.read` | `GET /partners/tickets/{ticket_id}` | `GET …/support-tickets/{id}` | R1 | PERSONAL (subject, latest 100 messages, internal notes) |
+| `partners.ticket.reply` | `POST /partners/tickets/{ticket_id}/reply` `{text, internal_note?, expected_version}` | `POST …/support-tickets/{id}/reply` | R2 | PERSONAL |
+| `partners.ticket.state.change` | `POST /partners/tickets/{ticket_id}/state` `{state, reason_code, expected_version}` | `POST …/support-tickets/{id}/state` | R2 | PERSONAL |
+| `partners.status-incident.record` | `POST /partners/status-incidents` `{title, impact, status?, components?, reference?, started_at?}` (unversioned; the key is the incident id) | `POST …/platform-incidents` | R2 | PUBLIC |
+| `partners.status-incident.update` | `POST /partners/status-incidents/{incident_id}` `{title?, impact?, status?, components?, reference?, expected_version}` | `POST …/platform-incidents/{id}` | R2 | PUBLIC |
+| `partners.changelog.publish` | `POST /partners/changelog` `{kind, title, text, published_at?}` (unversioned; immutable entries) | `POST …/changelog` | R2 | PUBLIC |
+| `verification.case.request-info` | `POST /verification/cases/{case_id}/request-info` `{note, reason_code?, expected_version}` (PARTNER_GO_LIVE only) | `POST …/production-access-requests/{id}/request-info` | R2 | INTERNAL |
+
+- No schema carries an address: accounts relay the owner's `email_masked` (a value in another shape is fully masked; an unmasked one fails the answer). A search term with `@` is matched by the owner's keyed digest.
+- Ticket subjects and message text are free text written by partners or staff: relayed only by the ticket reads, classified PERSONAL; a ticket read carries its latest 100 messages (`messages_truncated`).
+- Events: `partner.account.changed.v1` (`account_id`, `state`, `version`, `occurred_at`) and `partner.ticket.changed.v1` (`ticket_id`, `state`, `version`, `occurred_at`) from the Developer Platform; the feed check is widened by migration `m20261204_000001_admin_partner_portal_events`. The owner event body is closed (§17.7), so a ticket's tenant, priority and category (kept in the owner's outbox) are not relayed until the body gains a declared-fields member.
+- `verification.cases.list` keeps its SCOPED_PAGE shape: the owner's new `state` / `kind` filters are not exposed (a query shape is frozen; it needs a new capability or a major version agreed with HQ).

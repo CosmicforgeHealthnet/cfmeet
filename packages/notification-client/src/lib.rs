@@ -3,7 +3,7 @@
 //!
 //! Keeps every producer integration identical:
 //!
-//! * [`catalogue`] — the closed catalogue of the 51 inbound event types and the control
+//! * [`catalogue`] — the closed catalogue of the 59 inbound event types and the control
 //!   event (mirrors `x-cfmeet-catalogue` in `cfmeet.notifications.event`);
 //! * [`envelope`] — the `cfmeet.notifications.event` v1 builder and validator (forbidden
 //!   data keys, sealed allowance, legacy idempotency-key formats, CRITICAL rules, size);
@@ -23,8 +23,8 @@ pub mod seal;
 
 pub use catalogue::{
     parse_platform_principal, platform_principal_ref, spec, EventSpec, Lane, LegacyKey, Priority,
-    Producer, RecipientKind, CATALOGUE, CONTROL_EVENT, EMAIL_CHANGED_SIDES, PARTNER_EVENT_TYPES,
-    STEP_UP_PURPOSES,
+    Producer, RecipientKind, CATALOGUE, CONTROL_EVENT, EMAIL_CHANGED_SIDES, PARTNER_ALERT_KINDS,
+    PARTNER_EVENT_TYPES, PARTNER_GO_LIVE_DECISIONS, PARTNER_ROLES, STEP_UP_PURPOSES,
 };
 pub use envelope::{validate, Envelope, EnvelopeBuilder, EnvelopeError};
 pub use routing::{decide, Decision, Route, RouteRef, RoutingMode, RoutingState, ROUTING_PROTOCOL};

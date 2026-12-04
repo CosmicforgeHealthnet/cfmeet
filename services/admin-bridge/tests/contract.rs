@@ -288,6 +288,20 @@ fn served_capabilities_are_exactly_the_ones_built() {
             "partners.support-tier.change",
             "partners.incidents.list",
             "partners.incident.record",
+            // ADR 0075 Partner Portal.
+            "partners.accounts.search",
+            "partners.accounts.read",
+            "partners.account-security-events.list",
+            "partners.sign-ups.list",
+            "partners.account.state.change",
+            "partners.account.sign-out",
+            "partners.tickets.list",
+            "partners.tickets.read",
+            "partners.ticket.reply",
+            "partners.ticket.state.change",
+            "partners.status-incident.record",
+            "partners.status-incident.update",
+            "partners.changelog.publish",
             "identity.tenants.list",
             "identity.applications.list",
             "identity.environments.list",
@@ -321,6 +335,7 @@ fn served_capabilities_are_exactly_the_ones_built() {
             "verification.cases.read",
             "verification.case-history.list",
             "verification.case.claim",
+            "verification.case.request-info",
             "verification.partner-go-live.approve",
             "verification.partner-go-live.reject",
             "verification.partner-go-live.suspend",
@@ -603,7 +618,7 @@ fn datasets_and_event_adapters_are_as_agreed_with_hq() {
             "cfmeet.operations_health",
         ]
     );
-    assert_eq!(ADAPTERS.len(), 12);
+    assert_eq!(ADAPTERS.len(), 14);
     let mut keys = HashSet::new();
     for a in ADAPTERS {
         assert!(keys.insert((a.source, a.export_type)), "duplicate adapter");
@@ -613,6 +628,23 @@ fn datasets_and_event_adapters_are_as_agreed_with_hq() {
     // Notifications has no incident entity (agreed with HQ).
     assert_eq!(count("incident.changed.v1"), 4);
     assert_eq!(count("pricing.version.changed.v1"), 1);
+    assert_eq!(count("partner.account.changed.v1"), 1);
+    assert_eq!(count("partner.ticket.changed.v1"), 1);
+    // HQ quarantines an adapter without declared fields: every one names its subject id,
+    // state, version and time, read from the feed item.
+    let doc = rendered("event-adapters.v1.json");
+    for a in doc["adapters"].as_array().unwrap() {
+        let fields = a["fields"].as_object().unwrap();
+        assert_eq!(fields.len(), 4, "{a}");
+        for (name, from) in [
+            ("state", "state"),
+            ("version", "version"),
+            ("occurred_at", "occurred_at"),
+        ] {
+            assert_eq!(fields[name]["source"], from, "{a}");
+        }
+        assert!(fields.values().any(|f| f["source"] == "subject.id"), "{a}");
+    }
 }
 
 #[test]
@@ -955,6 +987,7 @@ fn contact_searches_are_flagged_in_openapi() {
             "identity.partner-users.list",
             "identity.records.list",
             "notifications.suppressions.list",
+            "partners.accounts.search",
             "partners.users.list"
         ]
     );

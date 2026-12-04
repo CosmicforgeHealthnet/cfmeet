@@ -60,6 +60,13 @@ pub struct AppState {
     /// ADR 0068 A7: owner events to the admin bridge (on only with
     /// `CF_ADMIN_BRIDGE_BASE_URL`; off: nothing is stored).
     pub bridge_events: BridgeEvents,
+    /// ADR 0075: Partner Portal accounts (`None`: off; partner routes 404, `cfps_` refused).
+    pub partner: Option<crate::partner::PartnerAccounts>,
+    /// ADR 0075 P4 (`DEVELOPER_PLATFORM_INSIGHTS_ENABLED`): request logs, dashboard data,
+    /// alerts and portal notifications (off: their routes are 404).
+    pub insights: bool,
+    /// ADR 0075 P6: support tickets, platform status and changelog (default off: 404).
+    pub support_desk: crate::support_desk::SupportDesk,
 }
 
 impl AppState {
@@ -81,13 +88,34 @@ impl AppState {
             apps: Arc::new(AppSettings::default()),
             owner_delivery: None,
             bridge_events: BridgeEvents::OFF,
+            partner: None,
+            insights: false,
+            support_desk: crate::support_desk::SupportDesk::default(),
         }
+    }
+
+    /// ADR 0075 P6: the support desk flags.
+    pub fn with_support_desk(mut self, desk: crate::support_desk::SupportDesk) -> Self {
+        self.support_desk = desk;
+        self
     }
 
     /// ADR 0068 A4: owner-delivered secrets (only with `CF_NOTIFICATIONS_BASE_URL` and
     /// `CF_NOTIFICATIONS_SEALING_KEY`).
     pub fn with_bridge_events(mut self, events: BridgeEvents) -> Self {
         self.bridge_events = events;
+        self
+    }
+
+    /// ADR 0075 P4: dashboard data and automations on.
+    pub fn with_insights(mut self, enabled: bool) -> Self {
+        self.insights = enabled;
+        self
+    }
+
+    /// ADR 0075: partner accounts on.
+    pub fn with_partner(mut self, partner: crate::partner::PartnerAccounts) -> Self {
+        self.partner = Some(partner);
         self
     }
 

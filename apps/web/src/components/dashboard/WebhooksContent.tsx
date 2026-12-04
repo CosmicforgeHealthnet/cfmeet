@@ -12,7 +12,7 @@ import LegacyDeprecationNotice from "./LegacyDeprecationNotice";
 /**
  * Legacy meeting webhooks (deprecated, PLT-003): stored by the meeting service but never
  * delivered. Read-only list plus delete (the migration's clean-up step); new subscriptions
- * are Developer Platform webhooks in the developer console (`/developers/webhooks`).
+ * are signed webhooks in the CF Meet Partner Portal (https://console.cfmeet.com).
  */
 export default function WebhooksContent() {
   const { data: webhooks, isLoading, isError } = useWebhooks();

@@ -77,6 +77,11 @@ impl MigratorTrait for GapClosureMigrator {
             Box::new(gap::m20261211_000006_pricing::Migration),
             Box::new(gap::m20261212_000007_owner_deliveries::Migration),
             Box::new(gap::m20261213_000008_bridge_events::Migration),
+            Box::new(gap::m20261214_000009_partner_accounts::Migration),
+            Box::new(gap::m20261215_000010_partner_insights::Migration),
+            Box::new(gap::m20261216_000011_partner_support::Migration),
+            Box::new(gap::m20261217_000012_partner_go_live::Migration),
+            Box::new(gap::m20261218_000013_partner_security::Migration),
         ]
     }
 

@@ -74,11 +74,6 @@ function resolveResource(segments: string[]) {
     const definition = callingResourceRoutes[base];
     if (definition && segments.length === 3) return { definition, detailId: segments[2] };
   }
-  if (segments.length >= 3 && segments[0] === "developers") {
-    const base = segments.slice(0, 2).join("/");
-    const definition = callingResourceRoutes[base];
-    if (definition && segments.length === 3) return { definition, detailId: segments[2] };
-  }
   if (segments.length >= 2 && segments[0] === "enterprise") {
     const base = segments.slice(0, 2).join("/");
     const definition = callingResourceRoutes[base];
@@ -102,9 +97,6 @@ export default async function CallingSubPage({ params }: { params: Promise<{ seg
     { label: "Protected contacts", href: "/calling/privacy/contacts" },
   ]} />;
   if (route === "support") return <SupportPage />;
-  if (route === "developers") return <ResourceLanding title="Developer tools" description="Configure scoped Calling API webhook subscriptions and review delivery history." links={[
-    { label: "Webhooks", href: "/calling/developers/webhooks" },
-  ]} />;
   if (segments.length === 1) return <CallsContent initialCallId={segments[0]} />;
 
   const resource = resolveResource(segments);

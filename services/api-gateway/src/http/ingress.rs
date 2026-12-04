@@ -71,11 +71,29 @@
 //!    final resource authorization; its status, allow-listed headers and body (streamed)
 //!    are relayed.
 //!
+//!    Partner Portal (ADR 0075): a `Bearer cfps_…` partner session is transported as the
+//!    session on DEVELOPER_SESSION routes exactly like a CF Meet session (the Developer
+//!    Platform verifies it) and, on the anonymous sign-out route (`forwardAuthorization`),
+//!    as `Authorization`; it is dropped (never transported) on any other anonymous route
+//!    and refused elsewhere. Refresh (`cfpr_`), sign-up (`cfpsu_`) and two-step (`cfpmf_`)
+//!    tokens are never a bearer credential (401 everywhere) and none of these is ever a
+//!    machine credential. `/v1/partner-auth/*` is limited per client address
+//!    (`API_GATEWAY_PARTNER_AUTH_RATE_LIMIT_PER_MINUTE`, `429 RATE_LIMITED` with
+//!    `Retry-After`); the address is the TCP peer or the entry the trusted proxy wrote
+//!    (`API_GATEWAY_CLIENT_IP_HEADER`), never a visitor-supplied header.
+//! 6. Request logs (ADR 0075, `API_GATEWAY_REQUEST_LOGS_ENABLED`): one entry per proxied
+//!    request that resolved to an environment ([`crate::request_logs`]).
+//!
 //! Logs carry the route id and ids, never a credential, token, body or header value.
+
+use std::{
+    net::{IpAddr, SocketAddr},
+    time::Instant,
+};
 
 use axum::{
     body::{to_bytes, Body},
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, Method},
     response::{IntoResponse, Response},
 };
@@ -93,7 +111,8 @@ use crate::{
     },
     identity::{AuthenticatedCustomer, Authentication, CredentialKind},
     quota::{token_bucket, Decision, TokenDecision, Window},
-    routing::{AuthMode, Lookup, Protocol, RouteMatch},
+    request_logs::{error_code, sdk_header, RequestLogRecord},
+    routing::{is_partner_auth_route, path_param, AuthMode, Lookup, Protocol, RouteMatch},
     state::AppState,
     user_tokens::{unix_now, UserTokenError, USER_TOKEN_PREFIX},
 };
@@ -105,6 +124,24 @@ pub const SIGNALING_CREDENTIAL_PREFIX: &str = "cfsig_";
 pub const OAUTH_ACCESS_PREFIX: &str = "cfoa_";
 pub const OAUTH_BOT_PREFIX: &str = "cfob_";
 pub const OAUTH_REFRESH_PREFIX: &str = "cfor_";
+/// Partner Portal tokens (ADR 0075): the access token is the console session; refresh,
+/// sign-up and two-step tokens travel only in request bodies.
+pub const PARTNER_SESSION_PREFIX: &str = "cfps_";
+pub const PARTNER_REFRESH_PREFIX: &str = "cfpr_";
+pub const PARTNER_SIGN_UP_PREFIX: &str = "cfpsu_";
+pub const PARTNER_MFA_PREFIX: &str = "cfpmf_";
+
+/// A Partner Portal token that is never a request credential (`cfpr_`, `cfpsu_`,
+/// `cfpmf_`).
+pub fn is_partner_body_token(token: &str) -> bool {
+    [
+        PARTNER_REFRESH_PREFIX,
+        PARTNER_SIGN_UP_PREFIX,
+        PARTNER_MFA_PREFIX,
+    ]
+    .iter()
+    .any(|p| token.starts_with(p))
+}
 
 /// The OAuth credential kind a presented token claims by its prefix (`None`: not an
 /// OAuth access or bot token).
@@ -213,6 +250,29 @@ pub fn select_mode(
 ) -> Result<AuthMode, ApiError> {
     let d = route.definition;
     match auth {
+        // Never a bearer credential, never transported (ADR 0075).
+        Some(p) if is_partner_body_token(&p.token) => {
+            Err(ApiError::Code(ErrorCode::AuthenticationFailed))
+        }
+        Some(p) if p.token.starts_with(PARTNER_SESSION_PREFIX) => {
+            if !p.scheme.eq_ignore_ascii_case("bearer") {
+                Err(ApiError::Code(ErrorCode::AuthenticationFailed))
+            } else if d.forward_authorization
+                && d.allows(AuthMode::Anonymous)
+                && is_partner_auth_route(d)
+            {
+                // Partner sign-out: the Developer Platform verifies the session itself.
+                Ok(AuthMode::Anonymous)
+            } else if d.allows(AuthMode::DeveloperSession) {
+                Ok(AuthMode::DeveloperSession)
+            } else if d.auth == [AuthMode::Anonymous] {
+                // A signed-in Partner Portal calling an anonymous route (status,
+                // changelog, sign-in): the session is dropped, never transported.
+                Ok(AuthMode::Anonymous)
+            } else {
+                Err(ApiError::Code(ErrorCode::AuthenticationFailed))
+            }
+        }
         Some(p) if oauth && is_oauth_token(&p.token) => {
             if !p.scheme.eq_ignore_ascii_case("bearer") || oauth_token_kind(&p.token).is_none() {
                 // A refresh token is never a request credential (and an OAuth token
@@ -220,7 +280,10 @@ pub fn select_mode(
                 Err(ApiError::Code(ErrorCode::AuthenticationFailed))
             } else if d.allows(AuthMode::OauthAccessToken) {
                 Ok(AuthMode::OauthAccessToken)
-            } else if d.forward_authorization && d.allows(AuthMode::Anonymous) {
+            } else if d.forward_authorization
+                && d.allows(AuthMode::Anonymous)
+                && !is_partner_auth_route(d)
+            {
                 // Dedicated pass-through (OAuth userinfo): the Developer Console
                 // introspects the token itself.
                 Ok(AuthMode::Anonymous)
@@ -269,7 +332,8 @@ pub fn select_mode(
             if oauth
                 && p.scheme.eq_ignore_ascii_case("basic")
                 && d.forward_authorization
-                && d.allows(AuthMode::Anonymous) =>
+                && d.allows(AuthMode::Anonymous)
+                && !is_partner_auth_route(d) =>
         {
             Ok(AuthMode::Anonymous)
         }
@@ -320,6 +384,8 @@ pub async fn ingress(State(state): State<AppState>, request: Request) -> Respons
 }
 
 async fn handle(state: AppState, request: Request, context: RequestContext) -> Response {
+    let started = Instant::now();
+    let occurred_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let (parts, body) = request.into_parts();
     let path = parts.uri.path().to_string();
     let route = match state.routes.lookup(&parts.method, &path) {
@@ -347,6 +413,12 @@ async fn handle(state: AppState, request: Request, context: RequestContext) -> R
         tracing::warn!(route = %route_id, "client presented a service token at the ingress");
         return ApiError::Code(ErrorCode::AuthenticationFailed).into_response();
     }
+    if is_partner_auth_route(route.definition) {
+        if let Some(refused) = partner_auth_ceiling(&state, &parts).await {
+            tracing::info!(route = %route_id, "partner sign-in client address ceiling exceeded");
+            return refused;
+        }
+    }
     let stripped = stripped_authority_headers(&parts.headers);
     if !stripped.is_empty() {
         tracing::info!(route = %route_id, headers = ?stripped, "client authority headers dropped");
@@ -365,9 +437,13 @@ async fn handle(state: AppState, request: Request, context: RequestContext) -> R
         Ok(m) => m,
         Err(e) => return e.into_response(),
     };
+    let mut user_token = None;
     let partner_environment = if mode == AuthMode::UserToken {
         match verify_user_token(&state, auth.as_ref(), &route_id).await {
-            Ok(environment) => Some(environment),
+            Ok((environment, tenant)) => {
+                user_token = Some((environment, tenant));
+                Some(environment)
+            }
             Err(e) => return e.into_response(),
         }
     } else if state.origin_index().is_some() && parts.headers.contains_key(header::ORIGIN) {
@@ -375,7 +451,12 @@ async fn handle(state: AppState, request: Request, context: RequestContext) -> R
     } else {
         None
     };
-    let mut response = dispatch(&state, &context, &route, parts, body, auth, mode).await;
+    let log = LogContext {
+        started,
+        occurred_at,
+        user_token,
+    };
+    let mut response = dispatch(&state, &context, &route, parts, body, auth, mode, log).await;
     if let Some(environment) = partner_environment {
         response
             .extensions_mut()
@@ -384,19 +465,20 @@ async fn handle(state: AppState, request: Request, context: RequestContext) -> R
     response
 }
 
-/// USER_TOKEN: the stateless pre-check (the token is never logged).
+/// USER_TOKEN: the stateless pre-check (the token is never logged). Returns the verified
+/// environment and tenant.
 async fn verify_user_token(
     state: &AppState,
     auth: Option<&Presented>,
     route_id: &str,
-) -> Result<uuid::Uuid, ApiError> {
+) -> Result<(uuid::Uuid, uuid::Uuid), ApiError> {
     let Some(verifier) = state.user_token_verifier() else {
         tracing::warn!(route = route_id, "user tokens enabled without a verifier");
         return Err(ApiError::Code(ErrorCode::ServiceUnavailable));
     };
     let token = auth.map(|a| a.token.as_str()).unwrap_or_default();
     match verifier.verify(token, unix_now()).await {
-        Ok(verified) => Ok(verified.environment_id),
+        Ok(verified) => Ok((verified.environment_id, verified.tenant_id)),
         Err(UserTokenError::KeysUnavailable) => {
             tracing::warn!(
                 route = route_id,
@@ -438,7 +520,16 @@ pub fn unverified_environment(mode: AuthMode, auth: Option<&Presented>) -> Optio
     uuid::Uuid::parse_str(claims.get(claim)?.as_str()?).ok()
 }
 
+/// What the request log needs from the start of the pipeline.
+struct LogContext {
+    started: Instant,
+    occurred_at: String,
+    /// USER_TOKEN: the verified `(environment, tenant)`.
+    user_token: Option<(uuid::Uuid, uuid::Uuid)>,
+}
+
 /// Everything after authentication-mode selection (and the user-token pre-check).
+#[allow(clippy::too_many_arguments)]
 async fn dispatch(
     state: &AppState,
     context: &RequestContext,
@@ -447,6 +538,7 @@ async fn dispatch(
     body: Body,
     auth: Option<Presented>,
     mode: AuthMode,
+    log: LogContext,
 ) -> Response {
     let route_id = route.definition.id.clone();
     if let Some(refused) = token_ceiling(state, mode, auth.as_ref(), &parts.headers).await {
@@ -555,7 +647,28 @@ async fn dispatch(
         )),
         _ => None,
     };
+    let credential_identity = match &forward {
+        Forward::Credential(customer) => Some((
+            customer.environment_id,
+            customer.tenant_id,
+            customer.credential_id,
+        )),
+        _ => None,
+    };
     let mut response = forward_rest(state, context, route, &parts, bytes, forward).await;
+    if let Some(buffer) = state.request_log_buffer() {
+        response = record_request(
+            buffer,
+            context,
+            route,
+            &parts,
+            mode,
+            credential_identity,
+            &log,
+            response,
+        )
+        .await;
+    }
     // Normalized API_OPERATION usage after final response classification (credential
     // requests: the application environment is known).
     if let (Some((environment, subject, kind)), Some(engine)) =
@@ -760,6 +873,18 @@ pub fn forwarded_headers(
         // The dedicated OAuth pass-through ([`RouteDefinition::forward_authorization`]):
         // only an OAuth access / bot bearer token or OAuth client credentials (Basic),
         // only on the marked route.
+        // ADR 0075: on the partner sign-in family (sign-out) only a `cfps_` bearer token.
+        Some(AuthMode::Anonymous)
+            if route.definition.forward_authorization
+                && is_partner_auth_route(route.definition) =>
+        {
+            if let Some(a) = auth.filter(|a| {
+                a.scheme.eq_ignore_ascii_case("bearer")
+                    && a.token.starts_with(PARTNER_SESSION_PREFIX)
+            }) {
+                out.insert(header::AUTHORIZATION, a.raw.clone());
+            }
+        }
         Some(AuthMode::Anonymous) if route.definition.forward_authorization => {
             if let Some(a) = auth.filter(|a| {
                 (a.scheme.eq_ignore_ascii_case("bearer") && oauth_token_kind(&a.token).is_some())
@@ -771,6 +896,195 @@ pub fn forwarded_headers(
         _ => {}
     }
     out
+}
+
+/// The client address of a request: the entry the trusted proxy wrote into
+/// `API_GATEWAY_CLIENT_IP_HEADER` (that many places from the right; normalized), or —
+/// without a configured header — the TCP peer address. Never a visitor-supplied value.
+pub fn client_address(state: &AppState, parts: &Parts) -> Option<IpAddr> {
+    match &state.client_address.header {
+        Some(name) => {
+            // Several header lines are one list (RFC 9110 5.3): the proxy's line is last.
+            let mut entries: Vec<&str> = Vec::new();
+            for value in parts.headers.get_all(name) {
+                entries.extend(value.to_str().ok()?.split(','));
+            }
+            let index = entries
+                .len()
+                .checked_sub(state.client_address.trusted_proxy_hops)?;
+            parse_client_address(entries[index])
+        }
+        None => parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip()),
+    }
+    .map(|ip| match ip {
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map(IpAddr::V4)
+            .unwrap_or(IpAddr::V6(v6)),
+        v4 => v4,
+    })
+}
+
+/// One forwarded-header entry as an IP address (`203.0.113.7`, `203.0.113.7:4711`,
+/// `[2001:db8::1]`, `"[2001:db8::1]:4711"`), or `None`.
+fn parse_client_address(entry: &str) -> Option<IpAddr> {
+    let raw = entry.trim().trim_matches('"');
+    if raw.is_empty() || raw.len() > 64 {
+        return None;
+    }
+    raw.parse::<IpAddr>()
+        .ok()
+        .or_else(|| raw.parse::<SocketAddr>().ok().map(|a| a.ip()))
+        .or_else(|| {
+            raw.strip_prefix('[')
+                .and_then(|r| r.strip_suffix(']'))
+                .and_then(|r| r.parse::<IpAddr>().ok())
+        })
+}
+
+/// The rate-limit bucket of a client address: the IPv4 address, or the /64 of an IPv6
+/// address (one subscriber), as an opaque digest.
+pub fn client_bucket(ip: IpAddr) -> String {
+    let key = match ip {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => {
+            let s = v6.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+    };
+    token_bucket(&key)
+}
+
+/// ADR 0075: the per-client-address ceiling of `/v1/partner-auth/*` (`None`: allowed,
+/// off, or no client address could be determined — the Developer Platform still limits
+/// per email and per challenge).
+async fn partner_auth_ceiling(state: &AppState, parts: &Parts) -> Option<Response> {
+    let per_minute = state.partner_auth_rate_limit_per_minute;
+    let engine = state.quota.as_ref().filter(|_| per_minute > 0)?;
+    let Some(address) = client_address(state, parts) else {
+        tracing::debug!("partner sign-in: no client address; per-address ceiling not applied");
+        return None;
+    };
+    match engine
+        .check_token("PARTNER_AUTH", &client_bucket(address), per_minute)
+        .await
+    {
+        TokenDecision::Allowed { .. } => None,
+        TokenDecision::Exceeded {
+            retry_after_seconds,
+        } => {
+            let mut r = ApiError::RateLimited {
+                retry_after_seconds,
+            }
+            .into_response();
+            r.headers_mut().insert(
+                "x-cf-quota-window",
+                HeaderValue::from_static("requests-per-minute"),
+            );
+            r.headers_mut().insert(
+                "x-cf-quota-level",
+                HeaderValue::from_static("GATEWAY_CLIENT_ADDRESS"),
+            );
+            Some(r)
+        }
+    }
+}
+
+/// Largest upstream error body read for its `error.code` (the body is relayed either way).
+const ERROR_BODY_LIMIT: u64 = 64 * 1024;
+
+/// Records the request log entry of a proxied request that resolved to an environment
+/// (see [`crate::request_logs`]) and returns the response unchanged (an upstream JSON
+/// error body of known, bounded length is read for its `error.code` and relayed as is).
+#[allow(clippy::too_many_arguments)]
+async fn record_request(
+    buffer: &crate::request_logs::RequestLogBuffer,
+    context: &RequestContext,
+    route: &RouteMatch<'_>,
+    parts: &Parts,
+    mode: AuthMode,
+    credential: Option<(uuid::Uuid, uuid::Uuid, uuid::Uuid)>,
+    log: &LogContext,
+    response: Response,
+) -> Response {
+    let status = response.status().as_u16();
+    let definition = route.definition;
+    let (environment, tenant, credential_id) = match (mode, credential, log.user_token) {
+        (AuthMode::PlatformCredential | AuthMode::OauthAccessToken, Some((e, t, c)), _) => {
+            (e, Some(t), Some(c))
+        }
+        (AuthMode::UserToken, _, Some((e, t))) => (e, Some(t), None),
+        // Console requests: only an environment the Developer Platform just authorized
+        // the member for (2xx on a route naming it).
+        (AuthMode::DeveloperSession, _, _) if (200..300).contains(&status) => {
+            match path_param(&definition.pattern, parts.uri.path(), "environmentId")
+                .and_then(|v| uuid::Uuid::parse_str(v).ok())
+            {
+                Some(e) => (e, None, None),
+                None => return response,
+            }
+        }
+        _ => return response,
+    };
+    let (response, error) = if status >= 400 {
+        read_error_code(response).await
+    } else {
+        (response, None)
+    };
+    let operation = definition
+        .id
+        .split_once('.')
+        .map(|(_, o)| o)
+        .unwrap_or(&definition.id);
+    buffer.push(RequestLogRecord {
+        request_id: context.request_id.as_str().to_string(),
+        occurred_at: log.occurred_at.clone(),
+        environment_id: environment,
+        tenant_id: tenant,
+        credential_id,
+        method: definition.method.as_str().to_string(),
+        path: definition.pattern.clone(),
+        operation: operation.to_string(),
+        status,
+        latency_ms: log.started.elapsed().as_millis() as u64,
+        sdk: sdk_header(&parts.headers),
+        error_code: error,
+    });
+    response
+}
+
+/// Reads a JSON error body of declared length up to [`ERROR_BODY_LIMIT`] for its
+/// `error.code` and rebuilds the response with the same bytes; anything else is relayed
+/// untouched (streamed) with no code.
+async fn read_error_code(response: Response) -> (Response, Option<String>) {
+    let json = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.to_ascii_lowercase().contains("json"));
+    let bounded = response
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .is_some_and(|n| n <= ERROR_BODY_LIMIT);
+    if !json || !bounded {
+        return (response, None);
+    }
+    let (parts, body) = response.into_parts();
+    match to_bytes(body, ERROR_BODY_LIMIT as usize).await {
+        Ok(bytes) => {
+            let code = error_code(&bytes);
+            (Response::from_parts(parts, Body::from(bytes)), code)
+        }
+        Err(_) => (
+            ApiError::Code(ErrorCode::UpstreamUnavailable).into_response(),
+            None,
+        ),
+    }
 }
 
 pub fn upstream_url(

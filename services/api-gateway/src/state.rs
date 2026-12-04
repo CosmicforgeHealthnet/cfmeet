@@ -6,10 +6,11 @@ use std::{
 };
 
 use crate::{
-    config::{service_auth::ServiceAuthRuntime, FeatureFlags, QuotaSettings},
+    config::{service_auth::ServiceAuthRuntime, ClientAddressPolicy, FeatureFlags, QuotaSettings},
     identity::CustomerAuthority,
     origins::OriginIndex,
     quota::QuotaEngine,
+    request_logs::RequestLogBuffer,
     routing::{RouteTable, RoutingControls},
     user_tokens::UserTokenVerifier,
 };
@@ -35,6 +36,16 @@ pub struct AppState {
     pub max_headers: usize,
     pub ws_max_message_bytes: usize,
     pub cors_allowed_origins: Arc<Vec<String>>,
+    /// ADR 0075: exact Partner Portal origins, allowed on the `developer-platform` family
+    /// only (`API_GATEWAY_PARTNER_PORTAL_ORIGINS`).
+    pub partner_portal_origins: Arc<Vec<String>>,
+    /// ADR 0075: per-client-address requests per minute of `/v1/partner-auth/*` (`0`: off).
+    pub partner_auth_rate_limit_per_minute: u64,
+    /// How the client address of a request is determined.
+    pub client_address: ClientAddressPolicy,
+    /// ADR 0075: request logs (`API_GATEWAY_REQUEST_LOGS_ENABLED`; with the flag on and no
+    /// buffer, nothing is recorded).
+    pub request_logs: Option<Arc<RequestLogBuffer>>,
     /// CF Meet user-token pre-check (`API_GATEWAY_USER_TOKENS_ENABLED`; with the flag on
     /// and no verifier, user tokens are refused).
     pub user_tokens: Option<Arc<UserTokenVerifier>>,
@@ -77,6 +88,13 @@ impl AppState {
             max_headers: 64,
             ws_max_message_bytes: 1_048_576,
             cors_allowed_origins: Arc::new(Vec::new()),
+            partner_portal_origins: Arc::new(Vec::new()),
+            partner_auth_rate_limit_per_minute: 0,
+            client_address: ClientAddressPolicy {
+                header: None,
+                trusted_proxy_hops: 1,
+            },
+            request_logs: None,
             user_tokens: None,
             origins: None,
             http: forwarding_client(),
@@ -133,6 +151,34 @@ impl AppState {
     pub fn with_cors_allowed_origins(mut self, origins: Vec<String>) -> Self {
         self.cors_allowed_origins = Arc::new(origins);
         self
+    }
+
+    pub fn with_partner_portal_origins(mut self, origins: Vec<String>) -> Self {
+        self.partner_portal_origins = Arc::new(origins);
+        self
+    }
+
+    /// ADR 0075: the per-client-address ceiling of the Partner Portal sign-in routes.
+    pub fn with_partner_auth_rate_limit(mut self, per_minute: u64) -> Self {
+        self.partner_auth_rate_limit_per_minute = per_minute;
+        self
+    }
+
+    pub fn with_client_address_policy(mut self, policy: ClientAddressPolicy) -> Self {
+        self.client_address = policy;
+        self
+    }
+
+    pub fn with_request_logs(mut self, buffer: Arc<RequestLogBuffer>) -> Self {
+        self.request_logs = Some(buffer);
+        self
+    }
+
+    /// The request-log buffer when `API_GATEWAY_REQUEST_LOGS_ENABLED` is on.
+    pub fn request_log_buffer(&self) -> Option<&RequestLogBuffer> {
+        self.request_logs
+            .as_deref()
+            .filter(|_| self.flags.request_logs)
     }
 
     pub fn with_user_token_verifier(mut self, verifier: Arc<UserTokenVerifier>) -> Self {

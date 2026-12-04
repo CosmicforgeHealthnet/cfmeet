@@ -54,11 +54,6 @@ const enterpriseRules: Array<[RegExp, string[]]> = [
   [new RegExp(`^v1/enterprise/recordings/${resourceId}$`), ["GET", "DELETE"]],
   [new RegExp(`^v1/enterprise/recordings/${resourceId}/media-access$`), ["POST"]],
   [new RegExp(`^v1/enterprise/recordings/${resourceId}/access-audit$`), ["GET"]],
-  [/^v1\/webhooks$/, ["GET", "POST"]],
-  [new RegExp(`^v1/webhooks/${resourceId}$`), ["GET", "PATCH", "DELETE"]],
-  [new RegExp(`^v1/webhooks/${resourceId}/rotate-secret$`), ["POST"]],
-  [new RegExp(`^v1/webhooks/${resourceId}/deliveries$`), ["GET"]],
-  [new RegExp(`^v1/webhook-deliveries/${resourceId}/replay$`), ["POST"]],
 ];
 
 const privacyRelayRules: Array<[RegExp, string[]]> = [

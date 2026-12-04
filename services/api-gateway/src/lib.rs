@@ -12,6 +12,9 @@
 //!   owning service verifies them live.
 //! * [`origins`]: partner-website origins per environment (ADR 0062), from Platform
 //!   Access's change feed, for CORS.
+//! * [`request_logs`]: the Partner Portal request log (ADR 0075): one bounded,
+//!   best-effort entry per proxied request of an environment, flushed to the Developer
+//!   Platform.
 //! * [`config`]: typed configuration, feature flags (default off) and the Redis settings
 //!   of future shared quotas.
 //!
@@ -27,6 +30,7 @@ pub mod http;
 pub mod identity;
 pub mod origins;
 pub mod quota;
+pub mod request_logs;
 pub mod routing;
 pub mod state;
 pub mod user_tokens;

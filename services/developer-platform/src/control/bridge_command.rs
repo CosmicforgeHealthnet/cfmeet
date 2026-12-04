@@ -59,6 +59,14 @@ pub enum Subject {
     PlanHolder,
     /// A6: a holder's limit override (`devplat_plan_overrides`; absent row: version 0).
     PlanOverride,
+    /// ADR 0075 P6: a partner support ticket (`devplat_support_tickets`).
+    SupportTicket,
+    /// ADR 0075 P6: a public platform incident (`devplat_platform_incidents`).
+    PlatformIncident,
+    /// ADR 0075 P6: a changelog entry (unversioned: entries are immutable).
+    ChangelogEntry,
+    /// ADR 0075: a Partner Portal account (`devplat_partner_accounts`).
+    PartnerAccount,
 }
 
 impl Subject {
@@ -76,6 +84,10 @@ impl Subject {
             Subject::Market => "MARKET",
             Subject::PlanHolder => "PLAN_HOLDER",
             Subject::PlanOverride => "PLAN_OVERRIDE",
+            Subject::SupportTicket => "SUPPORT_TICKET",
+            Subject::PlatformIncident => "PLATFORM_INCIDENT",
+            Subject::ChangelogEntry => "CHANGELOG_ENTRY",
+            Subject::PartnerAccount => "PARTNER_ACCOUNT",
         }
     }
 
@@ -92,7 +104,12 @@ impl Subject {
             Subject::Market => ("devplat_market_freezes", "id", "state"),
             Subject::PlanHolder => ("devplat_plan_holders", "id", "plan_code"),
             Subject::PlanOverride => ("devplat_plan_overrides", "id", "state"),
-            Subject::WebhookDelivery | Subject::UsageRollups => return None,
+            Subject::SupportTicket => ("devplat_support_tickets", "id", "state"),
+            Subject::PlatformIncident => ("devplat_platform_incidents", "id", "status"),
+            Subject::PartnerAccount => ("devplat_partner_accounts", "id", "status"),
+            Subject::WebhookDelivery | Subject::UsageRollups | Subject::ChangelogEntry => {
+                return None
+            }
         })
     }
 
@@ -115,6 +132,10 @@ impl Subject {
             Subject::Market,
             Subject::PlanHolder,
             Subject::PlanOverride,
+            Subject::SupportTicket,
+            Subject::PlatformIncident,
+            Subject::ChangelogEntry,
+            Subject::PartnerAccount,
         ]
         .into_iter()
         .find(|k| k.as_str() == s)
@@ -507,6 +528,9 @@ mod tests {
             Subject::Market,
             Subject::PlanHolder,
             Subject::PlanOverride,
+            Subject::SupportTicket,
+            Subject::PlatformIncident,
+            Subject::ChangelogEntry,
         ] {
             assert_eq!(Subject::parse(k.as_str()), Some(k));
             assert!(k.as_str().len() <= 24);

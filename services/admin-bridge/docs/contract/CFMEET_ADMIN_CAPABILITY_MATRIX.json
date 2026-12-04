@@ -3599,6 +3599,279 @@
     ]
   },
   {
+    "id": "partners.accounts.search",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "GET",
+    "bridge_endpoint": "/partners/accounts",
+    "source_endpoint": "GET /internal/v1/operator/partner-accounts",
+    "state": "READ_ONLY",
+    "permission": "partners.accounts.read",
+    "risk": "R1",
+    "privacy": "PERSONAL",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": false,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+    "blocker": null,
+    "tests": [
+      "partners_accounts_never_relay_an_address"
+    ]
+  },
+  {
+    "id": "partners.accounts.read",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "GET",
+    "bridge_endpoint": "/partners/accounts/{account_id}",
+    "source_endpoint": "GET /internal/v1/operator/partner-accounts/{accountId}",
+    "state": "READ_ONLY",
+    "permission": "partners.accounts.read",
+    "risk": "R1",
+    "privacy": "PERSONAL",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": false,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+    "blocker": null,
+    "tests": [
+      "partners_accounts_never_relay_an_address"
+    ]
+  },
+  {
+    "id": "partners.account-security-events.list",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "GET",
+    "bridge_endpoint": "/partners/accounts/{account_id}/security-events",
+    "source_endpoint": "GET /internal/v1/operator/partner-accounts/{accountId}/security-events",
+    "state": "READ_ONLY",
+    "permission": "partners.account-security-events.read",
+    "risk": "R1",
+    "privacy": "OPERATIONS_MINIMIZED",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": false,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+    "blocker": null,
+    "tests": [
+      "partners_account_security_events_drop_the_client_label"
+    ]
+  },
+  {
+    "id": "partners.sign-ups.list",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "GET",
+    "bridge_endpoint": "/partners/sign-ups",
+    "source_endpoint": "GET /internal/v1/operator/partner-sign-ups",
+    "state": "READ_ONLY",
+    "permission": "partners.sign-ups.read",
+    "risk": "R1",
+    "privacy": "PERSONAL",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": false,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+    "blocker": null,
+    "tests": [
+      "partners_sign_ups_map_the_window"
+    ]
+  },
+  {
+    "id": "partners.account.state.change",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "POST",
+    "bridge_endpoint": "/partners/accounts/{account_id}/state",
+    "source_endpoint": "POST /internal/v1/operator/partner-accounts/{account_id}/state",
+    "state": "AVAILABLE",
+    "permission": "partners.account.state.change",
+    "risk": "R3",
+    "privacy": "INTERNAL",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": true,
+    "idempotency_required": true,
+    "approval": "TWO_PERSON",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+    "blocker": null,
+    "tests": [
+      "owner_commands_follow_their_rows"
+    ]
+  },
+  {
+    "id": "partners.account.sign-out",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "POST",
+    "bridge_endpoint": "/partners/accounts/{account_id}/sign-out",
+    "source_endpoint": "POST /internal/v1/operator/partner-accounts/{account_id}/sign-out",
+    "state": "AVAILABLE",
+    "permission": "partners.account.sign-out",
+    "risk": "R2",
+    "privacy": "INTERNAL",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": true,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+    "blocker": null,
+    "tests": [
+      "owner_commands_follow_their_rows"
+    ]
+  },
+  {
+    "id": "partners.tickets.list",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "GET",
+    "bridge_endpoint": "/partners/tickets",
+    "source_endpoint": "GET /internal/v1/operator/support-tickets",
+    "state": "READ_ONLY",
+    "permission": "partners.tickets.read",
+    "risk": "R1",
+    "privacy": "PERSONAL",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": false,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+    "blocker": null,
+    "tests": [
+      "partners_tickets_translate_strictly"
+    ]
+  },
+  {
+    "id": "partners.tickets.read",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "GET",
+    "bridge_endpoint": "/partners/tickets/{ticket_id}",
+    "source_endpoint": "GET /internal/v1/operator/support-tickets/{ticketId}",
+    "state": "READ_ONLY",
+    "permission": "partners.tickets.read",
+    "risk": "R1",
+    "privacy": "PERSONAL",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": false,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+    "blocker": null,
+    "tests": [
+      "partners_tickets_translate_strictly"
+    ]
+  },
+  {
+    "id": "partners.ticket.reply",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "POST",
+    "bridge_endpoint": "/partners/tickets/{ticket_id}/reply",
+    "source_endpoint": "POST /internal/v1/operator/support-tickets/{ticket_id}/reply",
+    "state": "AVAILABLE",
+    "permission": "partners.ticket.reply",
+    "risk": "R2",
+    "privacy": "PERSONAL",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": true,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+    "blocker": null,
+    "tests": [
+      "owner_commands_follow_their_rows"
+    ]
+  },
+  {
+    "id": "partners.ticket.state.change",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "POST",
+    "bridge_endpoint": "/partners/tickets/{ticket_id}/state",
+    "source_endpoint": "POST /internal/v1/operator/support-tickets/{ticket_id}/state",
+    "state": "AVAILABLE",
+    "permission": "partners.ticket.state.change",
+    "risk": "R2",
+    "privacy": "PERSONAL",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": true,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+    "blocker": null,
+    "tests": [
+      "owner_commands_follow_their_rows"
+    ]
+  },
+  {
+    "id": "partners.status-incident.record",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "POST",
+    "bridge_endpoint": "/partners/status-incidents",
+    "source_endpoint": "POST /internal/v1/operator/platform-incidents",
+    "state": "AVAILABLE",
+    "permission": "partners.status-incident.record",
+    "risk": "R2",
+    "privacy": "PUBLIC",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": true,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+    "blocker": null,
+    "tests": [
+      "owner_commands_follow_their_rows"
+    ]
+  },
+  {
+    "id": "partners.status-incident.update",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "POST",
+    "bridge_endpoint": "/partners/status-incidents/{incident_id}",
+    "source_endpoint": "POST /internal/v1/operator/platform-incidents/{incident_id}",
+    "state": "AVAILABLE",
+    "permission": "partners.status-incident.update",
+    "risk": "R2",
+    "privacy": "PUBLIC",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": true,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+    "blocker": null,
+    "tests": [
+      "owner_commands_follow_their_rows"
+    ]
+  },
+  {
+    "id": "partners.changelog.publish",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "POST",
+    "bridge_endpoint": "/partners/changelog",
+    "source_endpoint": "POST /internal/v1/operator/changelog",
+    "state": "AVAILABLE",
+    "permission": "partners.changelog.publish",
+    "risk": "R2",
+    "privacy": "PUBLIC",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": true,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+    "blocker": null,
+    "tests": [
+      "owner_commands_follow_their_rows"
+    ]
+  },
+  {
     "id": "identity.tenants.list",
     "version": "1.0",
     "owner": "platform-access",
@@ -4289,6 +4562,27 @@
     "blocker": null,
     "tests": [
       "verification_commands_reach_the_right_owner_route_once"
+    ]
+  },
+  {
+    "id": "verification.case.request-info",
+    "version": "1.0",
+    "owner": "developer-platform",
+    "method": "POST",
+    "bridge_endpoint": "/verification/cases/{case_id}/request-info",
+    "source_endpoint": "POST /internal/v1/operator/production-access-requests/{requestId}/request-info",
+    "state": "AVAILABLE",
+    "permission": "verification.case.request-info",
+    "risk": "R2",
+    "privacy": "INTERNAL",
+    "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+    "source_version_required": false,
+    "idempotency_required": true,
+    "approval": "NONE",
+    "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_VERIFICATION+ADMIN_BRIDGE_WRITES_ENABLED",
+    "blocker": null,
+    "tests": [
+      "verification_request_info_sends_the_note_once"
     ]
   },
   {

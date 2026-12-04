@@ -19,7 +19,7 @@
 
 use std::{collections::BTreeMap, collections::HashMap, sync::Arc, time::Duration as StdDuration};
 
-use cf_notification_client::{seal::OpeningKey, Envelope, Lane, CONTROL_EVENT};
+use cf_notification_client::{seal::OpeningKey, Envelope, Lane, Producer, CONTROL_EVENT};
 use chrono::{DateTime, Duration, Utc};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbErr, FromQueryResult, TransactionTrait};
 use serde_json::{json, Value};
@@ -900,6 +900,7 @@ impl Processor {
                                 secrets,
                                 meeting,
                                 &self.email.app_url,
+                                &self.email.partner_portal_url,
                             );
                             if shadow {
                                 let digest = rendered.as_ref().ok().map(|r| r.digest());
@@ -1003,8 +1004,13 @@ impl Processor {
                                             .to_string(),
                                         lane,
                                         idempotency_key: key,
-                                        route_decision_id: (lane == "CRITICAL")
-                                            .then_some(job.decision_id),
+                                        // Only the Meeting Service's CRITICAL decisions
+                                        // have an Account lease (X6); another producer's
+                                        // CRITICAL mail (the Partner Portal sign-in code)
+                                        // has no old path to fence against.
+                                        route_decision_id: (lane == "CRITICAL"
+                                            && job.producer == Producer::MeetingService.as_str())
+                                        .then_some(job.decision_id),
                                         sender_profile: job.route.sender_profile.to_string(),
                                         delivery_id: Some(delivery_id),
                                         to: to.clone(),

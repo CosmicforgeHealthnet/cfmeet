@@ -201,9 +201,26 @@ fn view(pa: &Value, environment_id: Uuid, env: &EnvironmentRef) -> Result<Value,
         // warning, both computed by Platform Access (null from an older authority).
         "lastAuthenticatedAt": f("lastAuthenticatedAt"),
         "expiringSoon": pa.get("expiringSoon").and_then(Value::as_bool).map_or(Value::Null, Value::Bool),
+        // ADR 0075 P4: the last use (Platform Access's debounced last authentication) and
+        // `unused`: neither used nor created in the last 30 days.
+        "lastUsedAt": f("lastAuthenticatedAt"),
+        "unused": unused(pa),
         "createdAt": f("createdAt"),
         "updatedAt": f("updatedAt"),
     }))
+}
+
+/// ADR 0075 P4: no authentication (else creation, for a never-used key) in 30 days.
+fn unused(pa: &Value) -> bool {
+    let at = |k: &str| {
+        pa.get(k)
+            .and_then(Value::as_str)
+            .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+            .map(|t| t.with_timezone(&Utc))
+    };
+    at("lastAuthenticatedAt")
+        .or_else(|| at("createdAt"))
+        .is_some_and(|t| t < Utc::now() - chrono::Duration::days(30))
 }
 
 async fn with_limits<C: ConnectionTrait>(db: &C, mut v: Value) -> Result<Value, ApiError> {

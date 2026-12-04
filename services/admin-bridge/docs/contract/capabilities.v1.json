@@ -1,13 +1,13 @@
 {
   "contract": "cfmeet-admin-bridge",
-  "contract_version": "2.1.0",
+  "contract_version": "2.2.0",
   "envelope_version": "1.0",
   "product": "cfmeet",
   "hq_principal": "cosmicforge-hq-cfmeet-admin",
   "bridge_base_path": "/internal/cfmeet-admin/v1",
   "source_artifacts": {
-    "openapi_sha256": "eef9faa4ca4d8813139596ff344557732b8d54d5e56ecceb07c4af8cfd3b6761",
-    "capability_matrix_sha256": "40adc758aca3b70dc2d42feb036ff6f9e5ca6293c24498ef14aea79090cf00e6"
+    "openapi_sha256": "4efd10829f81dff44c7005fc8bb20c061dfbcbe8dd582c7ee2bade32a6b5b8fe",
+    "capability_matrix_sha256": "33bd061c11ffe92c581fd9c3600256ae901052f0951fb144d8a170f9b793a468"
   },
   "query_shapes": {
     "SCOPED": [
@@ -49,10 +49,10 @@
     ]
   },
   "totals": {
-    "capabilities": 264,
+    "capabilities": 278,
     "by_state": {
-      "READ_ONLY": 133,
-      "AVAILABLE": 116,
+      "READ_ONLY": 139,
+      "AVAILABLE": 124,
       "DISABLED": 5,
       "BLOCKED_DEPENDENCY": 10
     }
@@ -9431,6 +9431,704 @@
       "contact_search": false
     },
     {
+      "id": "partners.accounts.search",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "READ",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "GET",
+      "path": "/partners/accounts",
+      "source_endpoint": "GET /internal/v1/operator/partner-accounts",
+      "path_params": [],
+      "query_shape": "SCOPED_SEARCH",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose",
+        "q"
+      ],
+      "purposes": [
+        "support-review",
+        "abuse-review",
+        "ops-incident"
+      ],
+      "roles": [
+        "cfmeet.partner_ops",
+        "cfmeet.support",
+        "cfmeet.security_admin"
+      ],
+      "request_body": null,
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerAccountPage"
+      },
+      "matrix_state": "READ_ONLY",
+      "permission": "partners.accounts.read",
+      "risk": "R1",
+      "privacy": "PERSONAL",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": false,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+      "blocker": null,
+      "source_tests": [
+        "partners_accounts_never_relay_an_address"
+      ],
+      "contact_search": true
+    },
+    {
+      "id": "partners.accounts.read",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "READ",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "GET",
+      "path": "/partners/accounts/{account_id}",
+      "source_endpoint": "GET /internal/v1/operator/partner-accounts/{accountId}",
+      "path_params": [
+        {
+          "name": "account_id",
+          "format": "uuid"
+        }
+      ],
+      "query_shape": "SCOPED",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "support-review",
+        "abuse-review",
+        "ops-incident"
+      ],
+      "roles": [
+        "cfmeet.partner_ops",
+        "cfmeet.support",
+        "cfmeet.security_admin"
+      ],
+      "request_body": null,
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerAccount"
+      },
+      "matrix_state": "READ_ONLY",
+      "permission": "partners.accounts.read",
+      "risk": "R1",
+      "privacy": "PERSONAL",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": false,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+      "blocker": null,
+      "source_tests": [
+        "partners_accounts_never_relay_an_address"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.account-security-events.list",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "READ",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "GET",
+      "path": "/partners/accounts/{account_id}/security-events",
+      "source_endpoint": "GET /internal/v1/operator/partner-accounts/{accountId}/security-events",
+      "path_params": [
+        {
+          "name": "account_id",
+          "format": "uuid"
+        }
+      ],
+      "query_shape": "SCOPED_PAGE",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "support-review",
+        "abuse-review",
+        "ops-incident"
+      ],
+      "roles": [
+        "cfmeet.partner_ops",
+        "cfmeet.support",
+        "cfmeet.security_admin"
+      ],
+      "request_body": null,
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerAccountSecurityEventPage"
+      },
+      "matrix_state": "READ_ONLY",
+      "permission": "partners.account-security-events.read",
+      "risk": "R1",
+      "privacy": "OPERATIONS_MINIMIZED",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": false,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+      "blocker": null,
+      "source_tests": [
+        "partners_account_security_events_drop_the_client_label"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.sign-ups.list",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "READ",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "GET",
+      "path": "/partners/sign-ups",
+      "source_endpoint": "GET /internal/v1/operator/partner-sign-ups",
+      "path_params": [],
+      "query_shape": "SCOPED_WINDOW",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose",
+        "start",
+        "end"
+      ],
+      "purposes": [
+        "support-review",
+        "abuse-review",
+        "ops-incident"
+      ],
+      "roles": [
+        "cfmeet.partner_ops",
+        "cfmeet.support",
+        "cfmeet.security_admin"
+      ],
+      "request_body": null,
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerAccountPage"
+      },
+      "matrix_state": "READ_ONLY",
+      "permission": "partners.sign-ups.read",
+      "risk": "R1",
+      "privacy": "PERSONAL",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": false,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+      "blocker": null,
+      "source_tests": [
+        "partners_sign_ups_map_the_window"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.account.state.change",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "COMMAND",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "POST",
+      "path": "/partners/accounts/{account_id}/state",
+      "source_endpoint": "POST /internal/v1/operator/partner-accounts/{account_id}/state",
+      "path_params": [
+        {
+          "name": "account_id",
+          "format": "uuid"
+        }
+      ],
+      "query_shape": "SCOPED",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "support-review",
+        "abuse-review",
+        "ops-incident"
+      ],
+      "roles": [
+        "cfmeet.partner_ops",
+        "cfmeet.security_admin"
+      ],
+      "request_body": {
+        "$ref": "#/components/schemas/PartnerAccountStateChangeRequest"
+      },
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerAccountStateChangeResult"
+      },
+      "matrix_state": "AVAILABLE",
+      "permission": "partners.account.state.change",
+      "risk": "R3",
+      "privacy": "INTERNAL",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": true,
+      "idempotency_required": true,
+      "approval": "TWO_PERSON",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+      "blocker": null,
+      "source_tests": [
+        "owner_commands_follow_their_rows"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.account.sign-out",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "COMMAND",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "POST",
+      "path": "/partners/accounts/{account_id}/sign-out",
+      "source_endpoint": "POST /internal/v1/operator/partner-accounts/{account_id}/sign-out",
+      "path_params": [
+        {
+          "name": "account_id",
+          "format": "uuid"
+        }
+      ],
+      "query_shape": "SCOPED",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "support-review",
+        "abuse-review",
+        "ops-incident"
+      ],
+      "roles": [
+        "cfmeet.partner_ops",
+        "cfmeet.security_admin"
+      ],
+      "request_body": {
+        "$ref": "#/components/schemas/PartnerAccountSignOutRequest"
+      },
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerAccountSignOutResult"
+      },
+      "matrix_state": "AVAILABLE",
+      "permission": "partners.account.sign-out",
+      "risk": "R2",
+      "privacy": "INTERNAL",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": true,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+      "blocker": null,
+      "source_tests": [
+        "owner_commands_follow_their_rows"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.tickets.list",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "READ",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "GET",
+      "path": "/partners/tickets",
+      "source_endpoint": "GET /internal/v1/operator/support-tickets",
+      "path_params": [],
+      "query_shape": "SCOPED_PAGE",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "support-review"
+      ],
+      "roles": [
+        "cfmeet.support",
+        "cfmeet.partner_ops"
+      ],
+      "request_body": null,
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerTicketPage"
+      },
+      "matrix_state": "READ_ONLY",
+      "permission": "partners.tickets.read",
+      "risk": "R1",
+      "privacy": "PERSONAL",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": false,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+      "blocker": null,
+      "source_tests": [
+        "partners_tickets_translate_strictly"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.tickets.read",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "READ",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "GET",
+      "path": "/partners/tickets/{ticket_id}",
+      "source_endpoint": "GET /internal/v1/operator/support-tickets/{ticketId}",
+      "path_params": [
+        {
+          "name": "ticket_id",
+          "format": "uuid"
+        }
+      ],
+      "query_shape": "SCOPED",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "support-review"
+      ],
+      "roles": [
+        "cfmeet.support",
+        "cfmeet.partner_ops"
+      ],
+      "request_body": null,
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerTicketDetail"
+      },
+      "matrix_state": "READ_ONLY",
+      "permission": "partners.tickets.read",
+      "risk": "R1",
+      "privacy": "PERSONAL",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": false,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS",
+      "blocker": null,
+      "source_tests": [
+        "partners_tickets_translate_strictly"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.ticket.reply",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "COMMAND",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "POST",
+      "path": "/partners/tickets/{ticket_id}/reply",
+      "source_endpoint": "POST /internal/v1/operator/support-tickets/{ticket_id}/reply",
+      "path_params": [
+        {
+          "name": "ticket_id",
+          "format": "uuid"
+        }
+      ],
+      "query_shape": "SCOPED",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "support-review"
+      ],
+      "roles": [
+        "cfmeet.support",
+        "cfmeet.partner_ops"
+      ],
+      "request_body": {
+        "$ref": "#/components/schemas/PartnerTicketReplyRequest"
+      },
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerTicketCommandResult"
+      },
+      "matrix_state": "AVAILABLE",
+      "permission": "partners.ticket.reply",
+      "risk": "R2",
+      "privacy": "PERSONAL",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": true,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+      "blocker": null,
+      "source_tests": [
+        "owner_commands_follow_their_rows"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.ticket.state.change",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "COMMAND",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "POST",
+      "path": "/partners/tickets/{ticket_id}/state",
+      "source_endpoint": "POST /internal/v1/operator/support-tickets/{ticket_id}/state",
+      "path_params": [
+        {
+          "name": "ticket_id",
+          "format": "uuid"
+        }
+      ],
+      "query_shape": "SCOPED",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "support-review"
+      ],
+      "roles": [
+        "cfmeet.support",
+        "cfmeet.partner_ops"
+      ],
+      "request_body": {
+        "$ref": "#/components/schemas/PartnerTicketStateChangeRequest"
+      },
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerTicketCommandResult"
+      },
+      "matrix_state": "AVAILABLE",
+      "permission": "partners.ticket.state.change",
+      "risk": "R2",
+      "privacy": "PERSONAL",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": true,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+      "blocker": null,
+      "source_tests": [
+        "owner_commands_follow_their_rows"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.status-incident.record",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "COMMAND",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "POST",
+      "path": "/partners/status-incidents",
+      "source_endpoint": "POST /internal/v1/operator/platform-incidents",
+      "path_params": [],
+      "query_shape": "SCOPED",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "ops-incident"
+      ],
+      "roles": [
+        "cfmeet.platform_ops",
+        "cfmeet.partner_ops"
+      ],
+      "request_body": {
+        "$ref": "#/components/schemas/PartnerStatusIncidentRecordRequest"
+      },
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerStatusIncidentCommandResult"
+      },
+      "matrix_state": "AVAILABLE",
+      "permission": "partners.status-incident.record",
+      "risk": "R2",
+      "privacy": "PUBLIC",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": true,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+      "blocker": null,
+      "source_tests": [
+        "owner_commands_follow_their_rows"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.status-incident.update",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "COMMAND",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "POST",
+      "path": "/partners/status-incidents/{incident_id}",
+      "source_endpoint": "POST /internal/v1/operator/platform-incidents/{incident_id}",
+      "path_params": [
+        {
+          "name": "incident_id",
+          "format": "uuid"
+        }
+      ],
+      "query_shape": "SCOPED",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "ops-incident"
+      ],
+      "roles": [
+        "cfmeet.platform_ops",
+        "cfmeet.partner_ops"
+      ],
+      "request_body": {
+        "$ref": "#/components/schemas/PartnerStatusIncidentUpdateRequest"
+      },
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerStatusIncidentCommandResult"
+      },
+      "matrix_state": "AVAILABLE",
+      "permission": "partners.status-incident.update",
+      "risk": "R2",
+      "privacy": "PUBLIC",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": true,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+      "blocker": null,
+      "source_tests": [
+        "owner_commands_follow_their_rows"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "partners.changelog.publish",
+      "version": "1.0",
+      "module": "partners",
+      "kind": "COMMAND",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A4",
+      "method": "POST",
+      "path": "/partners/changelog",
+      "source_endpoint": "POST /internal/v1/operator/changelog",
+      "path_params": [],
+      "query_shape": "SCOPED",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "release-request",
+        "support-review"
+      ],
+      "roles": [
+        "cfmeet.partner_ops",
+        "cfmeet.release_manager"
+      ],
+      "request_body": {
+        "$ref": "#/components/schemas/PartnerChangelogPublishRequest"
+      },
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/PartnerChangelogPublishResult"
+      },
+      "matrix_state": "AVAILABLE",
+      "permission": "partners.changelog.publish",
+      "risk": "R2",
+      "privacy": "PUBLIC",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": true,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_PARTNERS+ADMIN_BRIDGE_WRITES_ENABLED",
+      "blocker": null,
+      "source_tests": [
+        "owner_commands_follow_their_rows"
+      ],
+      "contact_search": false
+    },
+    {
       "id": "identity.tenants.list",
       "version": "1.0",
       "module": "identity",
@@ -11274,6 +11972,61 @@
       "blocker": null,
       "source_tests": [
         "verification_commands_reach_the_right_owner_route_once"
+      ],
+      "contact_search": false
+    },
+    {
+      "id": "verification.case.request-info",
+      "version": "1.0",
+      "module": "verification",
+      "kind": "COMMAND",
+      "owner": "developer-platform",
+      "owner_status": "EXISTS",
+      "phase": "A3",
+      "method": "POST",
+      "path": "/verification/cases/{case_id}/request-info",
+      "source_endpoint": "POST /internal/v1/operator/production-access-requests/{requestId}/request-info",
+      "path_params": [
+        {
+          "name": "case_id",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "max_length": 128
+        }
+      ],
+      "query_shape": "SCOPED",
+      "query_required": [
+        "market",
+        "organization",
+        "zone",
+        "tenant",
+        "purpose"
+      ],
+      "purposes": [
+        "verification-review"
+      ],
+      "roles": [
+        "cfmeet.verification.reviewer"
+      ],
+      "request_body": {
+        "$ref": "#/components/schemas/VerificationRequestInfoRequest"
+      },
+      "success_status": 200,
+      "success_media": "application/json",
+      "result_schema": {
+        "$ref": "#/components/schemas/VerificationCommandResult"
+      },
+      "matrix_state": "AVAILABLE",
+      "permission": "verification.case.request-info",
+      "risk": "R2",
+      "privacy": "INTERNAL",
+      "scope": "cfmeet + exact market, organization, zone and tenant inside the staff assertion scopes; the owner re-checks the tenant on every call",
+      "source_version_required": false,
+      "idempotency_required": true,
+      "approval": "NONE",
+      "feature_flag": "ADMIN_BRIDGE_ENABLED+ADMIN_BRIDGE_MODULE_VERIFICATION+ADMIN_BRIDGE_WRITES_ENABLED",
+      "blocker": null,
+      "source_tests": [
+        "verification_request_info_sends_the_note_once"
       ],
       "contact_search": false
     },

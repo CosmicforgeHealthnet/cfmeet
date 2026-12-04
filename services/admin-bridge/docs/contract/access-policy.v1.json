@@ -1,6 +1,6 @@
 {
   "policy": "cfmeet-admin-bridge.access-policy-ceiling.v1",
-  "contract_version": "2.1.0",
+  "contract_version": "2.2.0",
   "rule": "The runtime access policy is signed by CF Meet (Ed25519) and pinned by revision; every grant it makes must be inside this ceiling, or the bridge refuses to load it. A permission is effective only when the staff assertion lists it AND one of the asserted roles is granted it with the request's purpose. A role is never inferred from list order.",
   "roles": {
     "cfmeet.viewer": {
@@ -278,6 +278,16 @@
           "support-review",
           "verification-review"
         ],
+        "partners.account-security-events.read": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.accounts.read": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
         "partners.environments.read": [
           "ops-incident",
           "support-review",
@@ -317,6 +327,20 @@
           "ops-incident",
           "support-review",
           "verification-review"
+        ],
+        "partners.sign-ups.read": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.ticket.reply": [
+          "support-review"
+        ],
+        "partners.ticket.state.change": [
+          "support-review"
+        ],
+        "partners.tickets.read": [
+          "support-review"
         ],
         "partners.usage.read": [
           "ops-incident",
@@ -954,6 +978,9 @@
         "verification.case.claim": [
           "verification-review"
         ],
+        "verification.case.request-info": [
+          "verification-review"
+        ],
         "verification.cases.read": [
           "verification-review"
         ],
@@ -1173,6 +1200,30 @@
           "support-review",
           "verification-review"
         ],
+        "partners.account-security-events.read": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.account.sign-out": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.account.state.change": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.accounts.read": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.changelog.publish": [
+          "release-request",
+          "support-review"
+        ],
         "partners.environments.read": [
           "ops-incident",
           "support-review",
@@ -1231,10 +1282,30 @@
           "support-review",
           "verification-review"
         ],
+        "partners.sign-ups.read": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.status-incident.record": [
+          "ops-incident"
+        ],
+        "partners.status-incident.update": [
+          "ops-incident"
+        ],
         "partners.support-tier.change": [
           "ops-incident",
           "support-review",
           "verification-review"
+        ],
+        "partners.ticket.reply": [
+          "support-review"
+        ],
+        "partners.ticket.state.change": [
+          "support-review"
+        ],
+        "partners.tickets.read": [
+          "support-review"
         ],
         "partners.usage.read": [
           "ops-incident",
@@ -1974,6 +2045,12 @@
         "organizations.events.replay": [
           "ops-incident"
         ],
+        "partners.status-incident.record": [
+          "ops-incident"
+        ],
+        "partners.status-incident.update": [
+          "ops-incident"
+        ],
         "telecom.calls.read": [
           "ops-incident"
         ],
@@ -2225,6 +2302,31 @@
           "abuse-review",
           "privacy-request"
         ],
+        "partners.account-security-events.read": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.account.sign-out": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.account.state.change": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.accounts.read": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
+        "partners.sign-ups.read": [
+          "abuse-review",
+          "ops-incident",
+          "support-review"
+        ],
         "privacy.request.complete-service": [
           "privacy-request"
         ],
@@ -2291,6 +2393,10 @@
         "operations.switches.read": [
           "ops-incident",
           "release-request"
+        ],
+        "partners.changelog.publish": [
+          "release-request",
+          "support-review"
         ]
       },
       "scopes": {

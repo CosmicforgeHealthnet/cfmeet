@@ -1,0 +1,174 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * CF Meet Partner Portal — the CF Meet brand tokens (apps/web/src/app/globals.css),
+ * tuned for a dense console: one action colour (primary), colour only for status.
+ */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-inter);
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-hover: var(--hover);
+  --color-series-requests: var(--series-requests);
+  --color-series-errors: var(--series-errors);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --radius: 0.625rem;
+  --background: #ffffff;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #006bff;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f1f5f9;
+  /* #64748B on white is 4.76:1 (AA for body text). */
+  --muted-foreground: #64748b;
+  --accent: #00c6ff;
+  --accent-foreground: #0f172a;
+  /* Status colours: darkened text variants keep AA contrast on tinted backgrounds. */
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --success: #15803d;
+  --success-foreground: #ffffff;
+  --warning: #b45309;
+  --warning-foreground: #ffffff;
+  --info: #0058d6;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --ring: #006bff;
+  --chart-1: #006bff;
+  --chart-2: #00c6ff;
+  --chart-3: #2563eb;
+  --chart-4: #a855f7;
+  --chart-5: #0f172a;
+  --sidebar: #fafbfc;
+  --sidebar-foreground: #0f172a;
+  --sidebar-accent: #eef2f7;
+  --sidebar-border: #e2e8f0;
+  --hover: #f8fafc;
+  /* Chart series (validated: dataviz validate_palette, light surface #fff). */
+  --series-requests: #006bff;
+  --series-errors: #dc2626;
+}
+
+.dark {
+  --background: #1f1f1f;
+  --foreground: #e8eaed;
+  --card: #2a2a2d;
+  --card-foreground: #e8eaed;
+  --popover: #303134;
+  --popover-foreground: #e8eaed;
+  --primary: #8ab4ff;
+  --primary-foreground: #0a2a5e;
+  --secondary: #3c4043;
+  --secondary-foreground: #e8eaed;
+  --muted: #303134;
+  --muted-foreground: #9aa0a6;
+  --accent: #8ab4ff;
+  --accent-foreground: #0a2a5e;
+  --destructive: #f28b82;
+  --destructive-foreground: #3c0a06;
+  --success: #81c995;
+  --success-foreground: #0b2e17;
+  --warning: #fdd663;
+  --warning-foreground: #3a2a00;
+  --info: #8ab4ff;
+  --border: rgba(255, 255, 255, 0.12);
+  --input: rgba(255, 255, 255, 0.16);
+  --ring: #8ab4ff;
+  --chart-1: #8ab4ff;
+  --chart-2: #81c995;
+  --chart-3: #fdd663;
+  --chart-4: #c58af9;
+  --chart-5: #e8eaed;
+  --sidebar: #1f1f1f;
+  --sidebar-foreground: #e8eaed;
+  --sidebar-accent: #303134;
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --hover: #262628;
+  /* Chart series (validated against the dark surface). */
+  --series-requests: #5b95f9;
+  --series-errors: #e5534b;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.bg-brand-gradient {
+  background: linear-gradient(135deg, #00c6ff 0%, #006bff 33%, #2563eb 66%, #a855f7 100%);
+}

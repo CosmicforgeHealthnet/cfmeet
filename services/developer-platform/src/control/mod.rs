@@ -228,6 +228,28 @@ pub async fn authorize(
     tenant_id: Uuid,
     action: Action,
 ) -> Result<Access, ApiError> {
+    authorize_with(state, caller, tenant_id, action, true).await
+}
+
+/// [`authorize`] without the workspace security policy (ADR 0075 P5): only for the
+/// OWNER-only security policy / SSO management routes, so an owner can never lock
+/// themselves out.
+pub async fn authorize_policy_exempt(
+    state: &AppState,
+    caller: &Caller,
+    tenant_id: Uuid,
+    action: Action,
+) -> Result<Access, ApiError> {
+    authorize_with(state, caller, tenant_id, action, false).await
+}
+
+async fn authorize_with(
+    state: &AppState,
+    caller: &Caller,
+    tenant_id: Uuid,
+    action: Action,
+    enforce_policy: bool,
+) -> Result<Access, ApiError> {
     let Some(org_state) = organization_state(&state.db, tenant_id).await? else {
         return Err(ApiError(ErrorCode::NotFound));
     };
@@ -236,7 +258,15 @@ pub async fn authorize(
             let Some((member_id, role)) = membership(&state.db, tenant_id, h.user_id).await? else {
                 return Err(ApiError(ErrorCode::NotFound));
             };
-            let denied = (!allows(role, action)).then_some(ErrorCode::PermissionDenied);
+            let mut denied = (!allows(role, action)).then_some(ErrorCode::PermissionDenied);
+            // ADR 0075 P5: the workspace security policy binds partner members.
+            if denied.is_none()
+                && enforce_policy
+                && state.partner.is_some()
+                && h.kind == crate::session::IdentityKind::Partner
+            {
+                denied = crate::partner::policy::violation(&state.db, tenant_id, h).await?;
+            }
             (Some((member_id, role)), denied)
         }
         Principal::Machine(m) => {

@@ -1,6 +1,6 @@
 //! API Gateway entrypoint (composition root).
 
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use api_gateway::{
     catalogue,
@@ -9,6 +9,7 @@ use api_gateway::{
     identity::PlatformAccessAuthority,
     origins::{OriginIndex, PlatformAccessOriginFeed},
     quota::{DeveloperPlatformQuotas, QuotaEngine},
+    request_logs::{DeveloperPlatformRequestLogs, RequestLogBuffer},
     state::AppState,
     user_tokens::{PlatformAccessUserTokenKeys, UserTokenVerifier},
 };
@@ -90,11 +91,16 @@ async fn main() -> anyhow::Result<()> {
                     "API_GATEWAY_OAUTH_ENABLED": config.flags.oauth,
                     "API_GATEWAY_CENTRAL_WEBHOOKS_ENABLED": config.controls.central_webhooks,
                     "API_GATEWAY_CENTRAL_USAGE_ENABLED": config.controls.central_usage,
+                    "API_GATEWAY_PARTNER_ACCOUNTS_ENABLED": config.controls.partner_accounts,
+                    "API_GATEWAY_REQUEST_LOGS_ENABLED": config.flags.request_logs,
                     "API_GATEWAY_DISABLED_DOMAINS": config.controls.disabled_domains.iter().collect::<Vec<_>>(),
                 },
                 "quotaStoreConfigured": config.quotas.configured(),
                 "quotaStoreTimeoutMs": config.quotas.redis_timeout.as_millis() as u64,
                 "tokenRateLimitPerMinute": config.token_rate_limit_per_minute,
+                "partnerAuthRateLimitPerMinute": config.partner_auth_rate_limit_per_minute,
+                "clientAddress": config.client_address.header.as_ref().map(|h| h.as_str()).unwrap_or("peer"),
+                "partnerPortalOrigins": config.partner_portal_origins,
             })
         );
         return Ok(());
@@ -107,6 +113,8 @@ async fn main() -> anyhow::Result<()> {
         user_tokens = config.flags.user_tokens,
         environment_origins = config.flags.environment_origins,
         oauth = config.flags.oauth,
+        partner_accounts = config.controls.partner_accounts,
+        request_logs = config.flags.request_logs,
         routes = routes.len(),
         quotas = config.quotas.configured(),
         token_rate_limit_per_minute = config.token_rate_limit_per_minute,
@@ -167,6 +175,18 @@ async fn main() -> anyhow::Result<()> {
     } else {
         None
     };
+    // ADR 0075 (flag default off): request-log batches to the Developer Platform.
+    let request_logs = config.flags.request_logs.then(|| {
+        let buffer = Arc::new(RequestLogBuffer::new(
+            Arc::new(DeveloperPlatformRequestLogs::new(service_auth.client())),
+            config.request_log_buffer,
+        ));
+        tokio::spawn(buffer.clone().run_flusher(Duration::from_secs(5)));
+        buffer
+    });
+    if config.controls.partner_accounts && config.client_address.header.is_none() {
+        tracing::warn!("API_GATEWAY_CLIENT_IP_HEADER is unset: the partner sign-in ceiling counts per TCP peer (behind a proxy every client shares its bucket)");
+    }
     let mut state = AppState::new(authority, service_auth, routes)
         .with_flags(config.flags)
         .with_controls(config.controls.clone())
@@ -177,7 +197,13 @@ async fn main() -> anyhow::Result<()> {
         .with_max_body_bytes(config.max_body_bytes)
         .with_header_limits(config.max_header_bytes, config.max_headers)
         .with_ws_max_message_bytes(config.ws_max_message_bytes)
-        .with_cors_allowed_origins(config.cors_allowed_origins.clone());
+        .with_cors_allowed_origins(config.cors_allowed_origins.clone())
+        .with_partner_portal_origins(config.partner_portal_origins.clone())
+        .with_partner_auth_rate_limit(config.partner_auth_rate_limit_per_minute)
+        .with_client_address_policy(config.client_address.clone());
+    if let Some(buffer) = request_logs {
+        state = state.with_request_logs(buffer);
+    }
     if let Some(verifier) = user_tokens {
         state = state.with_user_token_verifier(verifier);
     }
@@ -186,8 +212,13 @@ async fn main() -> anyhow::Result<()> {
     }
     let listener = tokio::net::TcpListener::bind(config.bind_address).await?;
     tracing::info!(address = %config.bind_address, "api gateway listening");
-    axum::serve(listener, http::app(state))
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // The TCP peer address is available to the ingress (client address of anonymous
+    // Partner Portal sign-in requests when no trusted proxy header is configured).
+    axum::serve(
+        listener,
+        http::app(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }

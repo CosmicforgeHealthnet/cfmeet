@@ -21,6 +21,7 @@ use api_gateway::{
     },
     origins::{FeedUnavailable, OriginFeedItem, OriginFeedPage, OriginFeedSource, OriginIndex},
     quota::QuotaEngine,
+    request_logs::RequestLogBuffer,
     routing::{AuthMode, Protocol, RouteDefinition, RouteTable, RoutingControls},
     state::AppState,
     user_tokens::{KeySourceUnavailable, PublishedKey, UserTokenKeySource, UserTokenVerifier},
@@ -609,6 +610,14 @@ pub struct Options {
     pub origins: Option<Arc<OriginIndex>>,
     /// ADR 0064: `API_GATEWAY_OAUTH_ENABLED`.
     pub oauth: bool,
+    /// ADR 0075: `API_GATEWAY_PARTNER_PORTAL_ORIGINS`.
+    pub partner_portal_origins: Vec<String>,
+    /// ADR 0075: per-client-address ceiling of `/v1/partner-auth/*` (`0`: off).
+    pub partner_auth_rate_limit: u64,
+    /// ADR 0075: `API_GATEWAY_CLIENT_IP_HEADER` / `API_GATEWAY_TRUSTED_PROXY_HOPS`.
+    pub client_address: api_gateway::config::ClientAddressPolicy,
+    /// ADR 0075: `Some` turns `API_GATEWAY_REQUEST_LOGS_ENABLED` on with this buffer.
+    pub request_logs: Option<Arc<RequestLogBuffer>>,
 }
 
 impl Default for Options {
@@ -625,6 +634,13 @@ impl Default for Options {
             user_tokens: None,
             origins: None,
             oauth: false,
+            partner_portal_origins: vec![],
+            partner_auth_rate_limit: 0,
+            client_address: api_gateway::config::ClientAddressPolicy {
+                header: None,
+                trusted_proxy_hops: 1,
+            },
+            request_logs: None,
         }
     }
 }
@@ -708,12 +724,19 @@ impl Gateway {
                 user_tokens: o.user_tokens.is_some(),
                 environment_origins: o.origins.is_some(),
                 oauth: o.oauth,
+                request_logs: o.request_logs.is_some(),
             })
             .with_controls(o.controls)
             .with_upstream_timeout(o.timeout)
             .with_max_body_bytes(o.max_body)
             .with_cors_allowed_origins(o.cors)
-            .with_token_rate_limit(o.token_rate_limit);
+            .with_token_rate_limit(o.token_rate_limit)
+            .with_partner_portal_origins(o.partner_portal_origins)
+            .with_partner_auth_rate_limit(o.partner_auth_rate_limit)
+            .with_client_address_policy(o.client_address);
+        if let Some(b) = o.request_logs {
+            state = state.with_request_logs(b);
+        }
         if let Some(q) = o.quota {
             state = state.with_quota_engine(q);
         }
@@ -772,6 +795,41 @@ impl Gateway {
             .oneshot(request.body(body).unwrap())
             .await
             .unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        Resp {
+            status,
+            headers,
+            json: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    /// [`call`](Self::call) from TCP peer `peer` (the `ConnectInfo` axum provides when
+    /// served with `into_make_service_with_connect_info`).
+    pub async fn call_from(
+        &self,
+        peer: &str,
+        method: Method,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> Resp {
+        let mut request = axum::http::Request::builder().method(method).uri(path);
+        for (k, v) in headers {
+            request = request.header(*k, *v);
+        }
+        let mut request = request
+            .body(
+                body.map(|b| Body::from(b.to_string()))
+                    .unwrap_or_else(Body::empty),
+            )
+            .unwrap();
+        request.extensions_mut().insert(axum::extract::ConnectInfo(
+            peer.parse::<std::net::SocketAddr>().unwrap(),
+        ));
+        let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let headers = response.headers().clone();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();

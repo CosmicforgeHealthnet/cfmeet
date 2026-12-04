@@ -71,6 +71,9 @@ fn platform_access_remains_the_only_identity_and_credential_authority() {
     for (file, code) in sources() {
         let lower = code.to_lowercase();
         // No credential verification machinery, no customer bearer authentication.
+        // ADR 0075: Partner Portal accounts (human partners, `src/partner/`) live here; they
+        // read their own `cfps_` bearer token. Machine credentials stay Platform Access's.
+        let partner_identity = file.starts_with("src/partner/");
         for term in [
             "verifierkeyring",
             "credentialpepper",
@@ -80,6 +83,9 @@ fn platform_access_remains_the_only_identity_and_credential_authority() {
             "argon2",
             "bcrypt",
         ] {
+            if partner_identity && term == "header::authorization" {
+                continue;
+            }
             assert!(
                 !lower.contains(term),
                 "{file}: credential authority ({term})"
@@ -114,6 +120,10 @@ fn platform_access_remains_the_only_identity_and_credential_authority() {
 fn no_communications_e2ee_or_product_domain() {
     for (file, code) in sources() {
         let lower = code.to_lowercase();
+        // ADR 0075: partner sign-in codes and email digests are keyed (HMAC), and partner
+        // emails are sealed (`SealedPlaintext`) to the Notification Service; TOTP and SSO
+        // client secrets are encrypted at rest and decrypted only to verify / exchange.
+        let partner_identity = file.starts_with("src/partner/");
         for term in [
             "hmac",
             "openmls",
@@ -126,6 +136,9 @@ fn no_communications_e2ee_or_product_domain() {
             "carrier",
             "invoice",
         ] {
+            if partner_identity && matches!(term, "hmac" | "plaintext" | "decrypt") {
+                continue;
+            }
             assert!(
                 !lower.contains(term),
                 "{file}: `{term}` is outside the Developer Platform"
@@ -157,14 +170,9 @@ fn webhook_cryptography_comes_only_from_cf_webhooks() {
         .unwrap()
         .to_string();
     assert!(deps.contains("cf-webhooks = { path = \"../../packages/webhooks\" }"));
-    for krate in [
-        "hmac",
-        "aes-gcm",
-        "aes",
-        "ring",
-        "chacha20poly1305",
-        "openssl",
-    ] {
+    // ADR 0075: `hmac` keys the partner sign-in codes and email digests (`src/partner/`),
+    // never webhook signatures (still `cf_webhooks` only).
+    for krate in ["aes-gcm", "aes", "ring", "chacha20poly1305", "openssl"] {
         assert!(
             !deps
                 .lines()
@@ -183,6 +191,9 @@ fn webhook_cryptography_comes_only_from_cf_webhooks() {
                     !has_word(&lower, term),
                     "{file}: webhook crypto `{term}` outside cf_webhooks"
                 );
+            } else if term == "hmac" && file.starts_with("src/partner/") {
+                // ADR 0075: keyed digests of partner sign-in codes / emails and TOTP
+                // (HMAC-SHA-1, RFC 6238) — partner identity, not webhook crypto.
             } else if term != "sha2::" {
                 // sha2 digests (idempotency keys, invitation tokens) are not webhook crypto.
                 assert!(!has_word(&lower, term), "{file}: `{term}`");

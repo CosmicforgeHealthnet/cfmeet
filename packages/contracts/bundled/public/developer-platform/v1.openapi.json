@@ -2,10 +2,10 @@
   "openapi": "3.1.0",
   "info": {
     "title": "CF Meet Platform API — developer-platform",
-    "version": "1.10.0",
-    "description": "The Developer Console of the CF Meet Platform: the control plane where a partner manages its workspaces, projects, environments, service accounts, API keys, scopes, webhooks, usage, limits and production access. (A workspace is called an organization in paths and fields: /v1/organizations, organizationId.) The partner's product traffic (meetings, messaging, calling) goes to the domain APIs of the same gateway, not here. Section 50 developer / enterprise control plane, served through the public API Gateway. Human console operations use the verified CF Meet session (verified by the Meeting Service through the session bridge); server automation uses scoped Platform Access credentials where noted. Organizations, projects and environments are Developer Platform metadata over canonical Platform Access tenants, applications and environments: Platform Access remains the only identity, credential and scope authority. Non-members get NOT_FOUND for another tenant's resources. Every response carries X-Request-Id. Section 53 central webhooks: the Developer Console manages an environment's webhook subscriptions, delivery and attempt history and replays under /v1/environments/{environmentId}/webhooks* and /webhook-deliveries/*. The machine-credential webhook API keeps Calling's public contract and paths (cfmeet.calling.http-api /v1/webhooks*); the API Gateway re-points it to the Developer Platform at the cut-over (cfmeet.developer-platform.internal-api documents the served routes). Section 50 service accounts: OWNER / ADMIN create, suspend and resume an environment's Platform Access service accounts under /v1/environments/{environmentId}/service-accounts* (delegated to Platform Access, the only store; DEVELOPER reads; machine credentials need `service_accounts.manage`); API credentials stay Section 54. 1.4.0 (Part VI Chapters 10–13): Section 54 credential self-service (create with the secret once, list, read, rotate with bounded overlap, revoke, suspend / resume, quota restrictions), the scope registry and project scope grants, the organization credential policy; Section 55 production-access requests (submit, read, cancel, activate) and status, environment usage (rollups, facts, CSV / JSON export, warnings) and limits; Section 57 support profiles. 1.5.0 (Part VI Chapters 14–18): activity filters (`projectId`, `action`) and cursor pagination of credentials and production-access requests. 1.7.0 (ADR 0062 / 0063, CF Meet Platform Build): the partner Users API for machine credentials (/v1/users*, delegated to Platform Access; principals.read / principals.write / user_tokens.issue; user tokens returned once), the console user list and SANDBOX test token generator, allowed websites (/v1/environments/{environmentId}/allowed-origins) and push credentials (/v1/environments/{environmentId}/push-credentials*, secrets sealed to the Notification Service, metadata only), each behind its own default-off flag; LIMIT_EXCEEDED for the optional workspace / project creation caps. 1.8.0 (ADR 0064 / 0065, CF Meet Apps): app registration on projects (/v1/projects/{projectId}/app*: immutable manifest versions, client secret shown once, review submission, grants, draft test accounts; OWNER / ADMIN; flag DEVELOPER_PLATFORM_APPS_ENABLED), the anonymous OAuth endpoints /v1/oauth/token, /revoke, /userinfo, /metadata (RFC 6749 wire format, relayed to Platform Access; flag DEVELOPER_PLATFORM_OAUTH_ENABLED) and the anonymous app directory /v1/app-directory* (PUBLISHED, PUBLIC apps; flag DEVELOPER_PLATFORM_APP_DIRECTORY_ENABLED). 1.9.0 (DF1): POST /v1/environments/{environmentId}/webhooks/{webhookId}/test sends a test event (webhook.test, \"test\": true) signed and delivered exactly like a real one; at most 5 per webhook per minute.",
+    "version": "1.11.0",
+    "description": "The Partner Portal (formerly the Developer Console) of the CF Meet Platform: the control plane where a partner manages its workspaces, projects, environments, service accounts, API keys, scopes, webhooks, usage, limits and production access. (A workspace is called an organization in paths and fields: /v1/organizations, organizationId.) The partner's product traffic (meetings, messaging, calling) goes to the domain APIs of the same gateway, not here. Section 50 developer / enterprise control plane, served through the public API Gateway. Human console operations use the verified CF Meet session (verified by the Meeting Service through the session bridge); server automation uses scoped Platform Access credentials where noted. Organizations, projects and environments are Developer Platform metadata over canonical Platform Access tenants, applications and environments: Platform Access remains the only identity, credential and scope authority. Non-members get NOT_FOUND for another tenant's resources. Every response carries X-Request-Id. Section 53 central webhooks: the Developer Console manages an environment's webhook subscriptions, delivery and attempt history and replays under /v1/environments/{environmentId}/webhooks* and /webhook-deliveries/*. The machine-credential webhook API keeps Calling's public contract and paths (cfmeet.calling.http-api /v1/webhooks*); the API Gateway re-points it to the Developer Platform at the cut-over (cfmeet.developer-platform.internal-api documents the served routes). Section 50 service accounts: OWNER / ADMIN create, suspend and resume an environment's Platform Access service accounts under /v1/environments/{environmentId}/service-accounts* (delegated to Platform Access, the only store; DEVELOPER reads; machine credentials need `service_accounts.manage`); API credentials stay Section 54. 1.4.0 (Part VI Chapters 10–13): Section 54 credential self-service (create with the secret once, list, read, rotate with bounded overlap, revoke, suspend / resume, quota restrictions), the scope registry and project scope grants, the organization credential policy; Section 55 production-access requests (submit, read, cancel, activate) and status, environment usage (rollups, facts, CSV / JSON export, warnings) and limits; Section 57 support profiles. 1.5.0 (Part VI Chapters 14–18): activity filters (`projectId`, `action`) and cursor pagination of credentials and production-access requests. 1.7.0 (ADR 0062 / 0063, CF Meet Platform Build): the partner Users API for machine credentials (/v1/users*, delegated to Platform Access; principals.read / principals.write / user_tokens.issue; user tokens returned once), the console user list and SANDBOX test token generator, allowed websites (/v1/environments/{environmentId}/allowed-origins) and push credentials (/v1/environments/{environmentId}/push-credentials*, secrets sealed to the Notification Service, metadata only), each behind its own default-off flag; LIMIT_EXCEEDED for the optional workspace / project creation caps. 1.8.0 (ADR 0064 / 0065, CF Meet Apps): app registration on projects (/v1/projects/{projectId}/app*: immutable manifest versions, client secret shown once, review submission, grants, draft test accounts; OWNER / ADMIN; flag DEVELOPER_PLATFORM_APPS_ENABLED), the anonymous OAuth endpoints /v1/oauth/token, /revoke, /userinfo, /metadata (RFC 6749 wire format, relayed to Platform Access; flag DEVELOPER_PLATFORM_OAUTH_ENABLED) and the anonymous app directory /v1/app-directory* (PUBLISHED, PUBLIC apps; flag DEVELOPER_PLATFORM_APP_DIRECTORY_ENABLED). 1.9.0 (DF1): POST /v1/environments/{environmentId}/webhooks/{webhookId}/test sends a test event (webhook.test, \"test\": true) signed and delivered exactly like a real one; at most 5 per webhook per minute. 1.11.0 (ADR 0075, Partner Portal): the standalone Partner Portal (console.cfmeet.com) and its own partner accounts: anonymous sign-in / sign-up under /v1/partner-auth/* (email code, enterprise SSO, two-step; `cfps_` access and `cfpr_` refresh tokens; flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED), the partner account under /v1/partner-account* (partner session only), invitation resend, onboarding, overview, usage series and endpoints, request logs and error groups, webhook health, alerts, go-live prechecks / respond / timeline, workspace SSO, claimed domains and security policy, support tickets, and the anonymous /v1/platform-status and /v1/changelog. Console routes accept the Partner Portal session (`cfps_`) and, during migration, a CF Meet session.",
     "x-cfmeet-source-contract": "cfmeet.developer-platform.http-api",
-    "x-cfmeet-source-version": "1.10.0"
+    "x-cfmeet-source-version": "1.11.0"
   },
   "servers": [
     {
@@ -7842,10 +7842,3422 @@
           "DEVELOPER_SESSION"
         ]
       }
+    },
+    "/v1/partner-auth/email-codes": {
+      "post": {
+        "operationId": "partnerRequestEmailCode",
+        "summary": "Send a sign-in code to an email",
+        "description": "Partner Portal sign-in, step 1. Always 202 whether or not an account exists (no enumeration): a 6-digit code valid 10 minutes, 5 attempts, HMAC digest only. At most 5 codes per email per hour and one per 30 s (`resendAfter`); over that the answer is still 202 with a challenge that can never verify and no email. Anonymous; the API Gateway limits each client address (429 RATE_LIMITED with Retry-After). Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner sign-in"
+        ],
+        "security": [],
+        "responses": {
+          "202": {
+            "description": "Accepted.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerEmailCodeChallenge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PartnerEmailCodeRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.partnerRequestEmailCode",
+        "x-cfmeet-auth": [
+          "ANONYMOUS"
+        ]
+      }
+    },
+    "/v1/partner-auth/email-codes/verify": {
+      "post": {
+        "operationId": "partnerVerifyEmailCode",
+        "summary": "Verify a sign-in code",
+        "description": "SIGNED_IN for an existing ACTIVE account, PROFILE_REQUIRED (sign-up token) for an unknown email, MFA_REQUIRED when the account has two-step sign-in. Errors: 400 VALIDATION_ERROR, 401 CODE_INVALID (details.attemptsRemaining), 410 CODE_EXPIRED (expired, used or out of attempts), 403 ACCOUNT_SUSPENDED, 429 RATE_LIMITED. Anonymous. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner sign-in"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSignInResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PartnerVerifyCodeRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.partnerVerifyEmailCode",
+        "x-cfmeet-auth": [
+          "ANONYMOUS"
+        ]
+      }
+    },
+    "/v1/partner-auth/sign-up": {
+      "post": {
+        "operationId": "partnerSignUp",
+        "summary": "Create a partner account from a sign-up token",
+        "description": "Creates the account and provisions the starter workspace (automation 1): workspace named after the company, project \"My first project\", a SANDBOX environment, a service account and a SANDBOX key whose secret is shown once here; PARTIAL when Platform Access is unreachable (the worker finishes). Workspaces recorded for a CF Meet user with the same verified email move to the new account (automation 3). Errors: 400, 410 SIGN_UP_TOKEN_EXPIRED, 409 ACCOUNT_EXISTS. Anonymous. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner sign-in"
+        ],
+        "security": [],
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSignUpResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSignUpRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.partnerSignUp",
+        "x-cfmeet-auth": [
+          "ANONYMOUS"
+        ]
+      }
+    },
+    "/v1/partner-auth/refresh": {
+      "post": {
+        "operationId": "partnerRefreshSession",
+        "summary": "Rotate a partner session",
+        "description": "Exchanges a `cfpr_` refresh token for a new session (the refresh token rotates on every use). 401 SESSION_EXPIRED, also on reuse of a superseded refresh token, which revokes the whole token family. Anonymous. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner sign-in"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerRefreshResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PartnerRefreshRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.partnerRefreshSession",
+        "x-cfmeet-auth": [
+          "ANONYMOUS"
+        ]
+      }
+    },
+    "/v1/partner-auth/sign-out": {
+      "post": {
+        "operationId": "partnerSignOut",
+        "summary": "Sign out the current partner session",
+        "description": "Ends the session of the presented `Authorization: Bearer cfps_…` (idempotent: 204 also for an unknown or ended session). Anonymous at the API Gateway, which transports exactly this `cfps_` bearer token unchanged (x-cfmeet-forward-authorization); the Developer Platform verifies it. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner sign-in"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-forward-authorization": true,
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.partnerSignOut",
+        "x-cfmeet-auth": [
+          "ANONYMOUS"
+        ]
+      }
+    },
+    "/v1/partner-auth/sso/start": {
+      "post": {
+        "operationId": "partnerStartSso",
+        "summary": "Start enterprise sign-in",
+        "description": "Returns the identity provider's authorization URL when the email's verified domain has SSO configured, else 404 SSO_NOT_CONFIGURED. Anonymous. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner sign-in"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSsoStartResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSsoStartRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.partnerStartSso",
+        "x-cfmeet-auth": [
+          "ANONYMOUS"
+        ]
+      }
+    },
+    "/v1/partner-auth/sso/complete": {
+      "post": {
+        "operationId": "partnerCompleteSso",
+        "summary": "Complete enterprise sign-in",
+        "description": "Exchanges the identity provider's `state` and `code`; answers like verify (SIGNED_IN, PROFILE_REQUIRED or MFA_REQUIRED). Anonymous. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner sign-in"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSignInResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSsoCompleteRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.partnerCompleteSso",
+        "x-cfmeet-auth": [
+          "ANONYMOUS"
+        ]
+      }
+    },
+    "/v1/partner-auth/mfa/verify": {
+      "post": {
+        "operationId": "partnerVerifyMfa",
+        "summary": "Finish two-step sign-in",
+        "description": "Exchanges a `cfpmf_` token and an authenticator (or recovery) code for a session (SIGNED_IN). 401 CODE_INVALID, 410 CODE_EXPIRED. Anonymous. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner sign-in"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSignInResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PartnerMfaVerifyRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.partnerVerifyMfa",
+        "x-cfmeet-auth": [
+          "ANONYMOUS"
+        ]
+      }
+    },
+    "/v1/partner-account": {
+      "get": {
+        "operationId": "getPartnerAccount",
+        "summary": "My partner account",
+        "description": "The signed-in partner account. Partner session (`cfps_`) only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerAccount"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getPartnerAccount",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      },
+      "patch": {
+        "operationId": "updatePartnerAccount",
+        "summary": "Update my partner account",
+        "description": "Profile and weekly digest preference. Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerAccount"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.UpdatePartnerAccountRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.updatePartnerAccount",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/sessions": {
+      "get": {
+        "operationId": "listPartnerSessions",
+        "summary": "My signed-in devices",
+        "description": "Active sessions of the account (`current` marks this one). Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSessionList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.listPartnerSessions",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/sessions/{sessionId}": {
+      "delete": {
+        "operationId": "revokePartnerSession",
+        "summary": "Sign out one device",
+        "description": "Ends one session of the account (204). Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.revokePartnerSession",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/sessions/revoke-others": {
+      "post": {
+        "operationId": "revokeOtherPartnerSessions",
+        "summary": "Sign out everywhere else",
+        "description": "Ends every session of the account except this one (204). Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Signed out.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.revokeOtherPartnerSessions",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/security-events": {
+      "get": {
+        "operationId": "listPartnerSecurityEvents",
+        "summary": "My account security events",
+        "description": "Sign-ins, sign-outs, new devices, profile and two-step changes, HQ actions. Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSecurityEventList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.listPartnerSecurityEvents",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/invitations": {
+      "get": {
+        "operationId": "listPartnerInvitations",
+        "summary": "Invitations to my email",
+        "description": "Pending workspace invitations addressed to the account's verified email. Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerInvitationList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.listPartnerInvitations",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/invitations/{invitationId}/accept": {
+      "post": {
+        "operationId": "acceptPartnerInvitation",
+        "summary": "Accept an invitation to my email",
+        "description": "Accepts without the token (the verified email proves it); answers the new membership. Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "invitationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.Member"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.acceptPartnerInvitation",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/invitations/{invitationId}/decline": {
+      "post": {
+        "operationId": "declinePartnerInvitation",
+        "summary": "Decline an invitation to my email",
+        "description": "Declines (204). Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "invitationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Declined.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.declinePartnerInvitation",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/notifications": {
+      "get": {
+        "operationId": "listPartnerNotifications",
+        "summary": "My portal notifications",
+        "description": "In-portal notifications (alerts, decisions, invitations), newest first. Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerNotificationList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.listPartnerNotifications",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/notifications/read": {
+      "post": {
+        "operationId": "markPartnerNotificationsRead",
+        "summary": "Mark notifications read",
+        "description": "`{ ids }` or `{ all: true }` (204). Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.MarkPartnerNotificationsReadRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.markPartnerNotificationsRead",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/mfa/totp": {
+      "post": {
+        "operationId": "startPartnerTotp",
+        "summary": "Start authenticator-app setup",
+        "description": "A new TOTP secret and otpauth URL (not active until confirmed). Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerTotpEnrollment"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.startPartnerTotp",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      },
+      "delete": {
+        "operationId": "disablePartnerTotp",
+        "summary": "Turn off two-step sign-in",
+        "description": "Needs a current authenticator or recovery code (204). Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Disabled.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PartnerTotpDisableRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.disablePartnerTotp",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/partner-account/mfa/totp/confirm": {
+      "post": {
+        "operationId": "confirmPartnerTotp",
+        "summary": "Confirm authenticator-app setup",
+        "description": "Enables two-step sign-in with a first code; answers ten recovery codes, shown once. Partner session only. Flag DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED (gateway API_GATEWAY_PARTNER_ACCOUNTS_ENABLED; off: 404).",
+        "tags": [
+          "Partner account"
+        ],
+        "security": [
+          {
+            "partnerSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerRecoveryCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PartnerTotpCodeRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.confirmPartnerTotp",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/invitations/{invitationId}/resend": {
+      "post": {
+        "operationId": "resendInvitation",
+        "summary": "Resend an invitation email",
+        "description": "A new token is emailed (never returned); at most 3 resends per invitation per day. Roles: OWNER. Console only.",
+        "tags": [
+          "Invitations"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "invitationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.Invitation"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.resendInvitation",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/onboarding": {
+      "get": {
+        "operationId": "getOnboarding",
+        "summary": "Onboarding checklist",
+        "description": "Steps ticked from real events (automation 2). Roles: any member. Console only.",
+        "tags": [
+          "Partner insights"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.Onboarding"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getOnboarding",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/overview": {
+      "get": {
+        "operationId": "getPartnerOverview",
+        "summary": "Health tiles (last 24 hours)",
+        "description": "Calls, error rate, p95 latency and webhook success for the workspace or one environment. Roles: any member. Console only.",
+        "tags": [
+          "Partner insights"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "environmentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PartnerOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getPartnerOverview",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/usage/series": {
+      "get": {
+        "operationId": "getUsageSeries",
+        "summary": "Request time series",
+        "description": "Requests, errors and latency per hour or day. Roles: any member. Console only.",
+        "tags": [
+          "Partner insights"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Start (inclusive)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "End (exclusive)."
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hour",
+                "day"
+              ],
+              "default": "hour"
+            }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "environmentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.UsageSeries"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getUsageSeries",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/usage/endpoints": {
+      "get": {
+        "operationId": "getEndpointUsage",
+        "summary": "Usage by endpoint",
+        "description": "Requests, errors and latency per operation. Roles: any member. Console only.",
+        "tags": [
+          "Partner insights"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Start (inclusive)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "End (exclusive)."
+          },
+          {
+            "name": "environmentId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.EndpointUsageList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getEndpointUsage",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/environments/{environmentId}/request-logs": {
+      "get": {
+        "operationId": "listRequestLogs",
+        "summary": "Request log",
+        "description": "Requests the API Gateway recorded for the environment: no bodies, no query strings, no addresses; kept 30 days. Roles: any member. Console only.",
+        "tags": [
+          "Partner insights"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "environmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "GET",
+                "POST",
+                "PUT",
+                "PATCH",
+                "DELETE"
+              ]
+            }
+          },
+          {
+            "name": "credentialId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "operation",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Start (inclusive)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "End (exclusive)."
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.RequestLogList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.listRequestLogs",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/environments/{environmentId}/request-logs/{requestId}": {
+      "get": {
+        "operationId": "getRequestLog",
+        "summary": "One request log entry",
+        "description": "The entry plus related webhook deliveries. Roles: any member. Console only.",
+        "tags": [
+          "Partner insights"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "environmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.RequestLogDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getRequestLog",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/environments/{environmentId}/error-groups": {
+      "get": {
+        "operationId": "listErrorGroups",
+        "summary": "Errors grouped by code",
+        "description": "Error answers grouped by code, status and operation, with a hint and documentation link. Roles: any member. Console only.",
+        "tags": [
+          "Partner insights"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "environmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Start (inclusive)."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "End (exclusive)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.ErrorGroupList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.listErrorGroups",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/environments/{environmentId}/webhooks/health": {
+      "get": {
+        "operationId": "getWebhookHealth",
+        "summary": "Webhook health",
+        "description": "24-hour delivery success and failing endpoints. Roles: any member. Console only.",
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "environmentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.WebhookHealth"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getWebhookHealth",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/alert-rules": {
+      "get": {
+        "operationId": "getAlertRules",
+        "summary": "Alert rules",
+        "description": "Roles: any member. Console only.",
+        "tags": [
+          "Alerts"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.AlertRules"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getAlertRules",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      },
+      "put": {
+        "operationId": "putAlertRules",
+        "summary": "Replace the alert rules",
+        "description": "Evaluated every 5 minutes; a firing alert emails owners and admins and adds a portal notification. Roles: OWNER, ADMIN. Console only.",
+        "tags": [
+          "Alerts"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.AlertRules"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.AlertRules"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.putAlertRules",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/alerts": {
+      "get": {
+        "operationId": "listAlerts",
+        "summary": "Fired alerts",
+        "description": "Roles: any member. Console only.",
+        "tags": [
+          "Alerts"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.AlertList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.listAlerts",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/projects/{projectId}/production-access/prechecks": {
+      "get": {
+        "operationId": "getProductionPrechecks",
+        "summary": "Go-live prechecks",
+        "description": "A recommendation only; the results are attached to the request as evidence (hash only to HQ). Roles: OWNER, ADMIN. Console only.",
+        "tags": [
+          "Production access"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.ProductionPrechecks"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getProductionPrechecks",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/production-access-requests/{requestId}/respond": {
+      "post": {
+        "operationId": "respondProductionAccessRequest",
+        "summary": "Answer HQ's request for information",
+        "description": "NEEDS_INFO → UNDER_REVIEW with the partner's message. Roles: OWNER, ADMIN. Console only.",
+        "tags": [
+          "Production access"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.ProductionAccessRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.RespondProductionAccessRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.respondProductionAccessRequest",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/production-access-requests/{requestId}/timeline": {
+      "get": {
+        "operationId": "getProductionAccessTimeline",
+        "summary": "Go-live history",
+        "description": "Partner-visible history (staff identities never shown). Roles: any member. Console only.",
+        "tags": [
+          "Production access"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.ProductionAccessTimeline"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getProductionAccessTimeline",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/sso": {
+      "get": {
+        "operationId": "getOrganizationSso",
+        "summary": "SSO configuration",
+        "description": "OIDC configuration (the client secret is never returned). Roles: OWNER. Console only.",
+        "tags": [
+          "Enterprise security"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.OrganizationSso"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getOrganizationSso",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      },
+      "put": {
+        "operationId": "putOrganizationSso",
+        "summary": "Configure SSO",
+        "description": "OIDC issuer, client id and write-only client secret (sealed); `enforce` requires SSO for members in a claimed domain. Roles: OWNER. Console only.",
+        "tags": [
+          "Enterprise security"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.OrganizationSso"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PutOrganizationSsoRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.putOrganizationSso",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/sso/domains": {
+      "get": {
+        "operationId": "listSsoDomains",
+        "summary": "Claimed domains",
+        "description": "Roles: OWNER. Console only.",
+        "tags": [
+          "Enterprise security"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.SsoDomainList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.listSsoDomains",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      },
+      "post": {
+        "operationId": "createSsoDomain",
+        "summary": "Claim a domain",
+        "description": "Answers the DNS TXT record `cfmeet-partner-verification=<token>` to publish. Roles: OWNER. Console only.",
+        "tags": [
+          "Enterprise security"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.SsoDomain"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.CreateSsoDomainRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.createSsoDomain",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/sso/domains/{domain}": {
+      "delete": {
+        "operationId": "deleteSsoDomain",
+        "summary": "Release a domain claim",
+        "description": "Roles: OWNER. Console only.",
+        "tags": [
+          "Enterprise security"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 253,
+              "minLength": 3,
+              "pattern": "^[A-Za-z0-9.-]{3,253}$"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Released.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.deleteSsoDomain",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/sso/domains/{domain}/verify": {
+      "post": {
+        "operationId": "verifySsoDomain",
+        "summary": "Verify a domain claim",
+        "description": "Looks up the DNS TXT record now. Roles: OWNER. Console only.",
+        "tags": [
+          "Enterprise security"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 253,
+              "minLength": 3,
+              "pattern": "^[A-Za-z0-9.-]{3,253}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.SsoDomain"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.verifySsoDomain",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/security-policy": {
+      "get": {
+        "operationId": "getSecurityPolicy",
+        "summary": "Workspace security policy",
+        "description": "Roles: OWNER. Console only.",
+        "tags": [
+          "Enterprise security"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.SecurityPolicy"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getSecurityPolicy",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      },
+      "put": {
+        "operationId": "putSecurityPolicy",
+        "summary": "Replace the workspace security policy",
+        "description": "requireSso, requireMfa and at most 20 allowed console address ranges (CIDR). Roles: OWNER. Console only.",
+        "tags": [
+          "Enterprise security"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.SecurityPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.SecurityPolicy"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.putSecurityPolicy",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/organizations/{organizationId}/support-tickets": {
+      "get": {
+        "operationId": "listSupportTickets",
+        "summary": "Support tickets",
+        "description": "Roles: any member. Console only.",
+        "tags": [
+          "Support"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicketState"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicketList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.listSupportTickets",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      },
+      "post": {
+        "operationId": "createSupportTicket",
+        "summary": "Open a support ticket",
+        "description": "Roles: any member. Console only.",
+        "tags": [
+          "Support"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicket"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.CreateSupportTicketRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.createSupportTicket",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/support-tickets/{ticketId}": {
+      "get": {
+        "operationId": "getSupportTicket",
+        "summary": "A support ticket with its messages",
+        "description": "Staff are shown as \"CF Meet Support\". Roles: any member of the ticket's workspace. Console only.",
+        "tags": [
+          "Support"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicketDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getSupportTicket",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/support-tickets/{ticketId}/messages": {
+      "post": {
+        "operationId": "postSupportTicketMessage",
+        "summary": "Reply on a support ticket",
+        "description": "Roles: any member of the ticket's workspace. Console only.",
+        "tags": [
+          "Support"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicketMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/platform-developer.control.v1.PostSupportTicketMessageRequest"
+              }
+            }
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.postSupportTicketMessage",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/support-tickets/{ticketId}/close": {
+      "post": {
+        "operationId": "closeSupportTicket",
+        "summary": "Close a support ticket",
+        "description": "Roles: any member of the ticket's workspace. Console only.",
+        "tags": [
+          "Support"
+        ],
+        "security": [
+          {
+            "userSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/platform.common.v1.Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicket"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.closeSupportTicket",
+        "x-cfmeet-auth": [
+          "DEVELOPER_SESSION"
+        ]
+      }
+    },
+    "/v1/platform-status": {
+      "get": {
+        "operationId": "getPlatformStatus",
+        "summary": "CF Meet Platform status",
+        "description": "Current status and recent incidents. Anonymous and cacheable.",
+        "tags": [
+          "Platform status"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "description": "public, max-age=60 (cacheable).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.PlatformStatus"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.getPlatformStatus",
+        "x-cfmeet-auth": [
+          "ANONYMOUS"
+        ]
+      }
+    },
+    "/v1/changelog": {
+      "get": {
+        "operationId": "listChangelog",
+        "summary": "CF Meet Platform changelog",
+        "description": "Published changelog entries, newest first. Anonymous and cacheable.",
+        "tags": [
+          "Platform status"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Cache-Control": {
+                "description": "public, max-age=60 (cacheable).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.ChangelogList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-cfmeet-service": "developer-platform",
+        "x-cfmeet-route-id": "developer-platform.listChangelog",
+        "x-cfmeet-auth": [
+          "ANONYMOUS"
+        ]
+      }
     }
   },
   "components": {
     "securitySchemes": {
+      "partnerSession": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "cfps_<43 base64url characters>",
+        "description": "Partner Portal access token (cfps_, 15 minutes) issued by /v1/partner-auth/*. Never a machine credential; refresh (cfpr_), sign-up (cfpsu_) and two-step (cfpmf_) tokens are never accepted as a bearer credential."
+      },
       "platformCredential": {
         "type": "http",
         "scheme": "bearer",
@@ -7855,8 +11267,8 @@
       "userSession": {
         "type": "http",
         "scheme": "bearer",
-        "bearerFormat": "CF Meet session",
-        "description": "The signed-in developer's CF Meet session (Developer Console). Never a machine credential."
+        "bearerFormat": "cfps_<token> or CF Meet session",
+        "description": "Partner Portal session (cfps_) or, during migration, a CF Meet session (verified through the session bridge while DEVELOPER_SESSION_BRIDGE_ENABLED is on). Never a machine credential."
       }
     },
     "parameters": {
@@ -8178,6 +11590,134 @@
           }
         },
         "description": "A page of results; pass `nextCursor` as `cursor` for the next page (null: last page)."
+      },
+      "platform-developer.control.v1.Alert": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "environmentId",
+          "firedAt",
+          "resolvedAt",
+          "summary"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.AlertRuleKind"
+          },
+          "environmentId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/platform.common.v1.Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "firedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
+      "platform-developer.control.v1.AlertList": {
+        "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.Alert"
+            },
+            "maxItems": 100
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.AlertRule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "enabled",
+          "threshold"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.AlertRuleKind"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "environmentId": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          }
+        }
+      },
+      "platform-developer.control.v1.AlertRuleKind": {
+        "enum": [
+          "ERROR_RATE",
+          "USAGE_PERCENT_OF_LIMIT",
+          "WEBHOOK_FAILURES",
+          "KEY_EXPIRING"
+        ],
+        "description": "ERROR_RATE: percent over 15 minutes; USAGE_PERCENT_OF_LIMIT: percent; WEBHOOK_FAILURES: consecutive failures; KEY_EXPIRING: days."
+      },
+      "platform-developer.control.v1.AlertRules": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rules"
+        ],
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.AlertRule"
+            },
+            "maxItems": 50
+          }
+        }
       },
       "platform-developer.control.v1.AllowedOrigins": {
         "type": "object",
@@ -8863,6 +12403,71 @@
           }
         }
       },
+      "platform-developer.control.v1.ChangelogEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "publishedAt",
+          "title",
+          "body",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "kind": {
+            "enum": [
+              "FEATURE",
+              "CHANGE",
+              "DEPRECATION",
+              "FIX"
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.ChangelogList": {
+        "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.ChangelogEntry"
+            },
+            "maxItems": 100
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "platform-developer.control.v1.CommercialPlan": {
         "type": "object",
         "additionalProperties": false,
@@ -9132,6 +12737,60 @@
         },
         "description": "Creates a service account in a SANDBOX / TEST environment (PRODUCTION is refused: production-access workflow). No credential is issued (Section 54)."
       },
+      "platform-developer.control.v1.CreateSsoDomainRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "domain"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 3,
+            "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+          }
+        }
+      },
+      "platform-developer.control.v1.CreateSupportTicketRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subject",
+          "category",
+          "priority",
+          "body"
+        ],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "category": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicketCategory"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicketPriority"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 1
+          },
+          "projectId": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "environmentId": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "requestId": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          }
+        }
+      },
       "platform-developer.control.v1.Credential": {
         "type": "object",
         "additionalProperties": false,
@@ -9386,6 +13045,22 @@
           },
           "limits": {
             "$ref": "#/components/schemas/platform-developer.control.v1.QuotaRestrictionValues"
+          },
+          "lastUsedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "Last authenticated use (Partner Portal)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unused": {
+            "type": "boolean",
+            "description": "No use for 30 days."
           }
         },
         "description": "Section 54: metadata of a Platform Access API credential. Never a secret or verifier."
@@ -9782,6 +13457,96 @@
           "SUSPENDED",
           "DEACTIVATED"
         ]
+      },
+      "platform-developer.control.v1.EndpointUsage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation",
+          "method",
+          "path",
+          "requests",
+          "errors",
+          "p50Ms",
+          "p95Ms"
+        ],
+        "properties": {
+          "operation": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "method": {
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "p50Ms": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "p95Ms": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.EndpointUsageList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.EndpointUsage"
+            },
+            "maxItems": 500
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "platform-developer.control.v1.EntitlementValues": {
         "type": "object",
@@ -10326,6 +14091,94 @@
         },
         "description": "A page of results; pass `nextCursor` as `cursor` for the next page (null: last page)."
       },
+      "platform-developer.control.v1.ErrorGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "errorCode",
+          "status",
+          "operation",
+          "count",
+          "lastSeenAt",
+          "hint",
+          "docsUrl"
+        ],
+        "properties": {
+          "errorCode": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[A-Z0-9_]{1,64}$"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "operation": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hint": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "docsUrl": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.ErrorGroupList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.ErrorGroup"
+            },
+            "maxItems": 200
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "platform-developer.control.v1.FcmPushCredentialUpload": {
         "type": "object",
         "additionalProperties": false,
@@ -10506,6 +14359,13 @@
             "type": "string",
             "pattern": "^cfinv_[A-Za-z0-9_-]{43}$",
             "description": "One-time acceptance token, returned ONLY in this response (stored as a digest; never readable again)."
+          },
+          "emailDelivery": {
+            "enum": [
+              "QUEUED",
+              "UNAVAILABLE"
+            ],
+            "description": "Partner Portal: the invitee is emailed a link to https://console.cfmeet.com/invitations/accept#token=… (UNAVAILABLE: copy the link instead)."
           }
         }
       },
@@ -10552,6 +14412,39 @@
           }
         },
         "description": "Section 54: an issued or rotated credential; the secret is returned once only."
+      },
+      "platform-developer.control.v1.MarkPartnerNotificationsReadRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ids"
+            ],
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/platform.common.v1.Uuid"
+                },
+                "minItems": 1,
+                "maxItems": 100
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "all"
+            ],
+            "properties": {
+              "all": {
+                "const": true
+              }
+            }
+          }
+        ]
       },
       "platform-developer.control.v1.Member": {
         "type": "object",
@@ -10605,6 +14498,39 @@
           "version": {
             "type": "integer",
             "minimum": 1
+          },
+          "displayName": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "description": "Partner account display name (null for a legacy CF Meet member not yet moved)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 254,
+                "pattern": "^[^@\\s]+@[^@\\s]+$",
+                "description": "Partner account email (null for a legacy CF Meet member not yet moved)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "identityKind": {
+            "enum": [
+              "CFMEET",
+              "PARTNER"
+            ],
+            "description": "ADR 0075: whether the member is a legacy CF Meet account or a Partner Portal account."
           }
         }
       },
@@ -10905,6 +14831,81 @@
           }
         }
       },
+      "platform-developer.control.v1.Onboarding": {
+        "description": "Onboarding checklist, ticked from real events (automation 2).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "steps",
+          "firstSuccessfulCallAt",
+          "timeToFirstCallSeconds"
+        ],
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key",
+                "done",
+                "doneAt"
+              ],
+              "properties": {
+                "key": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.OnboardingStepKey"
+                },
+                "done": {
+                  "type": "boolean"
+                },
+                "doneAt": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "maxItems": 16
+          },
+          "firstSuccessfulCallAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeToFirstCallSeconds": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.OnboardingStepKey": {
+        "enum": [
+          "API_KEY_CREATED",
+          "FIRST_API_CALL",
+          "WEBHOOK_ADDED",
+          "USER_TOKEN_ISSUED",
+          "GO_LIVE_REQUESTED"
+        ]
+      },
       "platform-developer.control.v1.Organization": {
         "type": "object",
         "additionalProperties": false,
@@ -11068,6 +15069,52 @@
         },
         "description": "A page of results; pass `nextCursor` as `cursor` for the next page (null: last page)."
       },
+      "platform-developer.control.v1.OrganizationSso": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issuer",
+          "clientId",
+          "clientSecretConfigured",
+          "enabled",
+          "enforce"
+        ],
+        "properties": {
+          "issuer": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clientId": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "clientSecretConfigured": {
+            "type": "boolean",
+            "description": "The client secret is write-only (sealed)."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "enforce": {
+            "type": "boolean"
+          }
+        }
+      },
       "platform-developer.control.v1.OrganizationState": {
         "enum": [
           "INVITED",
@@ -11076,6 +15123,953 @@
           "SUSPENDED",
           "CLOSED"
         ]
+      },
+      "platform-developer.control.v1.PartnerAccount": {
+        "description": "A partner account (the person signed in to the Partner Portal).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "email",
+          "displayName",
+          "companyName",
+          "country",
+          "website",
+          "status",
+          "weeklyDigest",
+          "createdAt",
+          "lastSignInAt",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "pattern": "^[^@\\s]+@[^@\\s]+$"
+          },
+          "displayName": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "companyName": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "country": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{2}$",
+                "description": "ISO 3166-1 alpha-2."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "website": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 200,
+                "pattern": "^https://"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.PartnerAccountStatus"
+          },
+          "weeklyDigest": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSignInAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerAccountStatus": {
+        "enum": [
+          "ACTIVE",
+          "SUSPENDED",
+          "CLOSED"
+        ]
+      },
+      "platform-developer.control.v1.PartnerEmailCodeChallenge": {
+        "description": "Always returned (202) whether or not an account exists: no enumeration. Over the per-email limits the challenge can never verify and no email is sent.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "challengeId",
+          "expiresAt",
+          "resendAfter",
+          "codeLength"
+        ],
+        "properties": {
+          "challengeId": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resendAfter": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "codeLength": {
+            "const": 6
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerEmailCodeRequest": {
+        "description": "Partner Portal sign-in: the email to send a 6-digit code to (trimmed, lower-cased).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "pattern": "^[^@\\s]+@[^@\\s]+$"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerInvitation": {
+        "description": "A pending invitation addressed to the signed-in partner's verified email.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "organizationId",
+          "organizationName",
+          "role",
+          "invitedAt",
+          "expiresAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "organizationId": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "organizationName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "role": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.Role"
+          },
+          "invitedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerInvitationList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.PartnerInvitation"
+            },
+            "maxItems": 100
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerMfaRequired": {
+        "description": "Two-step sign-in: finish with POST /v1/partner-auth/mfa/verify.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "mfaToken"
+        ],
+        "properties": {
+          "outcome": {
+            "const": "MFA_REQUIRED"
+          },
+          "mfaToken": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^cfpmf_[A-Za-z0-9_-]{43}$"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerMfaVerifyRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mfaToken",
+          "code"
+        ],
+        "properties": {
+          "mfaToken": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^cfpmf_[A-Za-z0-9_-]{43}$"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^([0-9]{6}|[A-Za-z0-9]{4,8}(-[A-Za-z0-9]{4,8}){1,3})$",
+            "description": "A 6-digit authenticator code or an unused recovery code."
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerNotification": {
+        "description": "An in-portal notification (alerts, decisions, invitations).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "body",
+          "link",
+          "createdAt",
+          "readAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "kind": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "link": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerNotificationList": {
+        "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.PartnerNotification"
+            },
+            "maxItems": 100
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerOverview": {
+        "description": "Health tiles for the last 24 hours (each null when there is no data). Rates are fractions (0-1).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "calls",
+          "errorRate",
+          "p95LatencyMs",
+          "webhookSuccessRate",
+          "asOf"
+        ],
+        "properties": {
+          "calls": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errorRate": {
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "p95LatencyMs": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "webhookSuccessRate": {
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerProfileRequired": {
+        "description": "Verified email without an account: finish with POST /v1/partner-auth/sign-up (token single use, 30 min).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "signUpToken",
+          "signUpTokenExpiresAt",
+          "email"
+        ],
+        "properties": {
+          "outcome": {
+            "const": "PROFILE_REQUIRED"
+          },
+          "signUpToken": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^cfpsu_[A-Za-z0-9_-]{43}$"
+          },
+          "signUpTokenExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "pattern": "^[^@\\s]+@[^@\\s]+$"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerRecoveryCodes": {
+        "description": "Ten single-use recovery codes, shown once.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "recoveryCodes"
+        ],
+        "properties": {
+          "recoveryCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 32,
+              "minLength": 8
+            },
+            "minItems": 10,
+            "maxItems": 10
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerRefreshRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "refreshToken"
+        ],
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^cfpr_[A-Za-z0-9_-]{43}$"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerRefreshResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session"
+        ],
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSession"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSecurityEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "occurredAt",
+          "clientLabel"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "type": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSecurityEventType"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "clientLabel": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSecurityEventList": {
+        "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSecurityEvent"
+            },
+            "maxItems": 100
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSecurityEventType": {
+        "enum": [
+          "SIGNED_IN",
+          "SIGNED_OUT",
+          "SESSION_REVOKED",
+          "NEW_DEVICE",
+          "PROFILE_UPDATED",
+          "SIGNED_OUT_BY_HQ",
+          "SUSPENDED",
+          "RESTORED",
+          "SSO_SIGNED_IN",
+          "MFA_ENABLED",
+          "MFA_DISABLED"
+        ]
+      },
+      "platform-developer.control.v1.PartnerSession": {
+        "description": "A Partner Portal session: `cfps_` access token (15 min) and `cfpr_` refresh token (rotated on every use, 30 days). Stored as SHA-256 digests only.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sessionId",
+          "accessToken",
+          "accessTokenExpiresAt",
+          "refreshToken",
+          "refreshTokenExpiresAt"
+        ],
+        "properties": {
+          "sessionId": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "accessToken": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^cfps_[A-Za-z0-9_-]{43}$"
+          },
+          "accessTokenExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refreshToken": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^cfpr_[A-Za-z0-9_-]{43}$"
+          },
+          "refreshTokenExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSessionInfo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "current",
+          "clientLabel",
+          "createdAt",
+          "lastUsedAt",
+          "expiresAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "clientLabel": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "Derived from the user agent (\"Chrome on macOS\"), never the raw header."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSessionList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSessionInfo"
+            },
+            "maxItems": 100
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSignInResult": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSignedIn"
+          },
+          {
+            "$ref": "#/components/schemas/platform-developer.control.v1.PartnerProfileRequired"
+          },
+          {
+            "$ref": "#/components/schemas/platform-developer.control.v1.PartnerMfaRequired"
+          }
+        ]
+      },
+      "platform-developer.control.v1.PartnerSignUpRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "signUpToken",
+          "displayName",
+          "companyName",
+          "acceptTerms"
+        ],
+        "properties": {
+          "signUpToken": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^cfpsu_[A-Za-z0-9_-]{43}$"
+          },
+          "displayName": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "companyName": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "description": "ISO 3166-1 alpha-2."
+          },
+          "website": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 200,
+            "pattern": "^https://"
+          },
+          "useCase": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "acceptTerms": {
+            "const": true
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSignUpResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session",
+          "account",
+          "starter"
+        ],
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSession"
+          },
+          "account": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.PartnerAccount"
+          },
+          "starter": {
+            "description": "Sign-up provisioning (automation 1): workspace, \"My first project\", a SANDBOX environment, a service account and a SANDBOX key. PARTIAL: Platform Access was unreachable; the worker finishes provisioning (ids are null until created) and the partner creates the key.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "organizationId",
+              "projectId",
+              "environmentId",
+              "credential",
+              "status"
+            ],
+            "properties": {
+              "organizationId": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/platform.common.v1.Uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "projectId": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/platform.common.v1.Uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "environmentId": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/platform.common.v1.Uuid"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "credential": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/platform-developer.control.v1.PartnerStarterCredential"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "status": {
+                "enum": [
+                  "READY",
+                  "PARTIAL"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSignedIn": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "outcome",
+          "session",
+          "account"
+        ],
+        "properties": {
+          "outcome": {
+            "const": "SIGNED_IN"
+          },
+          "session": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.PartnerSession"
+          },
+          "account": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.PartnerAccount"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSsoCompleteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "code"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 16
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSsoStartRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "pattern": "^[^@\\s]+@[^@\\s]+$"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerSsoStartResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "authorizationUrl"
+        ],
+        "properties": {
+          "authorizationUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "format": "uri",
+            "pattern": "^https://"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerStarterCredential": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "secret",
+          "prefix"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "secret": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 16,
+            "pattern": "^cfmk_sbx_",
+            "description": "Shown exactly once (this response)."
+          },
+          "prefix": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^cfmk_sbx_"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerTotpCodeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 6,
+            "pattern": "^[0-9]{6}$"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerTotpDisableRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^([0-9]{6}|[A-Za-z0-9]{4,8}(-[A-Za-z0-9]{4,8}){1,3})$",
+            "description": "A 6-digit authenticator code or an unused recovery code."
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerTotpEnrollment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "secret",
+          "otpauthUrl"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 16,
+            "pattern": "^[A-Z2-7]+=*$",
+            "description": "Base32 TOTP secret (shown once; confirm to enable)."
+          },
+          "otpauthUrl": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^otpauth://totp/"
+          }
+        }
+      },
+      "platform-developer.control.v1.PartnerVerifyCodeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "challengeId",
+          "code"
+        ],
+        "properties": {
+          "challengeId": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 6,
+            "pattern": "^[0-9]{6}$"
+          }
+        }
       },
       "platform-developer.control.v1.PlanAssignment": {
         "type": "object",
@@ -11194,6 +16188,96 @@
           }
         },
         "description": "A page of results; pass `nextCursor` as `cursor` for the next page (null: last page)."
+      },
+      "platform-developer.control.v1.PlatformIncident": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "status",
+          "startedAt",
+          "resolvedAt",
+          "components"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "status": {
+            "enum": [
+              "INVESTIGATING",
+              "IDENTIFIED",
+              "MONITORING",
+              "RESOLVED"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "maxItems": 32
+          }
+        }
+      },
+      "platform-developer.control.v1.PlatformStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "incidents"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "OPERATIONAL",
+              "DEGRADED",
+              "OUTAGE"
+            ]
+          },
+          "incidents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.PlatformIncident"
+            },
+            "maxItems": 50
+          }
+        }
+      },
+      "platform-developer.control.v1.PostSupportTicketMessageRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "maxLength": 10000,
+            "minLength": 1
+          }
+        }
       },
       "platform-developer.control.v1.ProductionAccessRequest": {
         "type": "object",
@@ -11521,6 +16605,81 @@
           }
         }
       },
+      "platform-developer.control.v1.ProductionAccessTimeline": {
+        "description": "Partner-visible history: staff identities are never shown; only messages meant for the partner.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "at",
+                "state",
+                "actorKind",
+                "reasonCode",
+                "message"
+              ],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.ProductionRequestState"
+                },
+                "actorKind": {
+                  "enum": [
+                    "PARTNER",
+                    "STAFF",
+                    "SYSTEM"
+                  ]
+                },
+                "reasonCode": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "message": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "maxItems": 200
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "platform-developer.control.v1.ProductionCapability": {
         "enum": [
           "PLATFORM_CONTROL",
@@ -11535,10 +16694,66 @@
           "PUSH"
         ]
       },
+      "platform-developer.control.v1.ProductionPrecheckKey": {
+        "enum": [
+          "WEBHOOK_HTTPS_REACHABLE",
+          "ALLOWED_WEBSITES_SET",
+          "SUPPORT_CONTACT_SET",
+          "ERROR_RATE_OK",
+          "SANDBOX_TRAFFIC_SEEN"
+        ]
+      },
+      "platform-developer.control.v1.ProductionPrechecks": {
+        "description": "A recommendation only: go-live is decided by HQ verification.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "checks"
+        ],
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key",
+                "status",
+                "detail"
+              ],
+              "properties": {
+                "key": {
+                  "$ref": "#/components/schemas/platform-developer.control.v1.ProductionPrecheckKey"
+                },
+                "status": {
+                  "enum": [
+                    "PASS",
+                    "WARN",
+                    "FAIL"
+                  ]
+                },
+                "detail": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "maxLength": 500
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "maxItems": 32
+          }
+        }
+      },
       "platform-developer.control.v1.ProductionRequestState": {
         "enum": [
           "PRODUCTION_REQUESTED",
           "UNDER_REVIEW",
+          "NEEDS_INFO",
           "APPROVED",
           "REJECTED",
           "CANCELLED",
@@ -12120,6 +17335,41 @@
           }
         }
       },
+      "platform-developer.control.v1.PutOrganizationSsoRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issuer",
+          "clientId",
+          "enabled",
+          "enforce"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "maxLength": 500,
+            "format": "uri",
+            "pattern": "^https://"
+          },
+          "clientId": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "clientSecret": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "description": "Write-only; sealed. Omit to keep the stored secret."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "enforce": {
+            "type": "boolean"
+          }
+        }
+      },
       "platform-developer.control.v1.PutSupportContactsRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -12243,6 +17493,186 @@
             "type": "null"
           }
         ]
+      },
+      "platform-developer.control.v1.RequestLogDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "entry",
+          "webhookDeliveries"
+        ],
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.RequestLogEntry"
+          },
+          "webhookDeliveries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "deliveryId",
+                "webhookId",
+                "eventType",
+                "status",
+                "createdAt"
+              ],
+              "properties": {
+                "deliveryId": {
+                  "$ref": "#/components/schemas/platform.common.v1.Uuid"
+                },
+                "webhookId": {
+                  "$ref": "#/components/schemas/platform.common.v1.Uuid"
+                },
+                "eventType": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "status": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
+            "maxItems": 50
+          }
+        }
+      },
+      "platform-developer.control.v1.RequestLogEntry": {
+        "description": "One API request as the API Gateway saw it: no bodies, no query strings, no addresses; kept 30 days.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requestId",
+          "occurredAt",
+          "method",
+          "path",
+          "operation",
+          "status",
+          "latencyMs",
+          "credentialId",
+          "sdk",
+          "errorCode"
+        ],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "method": {
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "The route template (never the raw path or query)."
+          },
+          "operation": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "latencyMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "credentialId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/platform.common.v1.Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sdk": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._/@+-]{1,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `X-CF-SDK` request header (null when absent or not of this form)."
+          },
+          "errorCode": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]{1,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`error.code` of the JSON error answer (status >= 400), else null."
+          }
+        }
+      },
+      "platform-developer.control.v1.RequestLogList": {
+        "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.RequestLogEntry"
+            },
+            "maxItems": 100
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.RespondProductionAccessRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1
+          }
+        }
       },
       "platform-developer.control.v1.RevokeSessionsResult": {
         "type": "object",
@@ -12442,6 +17872,34 @@
           }
         }
       },
+      "platform-developer.control.v1.SecurityPolicy": {
+        "description": "requireSso: members in a claimed domain must use SSO; requireMfa: members without TOTP set it up before console access; allowedIpRanges: other console addresses get 403 IP_NOT_ALLOWED.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requireSso",
+          "requireMfa",
+          "allowedIpRanges"
+        ],
+        "properties": {
+          "requireSso": {
+            "type": "boolean"
+          },
+          "requireMfa": {
+            "type": "boolean"
+          },
+          "allowedIpRanges": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 43,
+              "minLength": 3,
+              "pattern": "^[0-9A-Fa-f:.]+/[0-9]{1,3}$"
+            },
+            "maxItems": 20
+          }
+        }
+      },
       "platform-developer.control.v1.ServiceAccount": {
         "type": "object",
         "additionalProperties": false,
@@ -12537,6 +17995,80 @@
         ],
         "description": "Platform Access service-account status. The Developer Platform suspends / resumes (ACTIVE ⇄ SUSPENDED); REVOKED is terminal and an operator decision. A non-ACTIVE service account's API credentials do not authenticate."
       },
+      "platform-developer.control.v1.SsoDomain": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "domain",
+          "status",
+          "verificationRecord",
+          "verifiedAt",
+          "createdAt"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "maxLength": 253,
+            "minLength": 3,
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "VERIFIED"
+            ]
+          },
+          "verificationRecord": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^cfmeet-partner-verification=[A-Za-z0-9_-]{16,64}$",
+            "description": "The DNS TXT record to publish on the domain."
+          },
+          "verifiedAt": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "platform-developer.control.v1.SsoDomainList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.SsoDomain"
+            },
+            "maxItems": 100
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "platform-developer.control.v1.SubmitProductionAccessRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -12555,6 +18087,40 @@
           "useCaseSummary": {
             "type": "string",
             "maxLength": 1000
+          },
+          "legalEntityName": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "registeredAddress": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1
+          },
+          "country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "description": "ISO 3166-1 alpha-2."
+          },
+          "website": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 200,
+            "pattern": "^https://"
+          },
+          "useCase": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1
+          },
+          "expectedMonthlyActiveUsers": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "dataProcessingAgreementAccepted": {
+            "const": true
           }
         }
       },
@@ -12674,6 +18240,193 @@
         },
         "description": "Section 57 support / incident routing metadata: member references only, no ticket content, emails or phone numbers."
       },
+      "platform-developer.control.v1.SupportTicket": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "organizationId",
+          "subject",
+          "category",
+          "priority",
+          "state",
+          "projectId",
+          "environmentId",
+          "requestId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "organizationId": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "category": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicketCategory"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicketPriority"
+          },
+          "state": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicketState"
+          },
+          "projectId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/platform.common.v1.Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "environmentId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/platform.common.v1.Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requestId": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "platform-developer.control.v1.SupportTicketCategory": {
+        "enum": [
+          "TECHNICAL",
+          "BILLING",
+          "ACCOUNT",
+          "GO_LIVE",
+          "OTHER"
+        ]
+      },
+      "platform-developer.control.v1.SupportTicketDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ticket",
+          "messages"
+        ],
+        "properties": {
+          "ticket": {
+            "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicket"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicketMessage"
+            },
+            "maxItems": 500
+          }
+        }
+      },
+      "platform-developer.control.v1.SupportTicketList": {
+        "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/platform-developer.control.v1.SupportTicket"
+            },
+            "maxItems": 100
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "platform-developer.control.v1.SupportTicketMessage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "authorKind",
+          "authorName",
+          "body",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/platform.common.v1.Uuid"
+          },
+          "authorKind": {
+            "enum": [
+              "PARTNER",
+              "STAFF"
+            ]
+          },
+          "authorName": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "Staff are shown as \"CF Meet Support\"."
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "platform-developer.control.v1.SupportTicketPriority": {
+        "enum": [
+          "LOW",
+          "NORMAL",
+          "HIGH",
+          "URGENT"
+        ]
+      },
+      "platform-developer.control.v1.SupportTicketState": {
+        "enum": [
+          "OPEN",
+          "WAITING_ON_PARTNER",
+          "WAITING_ON_CF_MEET",
+          "RESOLVED",
+          "CLOSED"
+        ]
+      },
       "platform-developer.control.v1.SuspendCredentialRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -12767,6 +18520,52 @@
             ]
           }
         }
+      },
+      "platform-developer.control.v1.UpdatePartnerAccountRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1
+          },
+          "companyName": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "country": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Z]{2}$",
+                "description": "ISO 3166-1 alpha-2."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "website": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 200,
+                "pattern": "^https://"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weeklyDigest": {
+            "type": "boolean"
+          }
+        },
+        "minProperties": 1
       },
       "platform-developer.control.v1.UpdateProjectRequest": {
         "type": "object",
@@ -12980,6 +18779,66 @@
           }
         },
         "description": "One immutable usage fact: safe resource reference and public dimensions only (no provider ids, rates or content)."
+      },
+      "platform-developer.control.v1.UsageSeries": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "series"
+        ],
+        "properties": {
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bucket",
+                "requests",
+                "errors",
+                "p50Ms",
+                "p95Ms"
+              ],
+              "properties": {
+                "bucket": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "requests": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "errors": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "p50Ms": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "p95Ms": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "maxItems": 2000
+          }
+        }
       },
       "platform-developer.control.v1.UsageSummary": {
         "type": "object",
@@ -13314,6 +19173,71 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "platform-developer.control.v1.WebhookHealth": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "successRate24h",
+          "failingEndpoints"
+        ],
+        "properties": {
+          "successRate24h": {
+            "oneOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failingEndpoints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "webhookId",
+                "url",
+                "lastStatus",
+                "consecutiveFailures",
+                "disabled"
+              ],
+              "properties": {
+                "webhookId": {
+                  "$ref": "#/components/schemas/platform.common.v1.Uuid"
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                "lastStatus": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 599
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "consecutiveFailures": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "disabled": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "maxItems": 100
           }
         }
       },

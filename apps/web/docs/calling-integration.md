@@ -36,7 +36,6 @@ The browser routes are separate from the API paths:
 | `/calling/enterprise/public-contacts` | Protected enterprise destinations |
 | `/calling/enterprise/policies` | Managed and effective policies |
 | `/calling/enterprise/audit` | Authorized audit records |
-| `/calling/developers/webhooks` | Webhook subscriptions and deliveries |
 | `/calling/usage` | Calling usage and limits |
 | `/calling/support` | Safe support guidance and authorized audit links |
 
@@ -78,7 +77,7 @@ participation and session ownership before forwarding. Call-wide controls are li
 to the initiator; other participants may leave their own sessions.
 
 The same-origin adapter has a method-and-path allowlist for the public Calling and
-Privacy Relay contracts. Enterprise, webhook, and Calling usage administration
+Privacy Relay contracts. Enterprise and Calling usage administration
 additionally requires the signed-in Calling principal to appear in the server-only
 `CALLING_ADMIN_PRINCIPAL_IDS`; Privacy Relay administration uses the separate
 `CALLING_PRIVACY_ADMIN_PRINCIPAL_IDS`. Both are comma-separated, deny-by-default

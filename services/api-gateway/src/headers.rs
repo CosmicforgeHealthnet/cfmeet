@@ -24,6 +24,10 @@ const AUTHORITY_PREFIXES: &[&str] = &[
 ];
 const AUTHORITY_NAMES: &[&str] = &["forwarded", "x-real-ip", "x-user-id", "x-scopes"];
 
+/// The SDK identification header (ADR 0075): not an authority claim; forwarded unchanged
+/// and recorded (validated) in the Partner Portal request log.
+pub const SDK_HEADER: &str = "x-cf-sdk";
+
 /// The client header forwarded on the Developer Platform foundation route (internal client).
 pub const FORWARDED_CLIENT_HEADERS: &[&str] = &["idempotency-key"];
 
@@ -38,6 +42,7 @@ pub const FORWARDED_REQUEST_HEADERS: &[&str] = &[
     "if-match",
     "if-none-match",
     "range",
+    SDK_HEADER,
 ];
 
 /// Upstream response headers relayed to the client (besides the gateway's own ids and
@@ -74,8 +79,9 @@ pub fn stripped_authority_headers(headers: &HeaderMap) -> Vec<String> {
         .keys()
         .map(|k| k.as_str().to_ascii_lowercase())
         .filter(|k| {
-            AUTHORITY_PREFIXES.iter().any(|p| k.starts_with(p))
-                || AUTHORITY_NAMES.contains(&k.as_str())
+            k != SDK_HEADER
+                && (AUTHORITY_PREFIXES.iter().any(|p| k.starts_with(p))
+                    || AUTHORITY_NAMES.contains(&k.as_str()))
         })
         .collect();
     names.sort();
@@ -107,6 +113,7 @@ mod tests {
             "accept",
             "content-type",
             "idempotency-key",
+            "x-cf-sdk",
         ] {
             h.insert(
                 axum::http::HeaderName::from_static(name),

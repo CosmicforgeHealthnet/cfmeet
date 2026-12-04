@@ -1,0 +1,60 @@
+name: Partner Portal
+
+# apps/partner-portal — the CF Meet Partner Portal (console.cfmeet.com, ADR 0075; deployed to
+# Vercel, Root Directory apps/partner-portal).
+
+on:
+  push:
+    branches: [main, staging]
+    paths:
+      - "apps/partner-portal/**"
+      - ".github/workflows/partner-portal.yml"
+      # The portal's client is pinned to the Developer Console contract.
+      - "packages/contracts/platform-developer/**"
+  pull_request:
+    paths:
+      - "apps/partner-portal/**"
+      - ".github/workflows/partner-portal.yml"
+      - "packages/contracts/platform-developer/**"
+  workflow_dispatch:
+
+concurrency:
+  group: partner-portal-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/partner-portal
+
+jobs:
+  check:
+    name: install / lint / typecheck / test / build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/partner-portal/package-lock.json
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Client ↔ contract parity, session cookie handlers, tokens never persisted,
+      # invitation token stripped from the URL.
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        env:
+          NEXT_PUBLIC_PARTNER_PORTAL_ENABLED: "true"
+          NEXT_PUBLIC_PARTNER_API_BASE_URL: https://api.cfmeet.com
+        run: npm run build

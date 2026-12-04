@@ -90,6 +90,55 @@ crate and database keep the name `developer-platform`.
   ADMIN manage, DEVELOPER reads, machine credentials need `service_accounts.manage`;
   SANDBOX / TEST only (PRODUCTION: `POLICY_VIOLATION`), never deleted or revoked here, and
   no credential is issued (Section 54).
+* **Support, platform status and changelog (ADR 0075 P6, `src/support_desk/`):** behind
+  `DEVELOPER_PLATFORM_SUPPORT_TICKETS_ENABLED` (tickets) and
+  `DEVELOPER_PLATFORM_PLATFORM_STATUS_ENABLED` (status, changelog), both default off (404).
+  Partners: `GET` / `POST /v1/organizations/{id}/support-tickets` (every member reads;
+  OWNER / ADMIN / DEVELOPER / BILLING open, write and close; ANALYST read-only; machine
+  credentials refused), `GET /v1/support-tickets/{id}` (messages; staff shown as "CF Meet
+  Support", internal notes hidden), `POST …/messages`, `POST …/close`. Tickets are numbered
+  `CFM-000123`; states `OPEN`, `WAITING_ON_PARTNER` (staff reply), `WAITING_ON_CF_MEET`
+  (partner message; reopens `RESOLVED`), `RESOLVED`, `CLOSED`; at most 50 unresolved per
+  workspace. Anonymous `GET /v1/platform-status` and `GET /v1/changelog?cursor=`
+  (`Cache-Control: public, max-age=60`). HQ (`/internal/v1/operator/**`,
+  `developer-platform.administer`, operator console or admin bridge): `support-tickets`
+  list / read / `reply` (`internalNote` for staff-only notes) / `state`
+  (`partners.tickets.list|read`, `partners.ticket.reply`, `partners.ticket.state.change`),
+  `platform-incidents` (+ `/{id}` update / resolve: `partners.status-incident.record|update`)
+  and `changelog` (`partners.changelog.publish`). Bridge commands carry a UUID
+  `Idempotency-Key` and `expectedVersion` (none for new incidents and entries, whose id is
+  the key) and are recorded in `devplat_admin_operations`. A staff reply emails the opener
+  (`developer-platform.partner.ticket.replied`, partner accounts only) and adds a portal
+  notification; every ticket change records `partner.ticket.changed.v1` for HQ (declared
+  fields kept in the outbox `fields`; the bridge body stays the closed six-member shape).
+* **Partner Portal dashboard data and automations (ADR 0075 P4, `src/insights/`):** behind
+  `DEVELOPER_PLATFORM_INSIGHTS_ENABLED` (default off: routes 404, jobs idle).
+  `POST /internal/v1/gateway/request-logs` (`developer-request-log.ingest`, API Gateway only,
+  1–500 records, 202 `{ accepted }`) stores `devplat_request_logs` (route template,
+  operation, status, latency, credential id, SDK header, error code; never a body, raw path,
+  query string or address), idempotent on `requestId`, strictly validated (one bad record:
+  400), tenant taken from the environment (mismatch / unknown environment / past retention:
+  skipped), and updates `devplat_request_rollups_hourly` (requests, errors, a fixed
+  19-bucket latency histogram; p50 / p95 are interpolated inside the rank's bucket) in the
+  same transaction. Console reads (any member, never a machine credential):
+  `/v1/organizations/{id}/onboarding` (steps ticked from credential creation, the first
+  2xx request, a webhook subscription, a user token, a production-access request; kept in
+  `devplat_onboarding_marks`), `/overview?environmentId=`, `/usage/series`,
+  `/usage/endpoints`, `/v1/environments/{id}/request-logs` (+ `/{requestId}` with the
+  deliveries of events whose `correlationId` is that request id), `/error-groups` (hint +
+  docs link for common codes), `/webhooks/health`; `GET` / `PUT` (OWNER, ADMIN)
+  `/v1/organizations/{id}/alert-rules`, `GET /v1/organizations/{id}/alerts`, and (partner
+  session) `/v1/partner-account/notifications` + `/read`. Lists answer `{ items, nextCursor }`.
+  Errors are answers with status ≥ 400. Worker: purge (hourly; logs 30 days, rollups /
+  resolved alerts 400 days, read notifications 180 days), alert evaluation every 5 minutes
+  (`ERROR_RATE` over 15 minutes with ≥ 10 requests, `USAGE_PERCENT_OF_LIMIT` of the
+  effective daily API limit, `WEBHOOK_FAILURES` consecutive, `KEY_EXPIRING` days via Platform
+  Access) — a new alert notifies each partner OWNER / ADMIN in the portal and, with the
+  sealing key, by email (`developer-platform.partner.alert.fired`); a cleared condition
+  resolves it — and the weekly digest from Monday 08:00 UTC
+  (`developer-platform.partner.weekly-digest`, once per account and week through
+  `devplat_partner_digests`). The credential views add `lastUsedAt` (Platform Access's
+  `lastAuthenticatedAt`) and `unused` (no use, or never used and created, in 30 days).
 * **Console UI (frontend-owned):** `apps/web/src/app/dashboard/developers/` is the console
   UI; it will call the published gateway API with the same contracts as every customer
   (see `docs/phases/phase-06/developer-console-boundary.md`).

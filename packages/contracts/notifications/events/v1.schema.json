@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.cfmeet.com/notifications/events/v1.schema.json",
   "title": "CF Meet notification event envelope v1 (cfmeet.notifications.event)",
-  "description": "Envelope every producer posts to the Notification Service (I1, ingestNotificationEvents) from its transactional outbox, built with packages/notification-client (Document 4 §5). Aligned with cfmeet.platform.event-envelope. Rules beyond JSON Schema, enforced by notification-client and I1: total size ≤ 4 KiB (≤ 8 KiB with `sealed`); `producer` equals the authenticated service identity; the service accepts the current and previous eventVersion per type. `data` keys are camelCase and never contain secret, private, token, ciphertext, plaintext, content, body, password, email, phone, key or code (any case): such values travel only inside `sealed`, and `sealed` is allowed only for the catalogue types that declare it (#21–#25, #32–#38, #41, #42), with exactly the catalogue's `sealed` fields plus any of its `sealedOptional` fields. CRITICAL priority is allowed only for account.* types from cfmeet.meeting-service. Email categories that exist today carry today's idempotency key formats. Every event carries the producer's routing-fence decision (`route`). The control event notifications.cancel cancels pending items by cancelKey. A catalogue entry naming a `recipient` kind requires exactly one recipient of that kind. The catalogue is also published machine-readably under x-cfmeet-catalogue. 1.4.0 (ADR 0063 N-P4, partner push): recipient kind platform-principal:<environmentId>:<principalId> (a partner's end user, delivered only through that environment's own push provider credentials) for the catalogue types marked partnerRecipients (messaging.message.created): metadata-only (ids, never content), never mixed with other recipient kinds, and in the envelope's scope when it names one. Accepted by the service only while NOTIFICATIONS_PARTNER_PUSH_ENABLED is on. 1.6.0 (ADR 0068 A4, owner-delivered secret): NORMAL #41 developer-platform.workspace.owner-invitation.email-requested from cfmeet.developer-platform (DEVELOPER_UPDATES, subject ORGANIZATION_INVITATION = the invitation): the one-time owner invitation of a first-party workspace HQ registers through the admin bridge, delivered only to the invited address as a single-use claim link; the token and the address are sealed, exactly one meeting-email-principal recipient keyed by the invitation; data invitationId, organizationId and optionally expiresAt. 1.7.0 (ADR 0068 A4, owner-delivered export): NORMAL #42 organizations.organization.export_ready from cfmeet.organizations (ORGANIZATION_UPDATES, subject ORGANIZATION_EXPORT = the export): the single-use download link of an organization export HQ requested, delivered only to the owner's account (exactly one cfmeet-user recipient; the service resolves the verified address); the link token is sealed; data organizationId, exportId, deliveryId, expiresAt. 1.8.0 (ADR 0071, Events in Messaging): NORMAL #43 messaging.event.invited, #44 messaging.event.cancelled (GROUP_INVITATIONS) and #45 messaging.event.reminder (MEETING_REMINDERS) from cfmeet.messaging, subject EVENT (the event), exactly one cfmeet-user recipient, nothing sealed; data eventId (and startsAt, the occurrence start, for reminders). 1.9.0 (ADR 0069, Status in Messaging): NORMAL #46 messaging.status.mentioned (a CF Meet account was mentioned in a status it can see) and #47 messaging.status.shared (someone forwarded or reshared the recipient's status) from cfmeet.messaging (DIRECT_MESSAGES), subject STATUS (the status), exactly one cfmeet-user recipient, nothing sealed; data statusId. 1.10.0 (ADR 0073, Communities in Messaging): NORMAL #48 messaging.community.invited (to the invitee), #49 messaging.community.join_requested (to each admin who can decide the request) and #50 messaging.community.request_approved (to the requester) from cfmeet.messaging (GROUP_INVITATIONS), subject COMMUNITY (the community), exactly one cfmeet-user recipient, nothing sealed; data communityId. 1.11.0 (ADR 0072, Channels in Messaging): NORMAL #51 messaging.channel.post_published (a channel the recipient follows, and has not muted, published a post; never to the post's author or the channel's owner and admins) from cfmeet.messaging (GROUP_MESSAGES), subject CHANNEL (the channel), exactly one cfmeet-user recipient, nothing sealed; data channelId and postId.",
+  "description": "Envelope every producer posts to the Notification Service (I1, ingestNotificationEvents) from its transactional outbox, built with packages/notification-client (Document 4 §5). Aligned with cfmeet.platform.event-envelope. Rules beyond JSON Schema, enforced by notification-client and I1: total size ≤ 4 KiB (≤ 8 KiB with `sealed`); `producer` equals the authenticated service identity; the service accepts the current and previous eventVersion per type. `data` keys are camelCase and never contain secret, private, token, ciphertext, plaintext, content, body, password, email, phone, key or code (any case): such values travel only inside `sealed`, and `sealed` is allowed only for the catalogue types that declare it (#21–#25, #32–#38, #41, #42, #52–#59), with exactly the catalogue's `sealed` fields plus any of its `sealedOptional` fields. CRITICAL priority is allowed only for account.* types from cfmeet.meeting-service and (1.12.0) developer-platform.partner.sign-in-code.requested from cfmeet.developer-platform. Email categories that exist today carry today's idempotency key formats. Every event carries the producer's routing-fence decision (`route`). The control event notifications.cancel cancels pending items by cancelKey. A catalogue entry naming a `recipient` kind requires exactly one recipient of that kind. The catalogue is also published machine-readably under x-cfmeet-catalogue. 1.4.0 (ADR 0063 N-P4, partner push): recipient kind platform-principal:<environmentId>:<principalId> (a partner's end user, delivered only through that environment's own push provider credentials) for the catalogue types marked partnerRecipients (messaging.message.created): metadata-only (ids, never content), never mixed with other recipient kinds, and in the envelope's scope when it names one. Accepted by the service only while NOTIFICATIONS_PARTNER_PUSH_ENABLED is on. 1.6.0 (ADR 0068 A4, owner-delivered secret): NORMAL #41 developer-platform.workspace.owner-invitation.email-requested from cfmeet.developer-platform (DEVELOPER_UPDATES, subject ORGANIZATION_INVITATION = the invitation): the one-time owner invitation of a first-party workspace HQ registers through the admin bridge, delivered only to the invited address as a single-use claim link; the token and the address are sealed, exactly one meeting-email-principal recipient keyed by the invitation; data invitationId, organizationId and optionally expiresAt. 1.7.0 (ADR 0068 A4, owner-delivered export): NORMAL #42 organizations.organization.export_ready from cfmeet.organizations (ORGANIZATION_UPDATES, subject ORGANIZATION_EXPORT = the export): the single-use download link of an organization export HQ requested, delivered only to the owner's account (exactly one cfmeet-user recipient; the service resolves the verified address); the link token is sealed; data organizationId, exportId, deliveryId, expiresAt. 1.8.0 (ADR 0071, Events in Messaging): NORMAL #43 messaging.event.invited, #44 messaging.event.cancelled (GROUP_INVITATIONS) and #45 messaging.event.reminder (MEETING_REMINDERS) from cfmeet.messaging, subject EVENT (the event), exactly one cfmeet-user recipient, nothing sealed; data eventId (and startsAt, the occurrence start, for reminders). 1.9.0 (ADR 0069, Status in Messaging): NORMAL #46 messaging.status.mentioned (a CF Meet account was mentioned in a status it can see) and #47 messaging.status.shared (someone forwarded or reshared the recipient's status) from cfmeet.messaging (DIRECT_MESSAGES), subject STATUS (the status), exactly one cfmeet-user recipient, nothing sealed; data statusId. 1.10.0 (ADR 0073, Communities in Messaging): NORMAL #48 messaging.community.invited (to the invitee), #49 messaging.community.join_requested (to each admin who can decide the request) and #50 messaging.community.request_approved (to the requester) from cfmeet.messaging (GROUP_INVITATIONS), subject COMMUNITY (the community), exactly one cfmeet-user recipient, nothing sealed; data communityId. 1.11.0 (ADR 0072, Channels in Messaging): NORMAL #51 messaging.channel.post_published (a channel the recipient follows, and has not muted, published a post; never to the post's author or the channel's owner and admins) from cfmeet.messaging (GROUP_MESSAGES), subject CHANNEL (the channel), exactly one cfmeet-user recipient, nothing sealed; data channelId and postId. 1.12.0 (ADR 0075, CF Meet Partner Portal): the Developer Platform's emails to partner accounts (a partner account is not a CF Meet account), each to exactly one meeting-email-principal with its address sealed and data limited to ids, closed enums, times and counts (never a name, an address or a message text): CRITICAL #52 developer-platform.partner.sign-in-code.requested (code sealed, no subject; data challengeId, ttlMinutes) and NORMAL #53 developer-platform.partner.invitation.email-requested (token sealed; subject ORGANIZATION_INVITATION; data invitationId, organizationId, role OWNER / ADMIN / DEVELOPER / ANALYST / BILLING, expiresAt), #54 developer-platform.partner.new-sign-in (SECURITY; requestClient optionally sealed; subject PARTNER_ACCOUNT; data sessionId, signedInAt), #55 developer-platform.partner.welcome (subject PARTNER_ACCOUNT; data accountId), #56 developer-platform.partner.alert.fired (subject PARTNER_ALERT; data alertId, kind ERROR_RATE / USAGE_PERCENT_OF_LIMIT / WEBHOOK_FAILURES / KEY_EXPIRING, organizationId, firedAt, optional environmentId and threshold), #57 developer-platform.partner.weekly-digest (subject PARTNER_ACCOUNT; data accountId, weekStart, requests, errors, credentialsExpiringSoon, workspaces), #58 developer-platform.partner.ticket.replied (subject SUPPORT_TICKET; data ticketId, messageId) and #59 developer-platform.partner.go-live.decided (subject PRODUCTION_ACCESS_REQUEST; data requestId, projectId, decision APPROVED / REJECTED / SUSPENDED / NEEDS_INFO, optional reason); new subject kinds PARTNER_ACCOUNT, PARTNER_ALERT and SUPPORT_TICKET.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -101,8 +101,11 @@
             "ORGANIZATION_EXPORT",
             "ORGANIZATION_INVITATION",
             "ORGANIZATION_MEMBERSHIP",
+            "PARTNER_ACCOUNT",
+            "PARTNER_ALERT",
             "PRODUCTION_ACCESS_REQUEST",
-            "STATUS"
+            "STATUS",
+            "SUPPORT_TICKET"
           ]
         },
         "id": {
@@ -3370,6 +3373,621 @@
           ]
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "const": "developer-platform.partner.sign-in-code.requested"
+          }
+        },
+        "required": [
+          "eventType"
+        ]
+      },
+      "then": {
+        "properties": {
+          "producer": {
+            "const": "cfmeet.developer-platform"
+          },
+          "recipients": {
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^meeting-email-principal:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          },
+          "delivery": {
+            "properties": {
+              "priority": {
+                "const": "CRITICAL"
+              }
+            }
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "challengeId",
+              "ttlMinutes"
+            ],
+            "properties": {
+              "challengeId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "ttlMinutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10080
+              }
+            }
+          }
+        },
+        "required": [
+          "sealed"
+        ],
+        "not": {
+          "required": [
+            "subject"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "const": "developer-platform.partner.invitation.email-requested"
+          }
+        },
+        "required": [
+          "eventType"
+        ]
+      },
+      "then": {
+        "properties": {
+          "producer": {
+            "const": "cfmeet.developer-platform"
+          },
+          "recipients": {
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^meeting-email-principal:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          },
+          "delivery": {
+            "properties": {
+              "priority": {
+                "const": "NORMAL"
+              }
+            }
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "invitationId",
+              "organizationId",
+              "role",
+              "expiresAt"
+            ],
+            "properties": {
+              "invitationId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "organizationId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "OWNER",
+                  "ADMIN",
+                  "DEVELOPER",
+                  "ANALYST",
+                  "BILLING"
+                ]
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "subject": {
+            "properties": {
+              "kind": {
+                "const": "ORGANIZATION_INVITATION"
+              }
+            }
+          }
+        },
+        "required": [
+          "sealed",
+          "subject"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "const": "developer-platform.partner.new-sign-in"
+          }
+        },
+        "required": [
+          "eventType"
+        ]
+      },
+      "then": {
+        "properties": {
+          "producer": {
+            "const": "cfmeet.developer-platform"
+          },
+          "recipients": {
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^meeting-email-principal:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          },
+          "delivery": {
+            "properties": {
+              "priority": {
+                "const": "NORMAL"
+              }
+            }
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sessionId",
+              "signedInAt"
+            ],
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "signedInAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "subject": {
+            "properties": {
+              "kind": {
+                "const": "PARTNER_ACCOUNT"
+              }
+            }
+          }
+        },
+        "required": [
+          "sealed",
+          "subject"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "const": "developer-platform.partner.welcome"
+          }
+        },
+        "required": [
+          "eventType"
+        ]
+      },
+      "then": {
+        "properties": {
+          "producer": {
+            "const": "cfmeet.developer-platform"
+          },
+          "recipients": {
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^meeting-email-principal:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          },
+          "delivery": {
+            "properties": {
+              "priority": {
+                "const": "NORMAL"
+              }
+            }
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accountId"
+            ],
+            "properties": {
+              "accountId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          },
+          "subject": {
+            "properties": {
+              "kind": {
+                "const": "PARTNER_ACCOUNT"
+              }
+            }
+          }
+        },
+        "required": [
+          "sealed",
+          "subject"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "const": "developer-platform.partner.alert.fired"
+          }
+        },
+        "required": [
+          "eventType"
+        ]
+      },
+      "then": {
+        "properties": {
+          "producer": {
+            "const": "cfmeet.developer-platform"
+          },
+          "recipients": {
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^meeting-email-principal:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          },
+          "delivery": {
+            "properties": {
+              "priority": {
+                "const": "NORMAL"
+              }
+            }
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "alertId",
+              "kind",
+              "organizationId",
+              "firedAt"
+            ],
+            "properties": {
+              "alertId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ERROR_RATE",
+                  "USAGE_PERCENT_OF_LIMIT",
+                  "WEBHOOK_FAILURES",
+                  "KEY_EXPIRING"
+                ]
+              },
+              "organizationId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "firedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "environmentId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "threshold": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "subject": {
+            "properties": {
+              "kind": {
+                "const": "PARTNER_ALERT"
+              }
+            }
+          }
+        },
+        "required": [
+          "sealed",
+          "subject"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "const": "developer-platform.partner.weekly-digest"
+          }
+        },
+        "required": [
+          "eventType"
+        ]
+      },
+      "then": {
+        "properties": {
+          "producer": {
+            "const": "cfmeet.developer-platform"
+          },
+          "recipients": {
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^meeting-email-principal:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          },
+          "delivery": {
+            "properties": {
+              "priority": {
+                "const": "NORMAL"
+              }
+            }
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "accountId",
+              "weekStart",
+              "requests",
+              "errors",
+              "credentialsExpiringSoon",
+              "workspaces"
+            ],
+            "properties": {
+              "accountId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "weekStart": {
+                "type": "string",
+                "format": "date"
+              },
+              "requests": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "errors": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "credentialsExpiringSoon": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "workspaces": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "subject": {
+            "properties": {
+              "kind": {
+                "const": "PARTNER_ACCOUNT"
+              }
+            }
+          }
+        },
+        "required": [
+          "sealed",
+          "subject"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "const": "developer-platform.partner.ticket.replied"
+          }
+        },
+        "required": [
+          "eventType"
+        ]
+      },
+      "then": {
+        "properties": {
+          "producer": {
+            "const": "cfmeet.developer-platform"
+          },
+          "recipients": {
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^meeting-email-principal:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          },
+          "delivery": {
+            "properties": {
+              "priority": {
+                "const": "NORMAL"
+              }
+            }
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ticketId",
+              "messageId"
+            ],
+            "properties": {
+              "ticketId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "messageId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          },
+          "subject": {
+            "properties": {
+              "kind": {
+                "const": "SUPPORT_TICKET"
+              }
+            }
+          }
+        },
+        "required": [
+          "sealed",
+          "subject"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "eventType": {
+            "const": "developer-platform.partner.go-live.decided"
+          }
+        },
+        "required": [
+          "eventType"
+        ]
+      },
+      "then": {
+        "properties": {
+          "producer": {
+            "const": "cfmeet.developer-platform"
+          },
+          "recipients": {
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "ref": {
+                  "type": "string",
+                  "pattern": "^meeting-email-principal:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                }
+              }
+            }
+          },
+          "delivery": {
+            "properties": {
+              "priority": {
+                "const": "NORMAL"
+              }
+            }
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "requestId",
+              "projectId",
+              "decision"
+            ],
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "projectId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "decision": {
+                "type": "string",
+                "enum": [
+                  "APPROVED",
+                  "REJECTED",
+                  "SUSPENDED",
+                  "NEEDS_INFO"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+              }
+            }
+          },
+          "subject": {
+            "properties": {
+              "kind": {
+                "const": "PRODUCTION_ACCESS_REQUEST"
+              }
+            }
+          }
+        },
+        "required": [
+          "sealed",
+          "subject"
+        ]
+      }
     }
   ],
   "x-cfmeet-catalogue": [
@@ -4293,6 +4911,182 @@
       "dataKeys": [
         "channelId",
         "postId"
+      ]
+    },
+    {
+      "number": 52,
+      "eventType": "developer-platform.partner.sign-in-code.requested",
+      "producer": "cfmeet.developer-platform",
+      "priority": "CRITICAL",
+      "lane": "CRITICAL",
+      "category": "SECURITY",
+      "subjectKind": "PARTNER_ACCOUNT",
+      "sealed": [
+        "code",
+        "address"
+      ],
+      "idempotencyKey": null,
+      "optional": false,
+      "recipient": "meeting-email-principal",
+      "note": "ADR 0075 Partner Portal (1.12.0): the 6-digit Partner Portal sign-in code (POST /v1/partner-auth/email-codes); the address may have no partner account yet, so no subject; one email principal keyed by the challenge, code and address sealed; CRITICAL lane, no link",
+      "dataKeys": [
+        "challengeId",
+        "ttlMinutes"
+      ]
+    },
+    {
+      "number": 53,
+      "eventType": "developer-platform.partner.invitation.email-requested",
+      "producer": "cfmeet.developer-platform",
+      "priority": "NORMAL",
+      "lane": "STANDARD",
+      "category": "DEVELOPER_UPDATES",
+      "subjectKind": "ORGANIZATION_INVITATION",
+      "sealed": [
+        "token",
+        "address"
+      ],
+      "idempotencyKey": null,
+      "optional": false,
+      "recipient": "meeting-email-principal",
+      "note": "ADR 0075 Partner Portal (1.12.0): an invitation to a partner workspace (created or resent); the one-time token is sealed and rebuilt into the Partner Portal accept link (fragment only); one email principal keyed by the invitation, ORGANIZATION_INVITATION subject = the invitation",
+      "dataKeys": [
+        "expiresAt",
+        "invitationId",
+        "organizationId",
+        "role"
+      ]
+    },
+    {
+      "number": 54,
+      "eventType": "developer-platform.partner.new-sign-in",
+      "producer": "cfmeet.developer-platform",
+      "priority": "NORMAL",
+      "lane": "STANDARD",
+      "category": "SECURITY",
+      "subjectKind": "PARTNER_ACCOUNT",
+      "sealed": [
+        "address"
+      ],
+      "sealedOptional": [
+        "requestClient"
+      ],
+      "idempotencyKey": null,
+      "optional": false,
+      "recipient": "meeting-email-principal",
+      "note": "ADR 0075 Partner Portal (1.12.0): a partner sign-in from a device not seen recently; one email principal keyed by the session, PARTNER_ACCOUNT subject; the client label is sealed (requestClient), never data",
+      "dataKeys": [
+        "sessionId",
+        "signedInAt"
+      ]
+    },
+    {
+      "number": 55,
+      "eventType": "developer-platform.partner.welcome",
+      "producer": "cfmeet.developer-platform",
+      "priority": "NORMAL",
+      "lane": "STANDARD",
+      "category": "DEVELOPER_UPDATES",
+      "subjectKind": "PARTNER_ACCOUNT",
+      "sealed": [
+        "address"
+      ],
+      "idempotencyKey": null,
+      "optional": false,
+      "recipient": "meeting-email-principal",
+      "note": "ADR 0075 Partner Portal (1.12.0): the welcome after partner sign-up; one email principal keyed by the account, PARTNER_ACCOUNT subject",
+      "dataKeys": [
+        "accountId"
+      ]
+    },
+    {
+      "number": 56,
+      "eventType": "developer-platform.partner.alert.fired",
+      "producer": "cfmeet.developer-platform",
+      "priority": "NORMAL",
+      "lane": "STANDARD",
+      "category": "DEVELOPER_UPDATES",
+      "subjectKind": "PARTNER_ALERT",
+      "sealed": [
+        "address"
+      ],
+      "idempotencyKey": null,
+      "optional": false,
+      "recipient": "meeting-email-principal",
+      "note": "ADR 0075 Partner Portal (1.12.0): an alert rule fired for a workspace the recipient owns or administers; one email principal keyed by alert + recipient, PARTNER_ALERT subject = the fired alert",
+      "dataKeys": [
+        "alertId",
+        "environmentId",
+        "firedAt",
+        "kind",
+        "organizationId",
+        "threshold"
+      ]
+    },
+    {
+      "number": 57,
+      "eventType": "developer-platform.partner.weekly-digest",
+      "producer": "cfmeet.developer-platform",
+      "priority": "NORMAL",
+      "lane": "STANDARD",
+      "category": "DEVELOPER_UPDATES",
+      "subjectKind": "PARTNER_ACCOUNT",
+      "sealed": [
+        "address"
+      ],
+      "idempotencyKey": null,
+      "optional": false,
+      "recipient": "meeting-email-principal",
+      "note": "ADR 0075 Partner Portal (1.12.0): the Monday weekly digest (counts only); one email principal keyed by account + week, PARTNER_ACCOUNT subject; the expiring partner API keys are counted as credentialsExpiringSoon (a data key may not contain 'key')",
+      "dataKeys": [
+        "accountId",
+        "credentialsExpiringSoon",
+        "errors",
+        "requests",
+        "weekStart",
+        "workspaces"
+      ]
+    },
+    {
+      "number": 58,
+      "eventType": "developer-platform.partner.ticket.replied",
+      "producer": "cfmeet.developer-platform",
+      "priority": "NORMAL",
+      "lane": "STANDARD",
+      "category": "DEVELOPER_UPDATES",
+      "subjectKind": "SUPPORT_TICKET",
+      "sealed": [
+        "address"
+      ],
+      "idempotencyKey": null,
+      "optional": false,
+      "recipient": "meeting-email-principal",
+      "note": "ADR 0075 Partner Portal (1.12.0): CF Meet Support replied to a partner support ticket; never the message text; one email principal keyed by the message, SUPPORT_TICKET subject = the ticket",
+      "dataKeys": [
+        "messageId",
+        "ticketId"
+      ]
+    },
+    {
+      "number": 59,
+      "eventType": "developer-platform.partner.go-live.decided",
+      "producer": "cfmeet.developer-platform",
+      "priority": "NORMAL",
+      "lane": "STANDARD",
+      "category": "DEVELOPER_UPDATES",
+      "subjectKind": "PRODUCTION_ACCESS_REQUEST",
+      "sealed": [
+        "address"
+      ],
+      "idempotencyKey": null,
+      "optional": false,
+      "recipient": "meeting-email-principal",
+      "note": "ADR 0075 Partner Portal (1.12.0): HQ decided a go-live (production access) request; one email principal keyed by request + decision, PRODUCTION_ACCESS_REQUEST subject = the request; the optional reason is HQ's reason code (a data key may not contain 'code')",
+      "dataKeys": [
+        "decision",
+        "projectId",
+        "reason",
+        "requestId"
       ]
     },
     {

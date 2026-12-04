@@ -138,6 +138,16 @@ async fn main() -> anyhow::Result<()> {
                     ),
                 }
             }),
+        // ADR 0075 P4: insights jobs; alert / digest emails need partner accounts and the
+        // Notification Service with its sealing key.
+        insights: config.insights_enabled.then(|| {
+            developer_platform::insights::worker::InsightsJobs {
+                sealing_key: config
+                    .notifications_sealing_key
+                    .clone()
+                    .filter(|_| config.partner_pepper.is_some() && notifications_configured),
+            }
+        }),
         retention: match developer_platform::retention::RetentionSettings::from_lookup(
             &|k: &str| std::env::var(k).ok(),
         ) {

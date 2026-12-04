@@ -75,10 +75,12 @@ class RouteChecks(unittest.TestCase):
                     public_api.build()
         finally:
             public_api.operations = original
-        # Unmarked operations carry no flag at all: only the contract's marked OAuth routes do.
+        # Unmarked operations carry no flag at all: only the contract's marked OAuth routes and
+        # the Partner Portal sign-out (ADR 0075, transports the `cfps_` session) do.
         flagged = {r["id"] for r in public_api.build()["routes"] if "forwardAuthorization" in r}
         self.assertEqual(len(flagged), baseline)
-        self.assertTrue(all(r.startswith("developer-platform.oauth") for r in flagged), flagged)
+        self.assertTrue(all(r.startswith("developer-platform.oauth") or r == "developer-platform.partnerSignOut"
+                            for r in flagged), flagged)
         self.assertFalse(public_api.forward_authorization("x.y", {}, {}, "cfmeet.developer-platform", "REST"))
         with self.assertRaises(public_api.CatalogueError):
             public_api.forward_authorization("x.y", {"x-cfmeet-forward-authorization": True}, {},

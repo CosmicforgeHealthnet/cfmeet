@@ -1,4 +1,4 @@
-# CF Meet Admin Bridge signing profile (HQ interface v1, contract 2.1.0)
+# CF Meet Admin Bridge signing profile (HQ interface v1, contract 2.2.0)
 
 Generated from `services/admin-bridge/src` by `admin-bridge-contract generate`; do not edit.
 Design: `docs/admin/cfmeet-admin-bridge.md` §3. Test vectors: `fixtures/`.
@@ -328,6 +328,19 @@ Any other 5xx after a command was sent (`UNKNOWN_OUTCOME`, `INTERNAL`, `OWNER_UN
 - `partners.support-tier.change`
 - `partners.incidents.list`
 - `partners.incident.record`
+- `partners.accounts.search`
+- `partners.accounts.read`
+- `partners.account-security-events.list`
+- `partners.sign-ups.list`
+- `partners.account.state.change`
+- `partners.account.sign-out`
+- `partners.tickets.list`
+- `partners.tickets.read`
+- `partners.ticket.reply`
+- `partners.ticket.state.change`
+- `partners.status-incident.record`
+- `partners.status-incident.update`
+- `partners.changelog.publish`
 - `identity.tenants.list`
 - `identity.applications.list`
 - `identity.environments.list`
@@ -361,6 +374,7 @@ Any other 5xx after a command was sent (`UNKNOWN_OUTCOME`, `INTERNAL`, `OWNER_UN
 - `verification.cases.read`
 - `verification.case-history.list`
 - `verification.case.claim`
+- `verification.case.request-info`
 - `verification.partner-go-live.approve`
 - `verification.partner-go-live.reject`
 - `verification.partner-go-live.suspend`

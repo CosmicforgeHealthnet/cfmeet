@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operation",
+    "resource"
+  ],
+  "properties": {
+    "operation": {
+      "$ref": "#/components/schemas/OperationReadback"
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "account_id",
+        "sessions_ended"
+      ],
+      "properties": {
+        "account_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "sessions_ended": {
+          "type": "integer"
+        }
+      },
+      "description": "The resource after partners.account.sign-out; status: SUSPENDED, ACTIVE, CLOSED."
+    }
+  }
+}

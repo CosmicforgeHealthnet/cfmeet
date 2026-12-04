@@ -65,6 +65,8 @@ base64 = "0.22"
 hex = "0.4"
 rand = "0.8"
 sha2 = "0.10"
+sha1 = "0.10"
+hmac = "0.12"
 
 [dev-dependencies]
 jsonschema = { version = "0.58", default-features = false }
@@ -73,3 +75,5 @@ http-body-util = "0.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1.42", features = ["process"] }
 bytes = "1"
+# ADR 0075 tests read the sign-in code the way the Notification Service would.
+cf-notification-client = { path = "../../packages/notification-client", features = ["open"] }

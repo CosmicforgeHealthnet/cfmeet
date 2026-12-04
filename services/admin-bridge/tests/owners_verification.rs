@@ -102,7 +102,7 @@ impl OwnerPort for FakeDp {
             call.idempotency_key.to_string(),
         ));
         let version = call.body["expectedVersion"].as_i64().unwrap_or(0);
-        let state = if call.path.ends_with("/review") {
+        let state = if call.path.ends_with("/review") || call.path.ends_with("/request-info") {
             "CLAIMED"
         } else {
             "APPROVED"
@@ -359,4 +359,58 @@ async fn verification_commands_reach_the_right_owner_route_once() {
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["result"]["capability_id"], publish);
     assert_eq!(v["result"]["status"], "SUCCEEDED");
+}
+
+#[tokio::test]
+async fn verification_request_info_sends_the_note_once() {
+    let dp = Arc::new(FakeDp::default());
+    let h = harness(dp.clone()).await;
+    let cap = "verification.case.request-info";
+    let path = format!("/verification/cases/{}/request-info", pgl());
+
+    // The note is required; an app review case has no request-info route.
+    let no_note = command(
+        &path,
+        cap,
+        json!({"operation_id": Uuid::new_v4(), "expected_version": 4}),
+    );
+    assert_eq!(code(&send(&h, &no_note).await.1), "COMMAND_BODY_INVALID");
+    let app = command(
+        &format!("/verification/cases/cfmeet:APP_REVIEW:{APP}/request-info"),
+        cap,
+        json!({"operation_id": Uuid::new_v4(), "expected_version": 4, "note": "Which regions?"}),
+    );
+    assert_eq!(code(&send(&h, &app).await.1), "RESOURCE_NOT_FOUND");
+    assert!(dp.commands.lock().unwrap().is_empty(), "nothing sent");
+
+    // R2: no approver; note and reason forwarded with the case version.
+    let key = Uuid::new_v4().to_string();
+    let (status, v) = send(
+        &h,
+        &command(
+            &path,
+            cap,
+            json!({"operation_id": key, "expected_version": 4, "reason_code": "MORE_DETAIL_NEEDED",
+                   "note": "Please describe the expected monthly volume."}),
+        ),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["result"]["operation"]["status"], "SUCCEEDED");
+    assert_eq!(v["result"]["resource"]["state"], "CLAIMED");
+    let sent = dp.commands.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].0,
+        format!("/internal/v1/operator/production-access-requests/{RID}/request-info")
+    );
+    assert_eq!(
+        sent[0].1,
+        json!({"expectedVersion": 4, "reasonCode": "MORE_DETAIL_NEEDED",
+               "note": "Please describe the expected monthly volume."})
+    );
+    assert_eq!(
+        (sent[0].3.as_deref(), sent[0].4.as_str()),
+        (None, key.as_str())
+    );
 }

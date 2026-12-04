@@ -17,7 +17,16 @@ export type InboxPage<T extends InboxItem> = { items: T[]; nextCursor: string | 
 /** U1 page size: the contract allows 1-100. */
 export const INBOX_PAGE_SIZE = 30;
 
-/** Where an item opens (the server names the target and its id); `null`: nowhere. */
+/** The CF Meet Partner Portal: a separate app, so its targets are absolute URLs. */
+export const PARTNER_PORTAL_URL = "https://console.cfmeet.com";
+
+/** True for a target outside this app (an absolute https URL); everything else is an in-app path. */
+export function isExternalInboxHref(href: string): boolean {
+  return href.startsWith("https://");
+}
+
+/** Where an item opens (the server names the target and its id); `null`: nowhere. In-app
+ *  targets are paths; a target in another CF Meet app is an absolute URL (see `isExternalInboxHref`). */
 export function inboxHref(item: InboxItem): string | null {
   const ref = item.action.ref ? encodeURIComponent(item.action.ref) : "";
   switch (item.action.kind) {
@@ -34,7 +43,8 @@ export function inboxHref(item: InboxItem): string | null {
     case "OPEN_CONTACT_REQUEST": return "/dashboard/contacts?tab=requests";
     case "OPEN_CONTACT": return "/dashboard/contacts";
     case "OPEN_SECURITY_SETTINGS": return "/dashboard/settings?tab=security";
-    case "OPEN_DEVELOPER_APPLICATION": return "/developers";
+    // A partner application update (e.g. go-live review): the CF Meet Partner Portal.
+    case "OPEN_DEVELOPER_APPLICATION": return `${PARTNER_PORTAL_URL}/go-live`;
     // An event invitation, cancellation or reminder (Messaging, ADR 0071): the event page.
     case "OPEN_EVENT": return ref ? `/dashboard/events/${ref}` : "/dashboard/events";
     // Mentioned in a status / your status was shared (Messaging, ADR 0069): that status in

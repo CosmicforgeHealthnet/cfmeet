@@ -1705,10 +1705,7 @@ impl MemorySessions {
         let user = Uuid::new_v4();
         self.users.lock().unwrap().insert(
             token.clone(),
-            HumanUser {
-                user_id: user,
-                verified_email: Some(email.to_string()),
-            },
+            HumanUser::cfmeet(user, Some(email.to_string())),
         );
         (token, user)
     }
@@ -2119,6 +2116,8 @@ pub fn service_auth_with_producers() -> (
                 "developer-request.forward",
                 "developer-entitlement.read",
                 "developer-usage.record",
+                // ADR 0075 P4: request-log batches.
+                "developer-request-log.ingest",
             ],
         ),
         issuer(

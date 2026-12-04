@@ -171,7 +171,12 @@ fn lookups_bind_safe_parameters_and_prefer_literals() {
 #[test]
 fn the_generated_catalogue_is_in_parity_with_the_contracts() {
     let manifest: Value = serde_json::from_str(catalogue::MANIFEST).unwrap();
-    let table = catalogue::table_for(true, true, &RoutingControls::default()).unwrap();
+    // ADR 0075: with the Partner Portal accounts family on, every public operation routes.
+    let controls = RoutingControls {
+        partner_accounts: true,
+        ..RoutingControls::default()
+    };
+    let table = catalogue::table_for(true, true, &controls).unwrap();
     // Every classified operation of the source contracts has exactly one class, and
     // only PUBLIC_CUSTOMER operations are routable.
     let mut public = 0;
@@ -271,7 +276,7 @@ fn the_generated_catalogue_is_in_parity_with_the_contracts() {
         assert!(ws.contains(&p), "{p}");
     }
     // WebSockets off: REST routing still works, realtime routes are absent.
-    let rest = catalogue::table_for(true, false, &RoutingControls::default()).unwrap();
+    let rest = catalogue::table_for(true, false, &controls).unwrap();
     assert_eq!(rest.len(), table.len() - 3);
 }
 

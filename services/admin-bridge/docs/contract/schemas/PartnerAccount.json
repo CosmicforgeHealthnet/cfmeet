@@ -1,0 +1,71 @@
+{
+  "description": "One Partner Portal account: masked address, company, country, state, active workspace memberships and live sessions. Never the address, a password or a session.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "account_id",
+    "email_masked",
+    "company_name",
+    "country",
+    "state",
+    "workspaces",
+    "active_sessions",
+    "created_at",
+    "last_sign_in_at",
+    "version"
+  ],
+  "properties": {
+    "account_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "email_masked": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^(\\*\\*\\*|[^@\\s*]\\*\\*\\*@[^@\\s*.]\\*\\*\\*(\\.[^@\\s*.]{1,63})?)$",
+      "description": "A masked address (first character of the local part and of the domain label), never the address."
+    },
+    "company_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "country": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[A-Z]{2}$"
+    },
+    "state": {
+      "enum": [
+        "ACTIVE",
+        "SUSPENDED",
+        "CLOSED"
+      ]
+    },
+    "workspaces": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "active_sessions": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_sign_in_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

@@ -32,6 +32,19 @@ fn org() -> Value {
            "version": 3, "myRole": null, "createdBy": format!("user:{ID}"), "platformNameSyncPending": false})
 }
 
+fn account() -> Value {
+    json!({"accountId": ID, "emailMasked": "a***@e***.com", "companyName": "Acme Partner Ltd",
+           "country": "NG", "state": "ACTIVE", "workspaces": 2, "activeSessions": 1, "createdAt": T0,
+           "lastSignInAt": null, "version": "3"})
+}
+
+fn ticket() -> Value {
+    json!({"id": ID, "number": "CFM-000123", "organizationId": WS, "subject": "Webhook retries failing",
+           "category": "TECHNICAL", "priority": "HIGH", "state": "OPEN", "projectId": null, "environmentId": ID,
+           "requestId": "req_123", "openedBy": {"kind": "PARTNER", "id": ID}, "createdAt": T0, "updatedAt": T0,
+           "lastMessageAt": T0, "resolvedAt": null, "closedAt": null, "version": 2})
+}
+
 fn page(items: Vec<Value>, next: Value) -> Value {
     json!({"items": items, "nextCursor": next})
 }
@@ -56,6 +69,26 @@ impl OwnerPort for FakeDeveloperPlatform {
         ));
         let p = path.trim_start_matches("/internal/v1/operator");
         Ok(match p {
+            "/partner-accounts" | "/partner-sign-ups" => page(
+                vec![account()],
+                json!("1795000000123456_6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"),
+            ),
+            x if x == format!("/partner-accounts/{ID}") => account(),
+            x if x == format!("/partner-accounts/{ID}/security-events") => json!({"items": [
+                {"id": ID, "type": "SIGNED_OUT_BY_HQ", "occurredAt": T0, "clientLabel": "Chrome on macOS"}]}),
+            "/support-tickets" => {
+                json!({"data": [ticket()], "nextCursor": "azoxNzk1MDAwMDAwMTIzNDU2OjZm"})
+            }
+            x if x == format!("/support-tickets/{ID}") => {
+                let mut t = ticket();
+                let messages: Vec<Value> = (0..105)
+                    .map(|i| json!({"id": ID, "authorKind": if i % 2 == 0 { "PARTNER" } else { "STAFF" },
+                        "authorRef": if i % 2 == 0 { format!("partner:{ID}") } else { "hq:staff-0001".to_string() },
+                        "body": format!("message {i}\nsecond line"), "internalNote": false, "createdAt": T0}))
+                    .collect();
+                t["messages"] = json!(messages);
+                t
+            }
             "/organizations" => page(vec![org()], json!("ay0xMjM0NTY3ODkwOmFiYw")),
             x if x == format!("/organizations/{WS}") => {
                 let mut o = org();
@@ -520,4 +553,149 @@ async fn partners_usage_and_incidents_map_the_window() {
     assert_eq!(i["incident_ref"], "INC-2026-114");
     assert_eq!(i["workspace_id"], WS);
     assert!(!v.to_string().contains("help@acme.example"));
+}
+
+#[tokio::test]
+async fn partners_accounts_never_relay_an_address() {
+    let (h, fake) = harness().await;
+    let c = call(
+        "/partners/accounts",
+        &format!("{}&limit=20&q=acme", scoped("support-review")),
+        "partners.accounts.read",
+        &["cfmeet.partner_ops"],
+    );
+    let (status, v) = send(&h, &c).await;
+    assert_eq!(status, 200, "{v}");
+    let (_, path, query, operator) = last_call(&fake);
+    assert_eq!(
+        (path.as_str(), operator.as_str()),
+        ("/internal/v1/operator/partner-accounts", "hq:staff-0001")
+    );
+    assert_eq!(
+        query,
+        vec![("q".into(), "acme".into()), ("limit".into(), "20".into())]
+    );
+    let a = &v["result"]["items"][0];
+    assert_eq!(a["email_masked"], "a***@e***.com");
+    assert_eq!(a["version"], 3, "the owner's string version is an integer");
+    assert_eq!(a["country"], "NG");
+    assert!(a.get("email").is_none());
+    assert_eq!(
+        v["result"]["next_cursor"],
+        "1795000000123456_6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+    );
+
+    let d = call(
+        &format!("/partners/accounts/{ID}"),
+        &scoped("support-review"),
+        "partners.accounts.read",
+        &["cfmeet.security_admin"],
+    );
+    let (status, v) = send(&h, &d).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["result"]["account_id"], ID);
+    assert_eq!(v["result"]["active_sessions"], 1);
+    let bad = call(
+        "/partners/accounts/not-a-uuid",
+        &scoped("support-review"),
+        "partners.accounts.read",
+        &["cfmeet.partner_ops"],
+    );
+    // A UUID path parameter: anything else matches no route (no owner call).
+    let n = fake.calls.lock().unwrap().len();
+    assert_eq!(code(&send(&h, &bad).await.1), "CAPABILITY_NOT_FOUND");
+    assert_eq!(fake.calls.lock().unwrap().len(), n);
+}
+
+#[tokio::test]
+async fn partners_account_security_events_drop_the_client_label() {
+    let (h, fake) = harness().await;
+    let c = call(
+        &format!("/partners/accounts/{ID}/security-events"),
+        &format!("{}&limit=50", scoped("support-review")),
+        "partners.account-security-events.read",
+        &["cfmeet.partner_ops"],
+    );
+    let (status, v) = send(&h, &c).await;
+    assert_eq!(status, 200, "{v}");
+    let (_, path, query, _) = last_call(&fake);
+    assert_eq!(
+        path,
+        format!("/internal/v1/operator/partner-accounts/{ID}/security-events")
+    );
+    assert!(query.is_empty(), "one bounded list at the owner");
+    let e = &v["result"]["items"][0];
+    assert_eq!(e["event_type"], "SIGNED_OUT_BY_HQ");
+    assert!(v["result"]["next_cursor"].is_null());
+    assert!(!v.to_string().contains("Chrome"), "no client label");
+}
+
+#[tokio::test]
+async fn partners_sign_ups_map_the_window() {
+    let (h, fake) = harness().await;
+    let c = call(
+        "/partners/sign-ups",
+        &window_query("support-review"),
+        "partners.sign-ups.read",
+        &["cfmeet.partner_ops"],
+    );
+    let (status, v) = send(&h, &c).await;
+    assert_eq!(status, 200, "{v}");
+    let (_, path, query, _) = last_call(&fake);
+    assert_eq!(path, "/internal/v1/operator/partner-sign-ups");
+    let q: Vec<(&str, &str)> = query
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        q,
+        [
+            ("from", "2026-11-01T00:00:00Z"),
+            ("to", "2026-11-10T00:00:00Z"),
+            ("limit", "10")
+        ]
+    );
+    assert_eq!(v["result"]["items"][0]["email_masked"], "a***@e***.com");
+}
+
+#[tokio::test]
+async fn partners_tickets_translate_strictly() {
+    let (h, fake) = harness().await;
+    let c = call(
+        "/partners/tickets",
+        &format!("{}&limit=25", scoped("support-review")),
+        "partners.tickets.read",
+        &["cfmeet.support"],
+    );
+    let (status, v) = send(&h, &c).await;
+    assert_eq!(status, 200, "{v}");
+    let (_, path, query, _) = last_call(&fake);
+    assert_eq!(path, "/internal/v1/operator/support-tickets");
+    assert_eq!(query, vec![("limit".into(), "25".into())]);
+    let t = &v["result"]["items"][0];
+    assert_eq!(
+        (
+            t["number"].clone(),
+            t["workspace_id"].clone(),
+            t["opened_by_ref"].clone()
+        ),
+        (json!("CFM-000123"), json!(WS), json!(ID))
+    );
+    assert_eq!(t["request_ref"], "req_123");
+    assert_eq!(v["result"]["next_cursor"], "azoxNzk1MDAwMDAwMTIzNDU2OjZm");
+
+    let d = call(
+        &format!("/partners/tickets/{ID}"),
+        &scoped("support-review"),
+        "partners.tickets.read",
+        &["cfmeet.support"],
+    );
+    let (status, v) = send(&h, &d).await;
+    assert_eq!(status, 200, "{v}");
+    let m = v["result"]["messages"].as_array().unwrap();
+    assert_eq!(m.len(), 100, "the latest 100 messages");
+    assert_eq!(m[0]["text"], "message 5\nsecond line");
+    assert_eq!(m[99]["text"], "message 104\nsecond line");
+    assert_eq!(v["result"]["messages_truncated"], true);
+    assert_eq!(m[0]["author_ref"], "hq:staff-0001");
 }

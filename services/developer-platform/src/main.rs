@@ -99,6 +99,8 @@ async fn main() -> anyhow::Result<()> {
         .with_platform_access(Arc::new(HttpPlatformAccess::new(service_auth.client())))
         .with_flags(config.flags)
         .with_build(config.build)
+        .with_insights(config.insights_enabled)
+        .with_support_desk(config.support_desk)
         .with_production_reviewers(config.production_reviewers.clone())
         .with_oauth(Arc::new(
             developer_platform::apps::port::HttpPlatformOAuth::new(service_auth.client()),
@@ -188,6 +190,24 @@ async fn main() -> anyhow::Result<()> {
         _ => tracing::info!(
             "owner-delivered secrets need CF_NOTIFICATIONS_BASE_URL and CF_NOTIFICATIONS_SEALING_KEY:              the admin bridge's first-party workspace registration is unavailable"
         ),
+    }
+    // ADR 0075: Partner Portal accounts; their emails need the Notification Service and
+    // its sealing key (otherwise code requests answer 503).
+    if let Some(pepper) = config.partner_pepper.clone() {
+        let sealing_key = if notifications_configured {
+            config.notifications_sealing_key.clone()
+        } else {
+            None
+        };
+        if sealing_key.is_none() {
+            tracing::warn!(
+                "partner accounts need CF_NOTIFICATIONS_BASE_URL and CF_NOTIFICATIONS_SEALING_KEY                  to send sign-in codes: code requests are unavailable"
+            );
+        }
+        state = state.with_partner(developer_platform::partner::PartnerAccounts {
+            pepper,
+            sealing_key,
+        });
     }
     if settings.has_target(cf_service_auth::services::ADMIN_BRIDGE) {
         tracing::info!("owner events to the admin bridge are recorded (CF_ADMIN_BRIDGE_BASE_URL)");
