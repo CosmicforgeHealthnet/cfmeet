@@ -177,6 +177,9 @@ pub fn insert(m: &mut Map<String, Value>) {
     let mut claim = base(json!({}), &[]);
     claim["description"] = json!("Claim a case for review (OPEN to CLAIMED). R2, no approval.");
     m.insert("VerificationClaimRequest".into(), claim);
+    let mut info = base(json!({}), &["note"]);
+    info["description"] = json!("Ask the partner for more information (ADR 0075): note is what the partner is asked (shown to the partner); reason_code defaults to INFO_REQUESTED. The case stays CLAIMED while it waits on the partner. PARTNER_GO_LIVE cases only. R2, no approval.");
+    m.insert("VerificationRequestInfoRequest".into(), info);
     let mut approve = base(json!({"approved_capabilities": capabilities(1)}), &[]);
     approve["description"] = json!("Approve a partner's go-live: approved_capabilities is a subset of the requested ones (default: all). Regulated capabilities need the case CLAIMED first. TWO_PERSON.");
     m.insert("PartnerGoLiveApproveRequest".into(), approve);

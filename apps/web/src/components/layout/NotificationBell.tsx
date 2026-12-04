@@ -9,7 +9,7 @@ import { Bell, CheckCheck, MessageCircle, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { notificationsService } from "@/services/v2/notifications.service";
 import type { NotificationItem } from "@/types/generated/notifications";
-import { inboxHref, mergeInboxPages } from "@/lib/notifications/inbox";
+import { inboxHref, isExternalInboxHref, mergeInboxPages } from "@/lib/notifications/inbox";
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/utils/error";
 
@@ -71,7 +71,10 @@ export default function NotificationBell() {
   const open = (n: NotificationItem) => {
     if (!n.readAt) void notificationsService.update(n, { read: true }).then(refresh).catch(() => undefined);
     const href = inboxHref(n);
-    if (href) router.push(href);
+    if (!href) return;
+    // The Partner Portal is another app: open it in a new tab, without access to this one.
+    if (isExternalInboxHref(href)) window.open(href, "_blank", "noopener,noreferrer");
+    else router.push(href);
   };
 
   return (

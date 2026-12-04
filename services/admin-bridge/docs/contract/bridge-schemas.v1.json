@@ -3251,6 +3251,467 @@
           }
         }
       },
+      "PartnerAccount": {
+        "description": "One Partner Portal account: masked address, company, country, state, active workspace memberships and live sessions. Never the address, a password or a session.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "account_id",
+          "email_masked",
+          "company_name",
+          "country",
+          "state",
+          "workspaces",
+          "active_sessions",
+          "created_at",
+          "last_sign_in_at",
+          "version"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email_masked": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^(\\*\\*\\*|[^@\\s*]\\*\\*\\*@[^@\\s*.]\\*\\*\\*(\\.[^@\\s*.]{1,63})?)$",
+            "description": "A masked address (first character of the local part and of the domain label), never the address."
+          },
+          "company_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Z]{2}$"
+          },
+          "state": {
+            "enum": [
+              "ACTIVE",
+              "SUSPENDED",
+              "CLOSED"
+            ]
+          },
+          "workspaces": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active_sessions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_sign_in_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "PartnerAccountPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/PartnerAccount"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9._~:@+=-]{1,512}$"
+          }
+        }
+      },
+      "PartnerAccountSecurityEvent": {
+        "description": "One security event of a partner account (sign-in, password change, sign-out by HQ, suspension, ...). The client label is not relayed.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id",
+          "event_type",
+          "occurred_at"
+        ],
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "event_type": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PartnerAccountSecurityEventPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/PartnerAccountSecurityEvent"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9._~:@+=-]{1,512}$"
+          }
+        }
+      },
+      "PartnerTicket": {
+        "description": "One partner support ticket. subject is partner-authored free text (PERSONAL). opened_by_ref is the opener's account id; request_ref the partner-supplied API request id.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ticket_id",
+          "number",
+          "workspace_id",
+          "subject",
+          "category",
+          "priority",
+          "state",
+          "project_id",
+          "environment_id",
+          "request_ref",
+          "opened_by_kind",
+          "opened_by_ref",
+          "created_at",
+          "updated_at",
+          "last_message_at",
+          "resolved_at",
+          "closed_at",
+          "version"
+        ],
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^CFM-[0-9]{6,}$"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "category": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "priority": {
+            "enum": [
+              "LOW",
+              "NORMAL",
+              "HIGH",
+              "URGENT"
+            ]
+          },
+          "state": {
+            "enum": [
+              "OPEN",
+              "WAITING_ON_PARTNER",
+              "WAITING_ON_CF_MEET",
+              "RESOLVED",
+              "CLOSED"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "environment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "request_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "opened_by_kind": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "opened_by_ref": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_message_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "PartnerTicketPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/PartnerTicket"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9._~:@+=-]{1,512}$"
+          }
+        }
+      },
+      "PartnerTicketDetail": {
+        "description": "One partner support ticket with its latest 100 messages, oldest first (messages_truncated: older ones exist). Message text is free text written by the partner or staff (PERSONAL); internal notes are staff-only. author_ref: partner:<account id>, user:<id>, hq:<staff> or operator:<name>. No address.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ticket_id",
+          "number",
+          "workspace_id",
+          "subject",
+          "category",
+          "priority",
+          "state",
+          "project_id",
+          "environment_id",
+          "request_ref",
+          "opened_by_kind",
+          "opened_by_ref",
+          "created_at",
+          "updated_at",
+          "last_message_at",
+          "resolved_at",
+          "closed_at",
+          "version",
+          "messages",
+          "messages_truncated"
+        ],
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^CFM-[0-9]{6,}$"
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "category": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "priority": {
+            "enum": [
+              "LOW",
+              "NORMAL",
+              "HIGH",
+              "URGENT"
+            ]
+          },
+          "state": {
+            "enum": [
+              "OPEN",
+              "WAITING_ON_PARTNER",
+              "WAITING_ON_CF_MEET",
+              "RESOLVED",
+              "CLOSED"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "environment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "request_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "opened_by_kind": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "opened_by_ref": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_message_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "messages": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "message_id",
+                "author_kind",
+                "author_ref",
+                "text",
+                "internal_note",
+                "created_at"
+              ],
+              "properties": {
+                "message_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "author_kind": {
+                  "type": "string",
+                  "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+                },
+                "author_ref": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9._:@-]{1,160}$"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                "internal_note": {
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "messages_truncated": {
+            "type": "boolean"
+          }
+        }
+      },
       "PricingPriceBook": {
         "description": "One price book (a lineage of versions for a product line and market).",
         "type": "object",
@@ -14485,6 +14946,557 @@
           }
         }
       },
+      "PartnerAccountStateChangeRequest": {
+        "description": "Request of partners.account.state.change (POST /internal/v1/operator/partner-accounts/{account_id}/state).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "reason_code",
+          "expected_version",
+          "state"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "HQ's command id; equal to the Idempotency-Key header."
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The resource version the command applies to (VERSION_CONFLICT otherwise); 0 means none yet where allowed."
+          },
+          "state": {
+            "enum": [
+              "SUSPENDED",
+              "ACTIVE",
+              "CLOSED"
+            ]
+          }
+        }
+      },
+      "PartnerAccountStateChangeResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation",
+          "resource"
+        ],
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/OperationReadback"
+          },
+          "resource": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "account_id",
+              "state"
+            ],
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              }
+            },
+            "description": "The resource after partners.account.state.change; status: SUSPENDED, ACTIVE, CLOSED."
+          }
+        }
+      },
+      "PartnerAccountSignOutRequest": {
+        "description": "Request of partners.account.sign-out (POST /internal/v1/operator/partner-accounts/{account_id}/sign-out).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "HQ's command id; equal to the Idempotency-Key header."
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "description": "Kept in the bridge's operation record; not sent to the owning service."
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "PartnerAccountSignOutResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation",
+          "resource"
+        ],
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/OperationReadback"
+          },
+          "resource": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "account_id",
+              "sessions_ended"
+            ],
+            "properties": {
+              "account_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "sessions_ended": {
+                "type": "integer"
+              }
+            },
+            "description": "The resource after partners.account.sign-out; status: SUSPENDED, ACTIVE, CLOSED."
+          }
+        }
+      },
+      "PartnerTicketReplyRequest": {
+        "description": "Request of partners.ticket.reply (POST /internal/v1/operator/support-tickets/{ticket_id}/reply).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "expected_version",
+          "text"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "HQ's command id; equal to the Idempotency-Key header."
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "description": "Kept in the bridge's operation record; not sent to the owning service."
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The resource version the command applies to (VERSION_CONFLICT otherwise); 0 means none yet where allowed."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000,
+            "description": "Text; line breaks and tabs allowed, no other control characters."
+          },
+          "internal_note": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PartnerTicketCommandResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation",
+          "resource"
+        ],
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/OperationReadback"
+          },
+          "resource": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ticket_id",
+              "number",
+              "workspace_id",
+              "state",
+              "priority",
+              "category",
+              "message_id",
+              "updated_at"
+            ],
+            "properties": {
+              "ticket_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "number": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:@-]{1,128}$"
+              },
+              "workspace_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "state": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "priority": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "category": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "message_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "description": "The resource after partners.ticket.state.change; status: OPEN, WAITING_ON_PARTNER, WAITING_ON_CF_MEET, RESOLVED, CLOSED."
+          }
+        }
+      },
+      "PartnerTicketStateChangeRequest": {
+        "description": "Request of partners.ticket.state.change (POST /internal/v1/operator/support-tickets/{ticket_id}/state).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "reason_code",
+          "expected_version",
+          "state"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "HQ's command id; equal to the Idempotency-Key header."
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The resource version the command applies to (VERSION_CONFLICT otherwise); 0 means none yet where allowed."
+          },
+          "state": {
+            "enum": [
+              "OPEN",
+              "WAITING_ON_PARTNER",
+              "WAITING_ON_CF_MEET",
+              "RESOLVED",
+              "CLOSED"
+            ]
+          }
+        }
+      },
+      "PartnerStatusIncidentRecordRequest": {
+        "description": "Request of partners.status-incident.record (POST /internal/v1/operator/platform-incidents).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "title",
+          "impact"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "HQ's command id; equal to the Idempotency-Key header."
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "description": "Kept in the bridge's operation record; not sent to the owning service."
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "impact": {
+            "enum": [
+              "DEGRADED",
+              "OUTAGE"
+            ]
+          },
+          "status": {
+            "enum": [
+              "INVESTIGATING",
+              "IDENTIFIED",
+              "MONITORING",
+              "RESOLVED"
+            ]
+          },
+          "components": {
+            "type": "array",
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            }
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 40,
+            "pattern": "Z$"
+          }
+        }
+      },
+      "PartnerStatusIncidentCommandResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation",
+          "resource"
+        ],
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/OperationReadback"
+          },
+          "resource": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "incident_id",
+              "status",
+              "impact",
+              "started_at",
+              "resolved_at",
+              "updated_at"
+            ],
+            "properties": {
+              "incident_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "impact": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "resolved_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "description": "The resource after partners.status-incident.update; status: INVESTIGATING, IDENTIFIED, MONITORING, RESOLVED."
+          }
+        }
+      },
+      "PartnerStatusIncidentUpdateRequest": {
+        "description": "Request of partners.status-incident.update (POST /internal/v1/operator/platform-incidents/{incident_id}).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "expected_version"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "HQ's command id; equal to the Idempotency-Key header."
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "description": "Kept in the bridge's operation record; not sent to the owning service."
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The resource version the command applies to (VERSION_CONFLICT otherwise); 0 means none yet where allowed."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "impact": {
+            "enum": [
+              "DEGRADED",
+              "OUTAGE"
+            ]
+          },
+          "status": {
+            "enum": [
+              "INVESTIGATING",
+              "IDENTIFIED",
+              "MONITORING",
+              "RESOLVED"
+            ]
+          },
+          "components": {
+            "type": "array",
+            "maxItems": 16,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            }
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "PartnerChangelogPublishRequest": {
+        "description": "Request of partners.changelog.publish (POST /internal/v1/operator/changelog).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "kind",
+          "title",
+          "text"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "HQ's command id; equal to the Idempotency-Key header."
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$",
+            "description": "Kept in the bridge's operation record; not sent to the owning service."
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "kind": {
+            "enum": [
+              "FEATURE",
+              "CHANGE",
+              "DEPRECATION",
+              "FIX"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "description": "Text; line breaks and tabs allowed, no other control characters."
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "maxLength": 40,
+            "pattern": "Z$"
+          }
+        }
+      },
+      "PartnerChangelogPublishResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation",
+          "resource"
+        ],
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/OperationReadback"
+          },
+          "resource": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entry_id",
+              "kind",
+              "published_at"
+            ],
+            "properties": {
+              "entry_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+              },
+              "published_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "description": "The resource after partners.changelog.publish; status: PUBLISHED."
+          }
+        }
+      },
       "AppSuspendRequest": {
         "description": "Request of apps.app.suspend (POST /internal/v1/operator/apps/{app_id}/suspend).",
         "type": "object",
@@ -20199,6 +21211,37 @@
           }
         },
         "description": "Claim a case for review (OPEN to CLAIMED). R2, no approval."
+      },
+      "VerificationRequestInfoRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operation_id",
+          "expected_version",
+          "note"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "HQ's command id; equal to the Idempotency-Key header."
+          },
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The case version the command applies to (VERSION_CONFLICT otherwise)."
+          },
+          "reason_code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "description": "Ask the partner for more information (ADR 0075): note is what the partner is asked (shown to the partner); reason_code defaults to INFO_REQUESTED. The case stays CLAIMED while it waits on the partner. PARTNER_GO_LIVE cases only. R2, no approval."
       },
       "PartnerGoLiveApproveRequest": {
         "type": "object",

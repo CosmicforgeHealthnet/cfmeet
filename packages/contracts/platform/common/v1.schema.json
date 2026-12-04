@@ -197,7 +197,8 @@
         "organization.operator-read",
         "pricing.administer",
         "notifications.administer",
-        "hq-bridge-events.publish"
+        "hq-bridge-events.publish",
+        "developer-request-log.ingest"
       ]
     }
   }

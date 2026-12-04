@@ -18,8 +18,8 @@ Swagger/OpenAPI entry (`<file>#<operationId>`).
 | Communications Hub (contacts, CF Meet ID / QR, timeline, activity) | `communications/http/v1.openapi.json` | 1.10.0 | 77 |
 | Calling (personal and enterprise) | `calling/http/v1.openapi.json` | 1.35.0 | 146 |
 | Messaging (MANAGED and PRIVATE_E2EE) | `messaging/http/v1.openapi.json` | 1.34.0 | 258 |
-| Developer Portal (Developer Platform) | `platform-developer/http/v1.openapi.json` | 1.10.0 | 104 |
-| **Total** | | | **907** |
+| Developer Portal (Developer Platform) | `platform-developer/http/v1.openapi.json` | 1.11.0 | 156 |
+| **Total** | | | **959** |
 
 ## Meetings, accounts, organizations, workspaces (Meeting Service)
 
@@ -1417,13 +1417,21 @@ Contract `packages/contracts/messaging/http/v1.openapi.json` version **1.34.0**;
 
 ## Developer Portal (Developer Platform)
 
-Contract `packages/contracts/platform-developer/http/v1.openapi.json` version **1.10.0**; base URL env `NEXT_PUBLIC_DEVELOPER_API_BASE_URL`. Developer console with the CF Meet account session bridged to the Developer Platform (`userSession`); machine clients use `platformCredential`.
+Contract `packages/contracts/platform-developer/http/v1.openapi.json` version **1.11.0**; base URL env `NEXT_PUBLIC_DEVELOPER_API_BASE_URL`. Developer console with the CF Meet account session bridged to the Developer Platform (`userSession`); machine clients use `platformCredential`.
 
 ### Activity
 
 | Method | Path | Auth | Summary | Status | Error codes | Contract |
 |---|---|---|---|---|---|---|
 | GET | `/v1/organizations/{organizationId}/activity` | account session (developer bridge); platform credential (server-side only) | Immutable activity history of the organization, newest first | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listActivity` |
+
+### Alerts
+
+| Method | Path | Auth | Summary | Status | Error codes | Contract |
+|---|---|---|---|---|---|---|
+| GET | `/v1/organizations/{organizationId}/alert-rules` | account session (developer bridge) | Alert rules | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getAlertRules` |
+| PUT | `/v1/organizations/{organizationId}/alert-rules` | account session (developer bridge) | Replace the alert rules | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#putAlertRules` |
+| GET | `/v1/organizations/{organizationId}/alerts` | account session (developer bridge) | Fired alerts | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listAlerts` |
 
 ### Allowed websites
 
@@ -1477,6 +1485,19 @@ Contract `packages/contracts/platform-developer/http/v1.openapi.json` version **
 | GET | `/v1/organizations/{organizationId}/credential-policy` | account session (developer bridge); platform credential (server-side only) | Read the organization's credential lifetime / rotation-overlap policy | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getCredentialPolicy` |
 | PUT | `/v1/organizations/{organizationId}/credential-policy` | account session (developer bridge); platform credential (server-side only) | Set the organization's credential policy (maximum lifetime and rotation overlap applied before issuance) | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#putCredentialPolicy` |
 
+### Enterprise security
+
+| Method | Path | Auth | Summary | Status | Error codes | Contract |
+|---|---|---|---|---|---|---|
+| GET | `/v1/organizations/{organizationId}/security-policy` | account session (developer bridge) | Workspace security policy | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getSecurityPolicy` |
+| PUT | `/v1/organizations/{organizationId}/security-policy` | account session (developer bridge) | Replace the workspace security policy | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#putSecurityPolicy` |
+| GET | `/v1/organizations/{organizationId}/sso` | account session (developer bridge) | SSO configuration | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getOrganizationSso` |
+| PUT | `/v1/organizations/{organizationId}/sso` | account session (developer bridge) | Configure SSO | 200, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#putOrganizationSso` |
+| GET | `/v1/organizations/{organizationId}/sso/domains` | account session (developer bridge) | Claimed domains | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listSsoDomains` |
+| POST | `/v1/organizations/{organizationId}/sso/domains` | account session (developer bridge) | Claim a domain | 201, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#createSsoDomain` |
+| DELETE | `/v1/organizations/{organizationId}/sso/domains/{domain}` | account session (developer bridge) | Release a domain claim | 204, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#deleteSsoDomain` |
+| POST | `/v1/organizations/{organizationId}/sso/domains/{domain}/verify` | account session (developer bridge) | Verify a domain claim | 200, 401, 403, 404, 409, 422, 503 | — | `platform-developer/http/v1.openapi.json#verifySsoDomain` |
+
 ### Environments
 
 | Method | Path | Auth | Summary | Status | Error codes | Contract |
@@ -1495,6 +1516,7 @@ Contract `packages/contracts/platform-developer/http/v1.openapi.json` version **
 | POST | `/v1/invitations/accept` | account session (developer bridge) | Accept an invitation with its one-time token; the session's verified email must equal the invited address | 200, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#acceptInvitation` |
 | GET | `/v1/organizations/{organizationId}/invitations` | account session (developer bridge) | List invitations (tokens are never returned) | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listInvitations` |
 | POST | `/v1/organizations/{organizationId}/invitations` | account session (developer bridge) | Invite a person by email; the one-time token is returned only in this response | 201, 400, 401, 403, 404, 409, 422, 503 | — | `platform-developer/http/v1.openapi.json#createInvitation` |
+| POST | `/v1/organizations/{organizationId}/invitations/{invitationId}/resend` | account session (developer bridge) | Resend an invitation email | 200, 401, 403, 404, 409, 429, 503 | — | `platform-developer/http/v1.openapi.json#resendInvitation` |
 | POST | `/v1/organizations/{organizationId}/invitations/{invitationId}/revoke` | account session (developer bridge) | Revoke a pending invitation | 200, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#revokeInvitation` |
 
 ### Limits
@@ -1531,6 +1553,50 @@ Contract `packages/contracts/platform-developer/http/v1.openapi.json` version **
 | POST | `/v1/organizations/{organizationId}/close` | account session (developer bridge) | Close the organization (terminal; machine access is withdrawn in Platform Access first) | 200, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#closeOrganization` |
 | POST | `/v1/organizations/{organizationId}/ownership-transfer` | account session (developer bridge) | Transfer ownership: the target member becomes OWNER and the caller becomes ADMIN, atomically | 200, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#transferOwnership` |
 
+### Partner account
+
+| Method | Path | Auth | Summary | Status | Error codes | Contract |
+|---|---|---|---|---|---|---|
+| GET | `/v1/partner-account` | partnerSession | My partner account | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getPartnerAccount` |
+| PATCH | `/v1/partner-account` | partnerSession | Update my partner account | 200, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#updatePartnerAccount` |
+| GET | `/v1/partner-account/invitations` | partnerSession | Invitations to my email | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listPartnerInvitations` |
+| POST | `/v1/partner-account/invitations/{invitationId}/accept` | partnerSession | Accept an invitation to my email | 200, 401, 403, 404, 409, 410, 503 | — | `platform-developer/http/v1.openapi.json#acceptPartnerInvitation` |
+| POST | `/v1/partner-account/invitations/{invitationId}/decline` | partnerSession | Decline an invitation to my email | 204, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#declinePartnerInvitation` |
+| DELETE | `/v1/partner-account/mfa/totp` | partnerSession | Turn off two-step sign-in | 204, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#disablePartnerTotp` |
+| POST | `/v1/partner-account/mfa/totp` | partnerSession | Start authenticator-app setup | 200, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#startPartnerTotp` |
+| POST | `/v1/partner-account/mfa/totp/confirm` | partnerSession | Confirm authenticator-app setup | 200, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#confirmPartnerTotp` |
+| GET | `/v1/partner-account/notifications` | partnerSession | My portal notifications | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listPartnerNotifications` |
+| POST | `/v1/partner-account/notifications/read` | partnerSession | Mark notifications read | 204, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#markPartnerNotificationsRead` |
+| GET | `/v1/partner-account/security-events` | partnerSession | My account security events | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listPartnerSecurityEvents` |
+| GET | `/v1/partner-account/sessions` | partnerSession | My signed-in devices | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listPartnerSessions` |
+| POST | `/v1/partner-account/sessions/revoke-others` | partnerSession | Sign out everywhere else | 204, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#revokeOtherPartnerSessions` |
+| DELETE | `/v1/partner-account/sessions/{sessionId}` | partnerSession | Sign out one device | 204, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#revokePartnerSession` |
+
+### Partner insights
+
+| Method | Path | Auth | Summary | Status | Error codes | Contract |
+|---|---|---|---|---|---|---|
+| GET | `/v1/environments/{environmentId}/error-groups` | account session (developer bridge) | Errors grouped by code | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listErrorGroups` |
+| GET | `/v1/environments/{environmentId}/request-logs` | account session (developer bridge) | Request log | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listRequestLogs` |
+| GET | `/v1/environments/{environmentId}/request-logs/{requestId}` | account session (developer bridge) | One request log entry | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getRequestLog` |
+| GET | `/v1/organizations/{organizationId}/onboarding` | account session (developer bridge) | Onboarding checklist | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getOnboarding` |
+| GET | `/v1/organizations/{organizationId}/overview` | account session (developer bridge) | Health tiles (last 24 hours) | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getPartnerOverview` |
+| GET | `/v1/organizations/{organizationId}/usage/endpoints` | account session (developer bridge) | Usage by endpoint | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getEndpointUsage` |
+| GET | `/v1/organizations/{organizationId}/usage/series` | account session (developer bridge) | Request time series | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getUsageSeries` |
+
+### Partner sign-in
+
+| Method | Path | Auth | Summary | Status | Error codes | Contract |
+|---|---|---|---|---|---|---|
+| POST | `/v1/partner-auth/email-codes` | none (public) | Send a sign-in code to an email | 202, 400, 404, 429, 503 | — | `platform-developer/http/v1.openapi.json#partnerRequestEmailCode` |
+| POST | `/v1/partner-auth/email-codes/verify` | none (public) | Verify a sign-in code | 200, 400, 401, 403, 404, 410, 429, 503 | — | `platform-developer/http/v1.openapi.json#partnerVerifyEmailCode` |
+| POST | `/v1/partner-auth/mfa/verify` | none (public) | Finish two-step sign-in | 200, 400, 401, 403, 404, 410, 429, 503 | — | `platform-developer/http/v1.openapi.json#partnerVerifyMfa` |
+| POST | `/v1/partner-auth/refresh` | none (public) | Rotate a partner session | 200, 400, 401, 404, 429, 503 | — | `platform-developer/http/v1.openapi.json#partnerRefreshSession` |
+| POST | `/v1/partner-auth/sign-out` | partnerSession | Sign out the current partner session | 204, 401, 404, 429, 503 | — | `platform-developer/http/v1.openapi.json#partnerSignOut` |
+| POST | `/v1/partner-auth/sign-up` | none (public) | Create a partner account from a sign-up token | 201, 400, 404, 409, 410, 429, 503 | — | `platform-developer/http/v1.openapi.json#partnerSignUp` |
+| POST | `/v1/partner-auth/sso/complete` | none (public) | Complete enterprise sign-in | 200, 400, 401, 403, 404, 410, 429, 503 | — | `platform-developer/http/v1.openapi.json#partnerCompleteSso` |
+| POST | `/v1/partner-auth/sso/start` | none (public) | Start enterprise sign-in | 200, 400, 404, 429, 503 | — | `platform-developer/http/v1.openapi.json#partnerStartSso` |
+
 ### Partner users
 
 | Method | Path | Auth | Summary | Status | Error codes | Contract |
@@ -1546,6 +1612,13 @@ Contract `packages/contracts/platform-developer/http/v1.openapi.json` version **
 | POST | `/v1/users/{userId}/revoke-sessions` | platform credential (server-side only) | Revoke every token and device session of a partner user issued so far | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#revokeUserSessions` |
 | POST | `/v1/users/{userId}/tokens` | platform credential (server-side only) | Mint a CF Meet user token for a partner user (grants within the credential's scopes; returned once; at most 120 per user per hour) | 201, 400, 401, 403, 404, 422, 429, 503 | — | `platform-developer/http/v1.openapi.json#issueUserToken` |
 
+### Platform status
+
+| Method | Path | Auth | Summary | Status | Error codes | Contract |
+|---|---|---|---|---|---|---|
+| GET | `/v1/changelog` | none (public) | CF Meet Platform changelog | 200, 400, 429, 503 | — | `platform-developer/http/v1.openapi.json#listChangelog` |
+| GET | `/v1/platform-status` | none (public) | CF Meet Platform status | 200, 429, 503 | — | `platform-developer/http/v1.openapi.json#getPlatformStatus` |
+
 ### Production access
 
 | Method | Path | Auth | Summary | Status | Error codes | Contract |
@@ -1553,9 +1626,12 @@ Contract `packages/contracts/platform-developer/http/v1.openapi.json` version **
 | GET | `/v1/production-access-requests/{requestId}` | account session (developer bridge); platform credential (server-side only) | Read a production-access request with its decision and history | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getProductionAccessRequest` |
 | POST | `/v1/production-access-requests/{requestId}/activate` | account session (developer bridge); platform credential (server-side only) | Activate an APPROVED request: Platform Access activates the PRODUCTION environment with ONLY the approved capabilities' scopes (live telecom only for an approved regulated capability); the request becomes LIVE | 200, 400, 401, 403, 404, 409, 422, 503 | — | `platform-developer/http/v1.openapi.json#activateProductionAccess` |
 | POST | `/v1/production-access-requests/{requestId}/cancel` | account session (developer bridge); platform credential (server-side only) | Cancel an open (not yet live) production-access request | 200, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#cancelProductionAccessRequest` |
+| POST | `/v1/production-access-requests/{requestId}/respond` | account session (developer bridge) | Answer HQ's request for information | 200, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#respondProductionAccessRequest` |
+| GET | `/v1/production-access-requests/{requestId}/timeline` | account session (developer bridge) | Go-live history | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getProductionAccessTimeline` |
 | GET | `/v1/projects/{projectId}/production-access` | account session (developer bridge); platform credential (server-side only) | Read the project's production status, enabled capabilities and the capability catalogue | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getProductionAccess` |
 | GET | `/v1/projects/{projectId}/production-access-requests` | account session (developer bridge); platform credential (server-side only) | List the project's production-access requests | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listProductionAccessRequests` |
 | POST | `/v1/projects/{projectId}/production-access-requests` | account session (developer bridge); platform credential (server-side only) | Request production access for named capabilities (needs an ACTIVE sandbox / test environment; approval is operator-controlled, software-only requests may follow the automatic policy) | 201, 400, 401, 403, 404, 409, 422, 503 | — | `platform-developer/http/v1.openapi.json#submitProductionAccessRequest` |
+| GET | `/v1/projects/{projectId}/production-access/prechecks` | account session (developer bridge) | Go-live prechecks | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getProductionPrechecks` |
 
 ### Projects
 
@@ -1603,6 +1679,11 @@ Contract `packages/contracts/platform-developer/http/v1.openapi.json` version **
 |---|---|---|---|---|---|---|
 | GET | `/v1/organizations/{organizationId}/support-profile` | account session (developer bridge); platform credential (server-side only) | Read the organization's support / incident profile | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getSupportProfile` |
 | PUT | `/v1/organizations/{organizationId}/support-profile` | account session (developer bridge); platform credential (server-side only) | Set the primary technical and incident contact member references | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#putSupportProfile` |
+| GET | `/v1/organizations/{organizationId}/support-tickets` | account session (developer bridge) | Support tickets | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listSupportTickets` |
+| POST | `/v1/organizations/{organizationId}/support-tickets` | account session (developer bridge) | Open a support ticket | 201, 400, 401, 403, 404, 429, 503 | — | `platform-developer/http/v1.openapi.json#createSupportTicket` |
+| GET | `/v1/support-tickets/{ticketId}` | account session (developer bridge) | A support ticket with its messages | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getSupportTicket` |
+| POST | `/v1/support-tickets/{ticketId}/close` | account session (developer bridge) | Close a support ticket | 200, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#closeSupportTicket` |
+| POST | `/v1/support-tickets/{ticketId}/messages` | account session (developer bridge) | Reply on a support ticket | 201, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#postSupportTicketMessage` |
 
 ### Usage
 
@@ -1621,6 +1702,7 @@ Contract `packages/contracts/platform-developer/http/v1.openapi.json` version **
 | POST | `/v1/environments/{environmentId}/webhook-deliveries/{deliveryId}/replay` | account session (developer bridge) | Replay a delivery | 201, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#replayEnvironmentWebhookDelivery` |
 | GET | `/v1/environments/{environmentId}/webhooks` | account session (developer bridge) | List the webhook subscriptions of an environment | 200, 400, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#listEnvironmentWebhooks` |
 | POST | `/v1/environments/{environmentId}/webhooks` | account session (developer bridge) | Create a webhook subscription in an environment | 201, 400, 401, 403, 404, 422, 503 | — | `platform-developer/http/v1.openapi.json#createEnvironmentWebhook` |
+| GET | `/v1/environments/{environmentId}/webhooks/health` | account session (developer bridge) | Webhook health | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getWebhookHealth` |
 | DELETE | `/v1/environments/{environmentId}/webhooks/{webhookId}` | account session (developer bridge) | Delete a webhook subscription of an environment | 200, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#deleteEnvironmentWebhook` |
 | GET | `/v1/environments/{environmentId}/webhooks/{webhookId}` | account session (developer bridge) | Get a webhook subscription of an environment | 200, 401, 403, 404, 503 | — | `platform-developer/http/v1.openapi.json#getEnvironmentWebhook` |
 | PATCH | `/v1/environments/{environmentId}/webhooks/{webhookId}` | account session (developer bridge) | Update a webhook subscription of an environment | 200, 400, 401, 403, 404, 409, 503 | — | `platform-developer/http/v1.openapi.json#updateEnvironmentWebhook` |

@@ -151,6 +151,8 @@ async fn the_schema_owns_only_devplat_tables_and_no_identity_hierarchy() {
         "devplat_billing_accounts.classification",
         "devplat_billing_accounts.status",
         // Plans: customer-facing display metadata and lifecycle.
+        // ADR 0075 P6: a public changelog entry's text, written by HQ.
+        "devplat_changelog_entries.body",
         "devplat_commercial_plans.display_name",
         "devplat_commercial_plans.status",
         // Section 15 (PLT-008): the opaque Platform Access id of a credential an expiry
@@ -159,6 +161,8 @@ async fn the_schema_owns_only_devplat_tables_and_no_identity_hierarchy() {
         // Developer Platform display metadata and its own lifecycle (not Platform Access's).
         "devplat_environment_profiles.display_name",
         "devplat_environment_profiles.status",
+        // ADR 0075 go-live: the partner's legal entity in its go-live application.
+        "devplat_go_live_submissions.legal_entity_name",
         // Idempotency replay (actor + operation key; secrets redacted before storage).
         "devplat_idempotency_records.response_body",
         "devplat_idempotency_records.response_status",
@@ -170,9 +174,40 @@ async fn the_schema_owns_only_devplat_tables_and_no_identity_hierarchy() {
         // Section 15 (ORG-013): a rename not yet propagated to Platform Access (a flag,
         // never Platform Access's name).
         "devplat_organizations.platform_name_sync_pending",
+        // ADR 0075 Partner Portal accounts (human partners, never Platform Access identity):
+        // name, company, lifecycle and the sign-out-everywhere epoch.
+        "devplat_partner_accounts.company_name",
+        "devplat_partner_accounts.display_name",
+        "devplat_partner_accounts.status",
+        "devplat_partner_accounts.tokens_not_before",
+        // ADR 0075 P5: the TOTP secret, encrypted at rest (per-enrollment keystream).
+        "devplat_partner_mfa.secret_ct",
+        // `cfpmf_` / `cfpsu_` one-time tokens: SHA-256 digests only.
+        "devplat_partner_mfa_challenges.token_digest",
+        "devplat_partner_signup_tokens.token_digest",
+        // ADR 0075 P5 SSO: the OIDC client secret encrypted at rest with its nonce, the
+        // IdP token endpoint, the public domain-verification token and the encrypted PKCE
+        // verifier of a pending sign-in.
+        "devplat_partner_sso_connections.client_secret_ct",
+        "devplat_partner_sso_connections.client_secret_nonce",
+        "devplat_partner_sso_connections.token_endpoint",
+        "devplat_partner_sso_domains.verification_token",
+        "devplat_partner_sso_states.verifier_ct",
+        // ADR 0075 P6: a public platform incident's lifecycle.
+        "devplat_platform_incidents.status",
+        // ADR 0075 P4: a generated alert / notice text of a partner's own notification.
+        "devplat_portal_notifications.body",
+        // ADR 0075 go-live: the information request / reply messages on a go-live request.
+        "devplat_production_access_messages.body",
         "devplat_project_profiles.display_name",
         "devplat_project_profiles.status",
         "devplat_project_profiles.status_reason",
+        // ADR 0075 P4 request log: the opaque Platform Access id of the calling credential
+        // and the HTTP status of the answer (no credential data, no body).
+        "devplat_request_logs.credential_id",
+        "devplat_request_logs.status",
+        // ADR 0075 P6: a support ticket message (partner or staff text).
+        "devplat_support_messages.body",
         // Section 53 webhooks: attempt / delivery status classes, the subscription's own
         // lifecycle, and its signing secret stored ONLY sealed (AES-256-GCM through
         // cf_webhooks, CHECK-enforced `v2.<kid>.` format) with the sealing key's id.

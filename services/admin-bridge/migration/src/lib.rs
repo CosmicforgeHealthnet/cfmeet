@@ -10,6 +10,7 @@ pub mod m20261119_000001_admin_bridge_foundation;
 pub mod m20261121_000001_admin_operations;
 pub mod m20261122_000001_admin_privacy;
 pub mod m20261123_000001_admin_events_releases;
+pub mod m20261204_000001_admin_partner_portal_events;
 
 pub use m20261119_000001_admin_bridge_foundation::AUDIT_LOCK_KEY;
 pub use m20261123_000001_admin_events_releases::EVENTS_LOCK_KEY;
@@ -27,6 +28,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261121_000001_admin_operations::Migration),
             Box::new(m20261122_000001_admin_privacy::Migration),
             Box::new(m20261123_000001_admin_events_releases::Migration),
+            Box::new(m20261204_000001_admin_partner_portal_events::Migration),
         ]
     }
 

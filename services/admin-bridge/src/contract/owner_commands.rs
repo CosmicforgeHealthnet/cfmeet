@@ -28,6 +28,9 @@ pub enum In {
     Str(usize, usize),
     /// A string as [`In::Str`] or null.
     NullableStr(usize, usize),
+    /// Multi-line text of `min..=max` characters: no control characters other than line
+    /// breaks and tabs (e.g. a support reply the owner shows to the partner).
+    Text(usize, usize),
     /// Distinct UUIDs, at most this many.
     UuidList(usize),
     /// A JSON object the owner validates (e.g. a partial policy document).
@@ -533,6 +536,49 @@ const DP_APP: &[OutField] = &[
     o("published_version", "publishedVersion", Out::Int, true),
     o("updated_at", "updatedAt", Out::Time, false),
 ];
+// ADR 0075 (Partner Portal): partner accounts, the support desk, status and changelog.
+const DP_ACCOUNT_STATE: &[OutField] = &[
+    o("account_id", "accountId", Out::Uuid, false),
+    o("state", "state", Out::Code, false),
+];
+const DP_ACCOUNT_SIGN_OUT: &[OutField] = &[
+    o("account_id", "accountId", Out::Uuid, false),
+    o("sessions_ended", "sessionsEnded", Out::Int, false),
+];
+const DP_TICKET: &[OutField] = &[
+    o("ticket_id", "ticketId", Out::Uuid, false),
+    o("number", "number", Out::Str, false),
+    o("workspace_id", "organizationId", Out::Uuid, false),
+    o("state", "state", Out::Code, false),
+    o("priority", "priority", Out::Code, false),
+    o("category", "category", Out::Code, false),
+    o("message_id", "messageId", Out::Uuid, true),
+    o("updated_at", "updatedAt", Out::Time, false),
+];
+const DP_STATUS_INCIDENT: &[OutField] = &[
+    o("incident_id", "incidentId", Out::Uuid, false),
+    o("status", "status", Out::Code, false),
+    o("impact", "impact", Out::Code, false),
+    o("started_at", "startedAt", Out::Time, false),
+    o("resolved_at", "resolvedAt", Out::Time, true),
+    o("updated_at", "updatedAt", Out::Time, false),
+];
+const DP_CHANGELOG: &[OutField] = &[
+    o("entry_id", "entryId", Out::Uuid, false),
+    o("kind", "kind", Out::Code, false),
+    o("published_at", "publishedAt", Out::Time, false),
+];
+const ACCOUNT_STATES: &[&str] = &["SUSPENDED", "ACTIVE", "CLOSED"];
+pub const TICKET_STATES: &[&str] = &[
+    "OPEN",
+    "WAITING_ON_PARTNER",
+    "WAITING_ON_CF_MEET",
+    "RESOLVED",
+    "CLOSED",
+];
+const INCIDENT_IMPACTS: &[&str] = &["DEGRADED", "OUTAGE"];
+const INCIDENT_STATUSES: &[&str] = &["INVESTIGATING", "IDENTIFIED", "MONITORING", "RESOLVED"];
+const CHANGELOG_KINDS: &[&str] = &["FEATURE", "CHANGE", "DEPRECATION", "FIX"];
 const WORKSPACE_STATES: &[&str] = &["INVITED", "ACTIVE", "RESTRICTED", "SUSPENDED", "CLOSED"];
 const SUPPORT_TIERS: &[&str] = &["COMMUNITY", "STANDARD", "PREMIUM", "ENTERPRISE", "INTERNAL"];
 
@@ -1709,6 +1755,110 @@ pub const COMMANDS: &[OwnerCommand] = &[
         DP_SUPPORT,
         "PartnerIncidentRecordRequest",
         "PartnerSupportProfileCommandResult",
+    ),
+    // ADR 0075: partner accounts (suspending or closing ends every session at once).
+    dp(
+        "partners.account.state.change",
+        "POST /internal/v1/operator/partner-accounts/{account_id}/state",
+        Some(1),
+        Reason::Required,
+        &[b("state", "state", In::Enum(ACCOUNT_STATES), true)],
+        ACCOUNT_STATES,
+        DP_ACCOUNT_STATE,
+        "PartnerAccountStateChangeRequest",
+        "PartnerAccountStateChangeResult",
+    ),
+    dp(
+        "partners.account.sign-out",
+        "POST /internal/v1/operator/partner-accounts/{account_id}/sign-out",
+        // Ends every session; the owner answers with the account's state and version.
+        None,
+        Reason::Ledger,
+        &[],
+        ACCOUNT_STATES,
+        DP_ACCOUNT_SIGN_OUT,
+        "PartnerAccountSignOutRequest",
+        "PartnerAccountSignOutResult",
+    ),
+    // ADR 0075: the support desk (a reply waits on the partner and emails the opener; an
+    // internal note is never shown to the partner).
+    dp(
+        "partners.ticket.reply",
+        "POST /internal/v1/operator/support-tickets/{ticket_id}/reply",
+        Some(1),
+        Reason::Ledger,
+        &[
+            b("text", "body", In::Text(1, 10_000), true),
+            b("internal_note", "internalNote", In::Bool, false),
+        ],
+        TICKET_STATES,
+        DP_TICKET,
+        "PartnerTicketReplyRequest",
+        "PartnerTicketCommandResult",
+    ),
+    dp(
+        "partners.ticket.state.change",
+        "POST /internal/v1/operator/support-tickets/{ticket_id}/state",
+        Some(1),
+        Reason::Required,
+        &[b("state", "state", In::Enum(TICKET_STATES), true)],
+        TICKET_STATES,
+        DP_TICKET,
+        "PartnerTicketStateChangeRequest",
+        "PartnerTicketCommandResult",
+    ),
+    // ADR 0075: the public status page (a new incident takes the Idempotency-Key as its
+    // id) and the changelog (entries are immutable).
+    dp(
+        "partners.status-incident.record",
+        "POST /internal/v1/operator/platform-incidents",
+        None,
+        Reason::Ledger,
+        &[
+            b("title", "title", In::Str(1, 200), true),
+            b("impact", "impact", In::Enum(INCIDENT_IMPACTS), true),
+            b("status", "status", In::Enum(INCIDENT_STATUSES), false),
+            b("components", "components", In::StrList(16, 32), false),
+            b("reference", "reference", In::Str(1, 64), false),
+            b("started_at", "startedAt", In::Time, false),
+        ],
+        INCIDENT_STATUSES,
+        DP_STATUS_INCIDENT,
+        "PartnerStatusIncidentRecordRequest",
+        "PartnerStatusIncidentCommandResult",
+    ),
+    dp(
+        "partners.status-incident.update",
+        "POST /internal/v1/operator/platform-incidents/{incident_id}",
+        Some(1),
+        Reason::Ledger,
+        &[
+            b("title", "title", In::Str(1, 200), false),
+            b("impact", "impact", In::Enum(INCIDENT_IMPACTS), false),
+            b("status", "status", In::Enum(INCIDENT_STATUSES), false),
+            b("components", "components", In::StrList(16, 32), false),
+            b("reference", "reference", In::Str(1, 64), false),
+        ],
+        INCIDENT_STATUSES,
+        DP_STATUS_INCIDENT,
+        "PartnerStatusIncidentUpdateRequest",
+        "PartnerStatusIncidentCommandResult",
+    ),
+    dp(
+        "partners.changelog.publish",
+        "POST /internal/v1/operator/changelog",
+        None,
+        Reason::Ledger,
+        &[
+            b("kind", "kind", In::Enum(CHANGELOG_KINDS), true),
+            b("title", "title", In::Str(1, 200), true),
+            b("text", "body", In::Text(1, 20_000), true),
+            b("published_at", "publishedAt", In::Time, false),
+        ],
+        &["PUBLISHED"],
+        DP_CHANGELOG,
+        "PartnerChangelogPublishRequest",
+        "PartnerChangelogPublishResult",
     ),
     dp(
         "apps.app.suspend",

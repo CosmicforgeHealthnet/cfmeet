@@ -97,6 +97,8 @@ AUTH_MODES = {
     "bearer_auth": "MEETING_SESSION",
     "participant_token": "PARTICIPANT_TOKEN",
     "userSession": "DEVELOPER_SESSION",
+    # ADR 0075: the Partner Portal session (`cfps_`), forwarded like the console session.
+    "partnerSession": "DEVELOPER_SESSION",
     "userToken": "USER_TOKEN",
     "oauthAccessToken": "OAUTH_ACCESS_TOKEN",
 }

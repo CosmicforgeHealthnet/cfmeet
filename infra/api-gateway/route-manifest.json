@@ -6,7 +6,7 @@
     "INTERNAL_SERVICE": 69,
     "OPERATOR_ADMIN": 48,
     "PROVIDER_CALLBACK": 4,
-    "PUBLIC_CUSTOMER": 576,
+    "PUBLIC_CUSTOMER": 628,
     "PUBLIC_INFRASTRUCTURE": 17
   },
   "routes": [
@@ -3022,6 +3022,19 @@
       "requiredScope": "calls.write"
     },
     {
+      "id": "developer-platform.listChangelog",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/changelog",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/changelog",
+      "auth": [
+        "ANONYMOUS"
+      ],
+      "forwardHeaders": []
+    },
+    {
       "id": "developer-platform.listCommercialPlans",
       "domain": "developer-platform",
       "method": "GET",
@@ -5216,6 +5229,19 @@
       "requiredScope": "usage.read"
     },
     {
+      "id": "developer-platform.listErrorGroups",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/environments/{environmentId}/error-groups",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/environments/{environmentId}/error-groups",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
       "id": "developer-platform.getEnvironmentLimits",
       "domain": "developer-platform",
       "method": "GET",
@@ -5277,6 +5303,32 @@
       "protocol": "REST",
       "upstream": "cfmeet.developer-platform",
       "upstreamPath": "/v1/environments/{environmentId}/push-credentials/{credentialRef}/verify",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.listRequestLogs",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/environments/{environmentId}/request-logs",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/environments/{environmentId}/request-logs",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.getRequestLog",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/environments/{environmentId}/request-logs/{requestId}",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/environments/{environmentId}/request-logs/{requestId}",
       "auth": [
         "DEVELOPER_SESSION"
       ],
@@ -5565,6 +5617,19 @@
       "protocol": "REST",
       "upstream": "cfmeet.developer-platform",
       "upstreamPath": "/v1/environments/{environmentId}/webhooks",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.getWebhookHealth",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/environments/{environmentId}/webhooks/health",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/environments/{environmentId}/webhooks/health",
       "auth": [
         "DEVELOPER_SESSION"
       ],
@@ -7910,6 +7975,45 @@
       "requiredScope": "audit.read"
     },
     {
+      "id": "developer-platform.getAlertRules",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/organizations/{organizationId}/alert-rules",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/alert-rules",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.putAlertRules",
+      "domain": "developer-platform",
+      "method": "PUT",
+      "pattern": "/v1/organizations/{organizationId}/alert-rules",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/alert-rules",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.listAlerts",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/organizations/{organizationId}/alerts",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/alerts",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
       "id": "developer-platform.putBillingAccount",
       "domain": "developer-platform",
       "method": "PUT",
@@ -8005,6 +8109,19 @@
       "forwardHeaders": []
     },
     {
+      "id": "developer-platform.resendInvitation",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/organizations/{organizationId}/invitations/{invitationId}/resend",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/invitations/{invitationId}/resend",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
       "id": "developer-platform.revokeInvitation",
       "domain": "developer-platform",
       "method": "POST",
@@ -8053,6 +8170,32 @@
       "protocol": "REST",
       "upstream": "cfmeet.developer-platform",
       "upstreamPath": "/v1/organizations/{organizationId}/members/{memberId}",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.getOnboarding",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/organizations/{organizationId}/onboarding",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/onboarding",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.getPartnerOverview",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/organizations/{organizationId}/overview",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/overview",
       "auth": [
         "DEVELOPER_SESSION"
       ],
@@ -8115,6 +8258,110 @@
       "requiredScope": "projects.manage"
     },
     {
+      "id": "developer-platform.getSecurityPolicy",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/organizations/{organizationId}/security-policy",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/security-policy",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.putSecurityPolicy",
+      "domain": "developer-platform",
+      "method": "PUT",
+      "pattern": "/v1/organizations/{organizationId}/security-policy",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/security-policy",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.getOrganizationSso",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/organizations/{organizationId}/sso",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/sso",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.putOrganizationSso",
+      "domain": "developer-platform",
+      "method": "PUT",
+      "pattern": "/v1/organizations/{organizationId}/sso",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/sso",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.listSsoDomains",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/organizations/{organizationId}/sso/domains",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/sso/domains",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.createSsoDomain",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/organizations/{organizationId}/sso/domains",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/sso/domains",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.deleteSsoDomain",
+      "domain": "developer-platform",
+      "method": "DELETE",
+      "pattern": "/v1/organizations/{organizationId}/sso/domains/{domain}",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/sso/domains/{domain}",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.verifySsoDomain",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/organizations/{organizationId}/sso/domains/{domain}/verify",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/sso/domains/{domain}/verify",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
       "id": "developer-platform.getSupportProfile",
       "domain": "developer-platform",
       "method": "GET",
@@ -8143,6 +8390,358 @@
       ],
       "forwardHeaders": [],
       "requiredScope": "organizations.manage"
+    },
+    {
+      "id": "developer-platform.listSupportTickets",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/organizations/{organizationId}/support-tickets",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/support-tickets",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.createSupportTicket",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/organizations/{organizationId}/support-tickets",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/support-tickets",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.getEndpointUsage",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/organizations/{organizationId}/usage/endpoints",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/usage/endpoints",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.getUsageSeries",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/organizations/{organizationId}/usage/series",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/organizations/{organizationId}/usage/series",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.getPartnerAccount",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/partner-account",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.updatePartnerAccount",
+      "domain": "developer-platform",
+      "method": "PATCH",
+      "pattern": "/v1/partner-account",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.listPartnerInvitations",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/partner-account/invitations",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/invitations",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.acceptPartnerInvitation",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-account/invitations/{invitationId}/accept",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/invitations/{invitationId}/accept",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.declinePartnerInvitation",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-account/invitations/{invitationId}/decline",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/invitations/{invitationId}/decline",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.disablePartnerTotp",
+      "domain": "developer-platform",
+      "method": "DELETE",
+      "pattern": "/v1/partner-account/mfa/totp",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/mfa/totp",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.startPartnerTotp",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-account/mfa/totp",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/mfa/totp",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.confirmPartnerTotp",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-account/mfa/totp/confirm",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/mfa/totp/confirm",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.listPartnerNotifications",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/partner-account/notifications",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/notifications",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.markPartnerNotificationsRead",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-account/notifications/read",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/notifications/read",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.listPartnerSecurityEvents",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/partner-account/security-events",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/security-events",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.listPartnerSessions",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/partner-account/sessions",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/sessions",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.revokeOtherPartnerSessions",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-account/sessions/revoke-others",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/sessions/revoke-others",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.revokePartnerSession",
+      "domain": "developer-platform",
+      "method": "DELETE",
+      "pattern": "/v1/partner-account/sessions/{sessionId}",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-account/sessions/{sessionId}",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.partnerRequestEmailCode",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-auth/email-codes",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-auth/email-codes",
+      "auth": [
+        "ANONYMOUS"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.partnerVerifyEmailCode",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-auth/email-codes/verify",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-auth/email-codes/verify",
+      "auth": [
+        "ANONYMOUS"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.partnerVerifyMfa",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-auth/mfa/verify",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-auth/mfa/verify",
+      "auth": [
+        "ANONYMOUS"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.partnerRefreshSession",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-auth/refresh",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-auth/refresh",
+      "auth": [
+        "ANONYMOUS"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.partnerSignOut",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-auth/sign-out",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-auth/sign-out",
+      "auth": [
+        "ANONYMOUS"
+      ],
+      "forwardHeaders": [],
+      "forwardAuthorization": true
+    },
+    {
+      "id": "developer-platform.partnerSignUp",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-auth/sign-up",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-auth/sign-up",
+      "auth": [
+        "ANONYMOUS"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.partnerCompleteSso",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-auth/sso/complete",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-auth/sso/complete",
+      "auth": [
+        "ANONYMOUS"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.partnerStartSso",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/partner-auth/sso/start",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/partner-auth/sso/start",
+      "auth": [
+        "ANONYMOUS"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.getPlatformStatus",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/platform-status",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/platform-status",
+      "auth": [
+        "ANONYMOUS"
+      ],
+      "forwardHeaders": []
     },
     {
       "id": "privacy-relay.createContactAccessGrant",
@@ -8427,6 +9026,32 @@
       "requiredScope": "production_access.request"
     },
     {
+      "id": "developer-platform.respondProductionAccessRequest",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/production-access-requests/{requestId}/respond",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/production-access-requests/{requestId}/respond",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.getProductionAccessTimeline",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/production-access-requests/{requestId}/timeline",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/production-access-requests/{requestId}/timeline",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
       "id": "developer-platform.getProject",
       "domain": "developer-platform",
       "method": "GET",
@@ -8623,6 +9248,19 @@
       ],
       "forwardHeaders": [],
       "requiredScope": "production_access.request"
+    },
+    {
+      "id": "developer-platform.getProductionPrechecks",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/projects/{projectId}/production-access/prechecks",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/projects/{projectId}/production-access/prechecks",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
     },
     {
       "id": "developer-platform.resumeProject",
@@ -8827,6 +9465,45 @@
       ],
       "forwardHeaders": [],
       "requiredScope": "sms.read"
+    },
+    {
+      "id": "developer-platform.getSupportTicket",
+      "domain": "developer-platform",
+      "method": "GET",
+      "pattern": "/v1/support-tickets/{ticketId}",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/support-tickets/{ticketId}",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.closeSupportTicket",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/support-tickets/{ticketId}/close",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/support-tickets/{ticketId}/close",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
+    },
+    {
+      "id": "developer-platform.postSupportTicketMessage",
+      "domain": "developer-platform",
+      "method": "POST",
+      "pattern": "/v1/support-tickets/{ticketId}/messages",
+      "protocol": "REST",
+      "upstream": "cfmeet.developer-platform",
+      "upstreamPath": "/v1/support-tickets/{ticketId}/messages",
+      "auth": [
+        "DEVELOPER_SESSION"
+      ],
+      "forwardHeaders": []
     },
     {
       "id": "calling.listUsage",
@@ -11384,6 +12061,14 @@
     {
       "domain": "developer-platform",
       "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "listChangelog",
+      "method": "GET",
+      "path": "/v1/changelog",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
       "operationId": "listCommercialPlans",
       "method": "GET",
       "path": "/v1/commercial-plans",
@@ -11488,6 +12173,14 @@
     {
       "domain": "developer-platform",
       "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "listErrorGroups",
+      "method": "GET",
+      "path": "/v1/environments/{environmentId}/error-groups",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
       "operationId": "getEnvironmentLimits",
       "method": "GET",
       "path": "/v1/environments/{environmentId}/limits",
@@ -11523,6 +12216,22 @@
       "operationId": "verifyPushCredential",
       "method": "POST",
       "path": "/v1/environments/{environmentId}/push-credentials/{credentialRef}/verify",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "listRequestLogs",
+      "method": "GET",
+      "path": "/v1/environments/{environmentId}/request-logs",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getRequestLog",
+      "method": "GET",
+      "path": "/v1/environments/{environmentId}/request-logs/{requestId}",
       "class": "PUBLIC_CUSTOMER"
     },
     {
@@ -11688,6 +12397,14 @@
     {
       "domain": "developer-platform",
       "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getWebhookHealth",
+      "method": "GET",
+      "path": "/v1/environments/{environmentId}/webhooks/health",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
       "operationId": "deleteEnvironmentWebhook",
       "method": "DELETE",
       "path": "/v1/environments/{environmentId}/webhooks/{webhookId}",
@@ -11816,6 +12533,30 @@
     {
       "domain": "developer-platform",
       "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getAlertRules",
+      "method": "GET",
+      "path": "/v1/organizations/{organizationId}/alert-rules",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "putAlertRules",
+      "method": "PUT",
+      "path": "/v1/organizations/{organizationId}/alert-rules",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "listAlerts",
+      "method": "GET",
+      "path": "/v1/organizations/{organizationId}/alerts",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
       "operationId": "putBillingAccount",
       "method": "PUT",
       "path": "/v1/organizations/{organizationId}/billing-account",
@@ -11872,6 +12613,14 @@
     {
       "domain": "developer-platform",
       "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "resendInvitation",
+      "method": "POST",
+      "path": "/v1/organizations/{organizationId}/invitations/{invitationId}/resend",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
       "operationId": "revokeInvitation",
       "method": "POST",
       "path": "/v1/organizations/{organizationId}/invitations/{invitationId}/revoke",
@@ -11899,6 +12648,22 @@
       "operationId": "changeMemberRole",
       "method": "PATCH",
       "path": "/v1/organizations/{organizationId}/members/{memberId}",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getOnboarding",
+      "method": "GET",
+      "path": "/v1/organizations/{organizationId}/onboarding",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getPartnerOverview",
+      "method": "GET",
+      "path": "/v1/organizations/{organizationId}/overview",
       "class": "PUBLIC_CUSTOMER"
     },
     {
@@ -11936,6 +12701,70 @@
     {
       "domain": "developer-platform",
       "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getSecurityPolicy",
+      "method": "GET",
+      "path": "/v1/organizations/{organizationId}/security-policy",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "putSecurityPolicy",
+      "method": "PUT",
+      "path": "/v1/organizations/{organizationId}/security-policy",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getOrganizationSso",
+      "method": "GET",
+      "path": "/v1/organizations/{organizationId}/sso",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "putOrganizationSso",
+      "method": "PUT",
+      "path": "/v1/organizations/{organizationId}/sso",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "listSsoDomains",
+      "method": "GET",
+      "path": "/v1/organizations/{organizationId}/sso/domains",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "createSsoDomain",
+      "method": "POST",
+      "path": "/v1/organizations/{organizationId}/sso/domains",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "deleteSsoDomain",
+      "method": "DELETE",
+      "path": "/v1/organizations/{organizationId}/sso/domains/{domain}",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "verifySsoDomain",
+      "method": "POST",
+      "path": "/v1/organizations/{organizationId}/sso/domains/{domain}/verify",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
       "operationId": "getSupportProfile",
       "method": "GET",
       "path": "/v1/organizations/{organizationId}/support-profile",
@@ -11947,6 +12776,222 @@
       "operationId": "putSupportProfile",
       "method": "PUT",
       "path": "/v1/organizations/{organizationId}/support-profile",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "listSupportTickets",
+      "method": "GET",
+      "path": "/v1/organizations/{organizationId}/support-tickets",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "createSupportTicket",
+      "method": "POST",
+      "path": "/v1/organizations/{organizationId}/support-tickets",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getEndpointUsage",
+      "method": "GET",
+      "path": "/v1/organizations/{organizationId}/usage/endpoints",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getUsageSeries",
+      "method": "GET",
+      "path": "/v1/organizations/{organizationId}/usage/series",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getPartnerAccount",
+      "method": "GET",
+      "path": "/v1/partner-account",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "updatePartnerAccount",
+      "method": "PATCH",
+      "path": "/v1/partner-account",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "listPartnerInvitations",
+      "method": "GET",
+      "path": "/v1/partner-account/invitations",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "acceptPartnerInvitation",
+      "method": "POST",
+      "path": "/v1/partner-account/invitations/{invitationId}/accept",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "declinePartnerInvitation",
+      "method": "POST",
+      "path": "/v1/partner-account/invitations/{invitationId}/decline",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "disablePartnerTotp",
+      "method": "DELETE",
+      "path": "/v1/partner-account/mfa/totp",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "startPartnerTotp",
+      "method": "POST",
+      "path": "/v1/partner-account/mfa/totp",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "confirmPartnerTotp",
+      "method": "POST",
+      "path": "/v1/partner-account/mfa/totp/confirm",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "listPartnerNotifications",
+      "method": "GET",
+      "path": "/v1/partner-account/notifications",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "markPartnerNotificationsRead",
+      "method": "POST",
+      "path": "/v1/partner-account/notifications/read",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "listPartnerSecurityEvents",
+      "method": "GET",
+      "path": "/v1/partner-account/security-events",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "listPartnerSessions",
+      "method": "GET",
+      "path": "/v1/partner-account/sessions",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "revokeOtherPartnerSessions",
+      "method": "POST",
+      "path": "/v1/partner-account/sessions/revoke-others",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "revokePartnerSession",
+      "method": "DELETE",
+      "path": "/v1/partner-account/sessions/{sessionId}",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "partnerRequestEmailCode",
+      "method": "POST",
+      "path": "/v1/partner-auth/email-codes",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "partnerVerifyEmailCode",
+      "method": "POST",
+      "path": "/v1/partner-auth/email-codes/verify",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "partnerVerifyMfa",
+      "method": "POST",
+      "path": "/v1/partner-auth/mfa/verify",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "partnerRefreshSession",
+      "method": "POST",
+      "path": "/v1/partner-auth/refresh",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "partnerSignOut",
+      "method": "POST",
+      "path": "/v1/partner-auth/sign-out",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "partnerSignUp",
+      "method": "POST",
+      "path": "/v1/partner-auth/sign-up",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "partnerCompleteSso",
+      "method": "POST",
+      "path": "/v1/partner-auth/sso/complete",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "partnerStartSso",
+      "method": "POST",
+      "path": "/v1/partner-auth/sso/start",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getPlatformStatus",
+      "method": "GET",
+      "path": "/v1/platform-status",
       "class": "PUBLIC_CUSTOMER"
     },
     {
@@ -11971,6 +13016,22 @@
       "operationId": "cancelProductionAccessRequest",
       "method": "POST",
       "path": "/v1/production-access-requests/{requestId}/cancel",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "respondProductionAccessRequest",
+      "method": "POST",
+      "path": "/v1/production-access-requests/{requestId}/respond",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getProductionAccessTimeline",
+      "method": "GET",
+      "path": "/v1/production-access-requests/{requestId}/timeline",
       "class": "PUBLIC_CUSTOMER"
     },
     {
@@ -12088,6 +13149,14 @@
     {
       "domain": "developer-platform",
       "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getProductionPrechecks",
+      "method": "GET",
+      "path": "/v1/projects/{projectId}/production-access/prechecks",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
       "operationId": "resumeProject",
       "method": "POST",
       "path": "/v1/projects/{projectId}/resume",
@@ -12131,6 +13200,30 @@
       "operationId": "listScopeRegistry",
       "method": "GET",
       "path": "/v1/scopes",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "getSupportTicket",
+      "method": "GET",
+      "path": "/v1/support-tickets/{ticketId}",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "closeSupportTicket",
+      "method": "POST",
+      "path": "/v1/support-tickets/{ticketId}/close",
+      "class": "PUBLIC_CUSTOMER"
+    },
+    {
+      "domain": "developer-platform",
+      "contract": "cfmeet.developer-platform.http-api",
+      "operationId": "postSupportTicketMessage",
+      "method": "POST",
+      "path": "/v1/support-tickets/{ticketId}/messages",
       "class": "PUBLIC_CUSTOMER"
     },
     {

@@ -335,13 +335,14 @@ async fn record_created(
     let member_id = Uuid::new_v4();
     txn.execute(stmt(
         "INSERT INTO devplat_workspace_members \
-             (id, tenant_id, user_id, role, status, joined_via, created_at, updated_at) \
-         VALUES ($1, $2, $3, 'OWNER', 'ACTIVE', 'CREATOR', $4, $4)",
+             (id, tenant_id, user_id, role, status, joined_via, identity_kind, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'OWNER', 'ACTIVE', 'CREATOR', $5, $4, $4)",
         vec![
             member_id.into(),
             tenant_id.into(),
             human.user_id.into(),
             now.into(),
+            human.kind.as_str().into(),
         ],
     ))
     .await?;

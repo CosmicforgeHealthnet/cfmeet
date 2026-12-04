@@ -555,6 +555,12 @@ pub enum InternalPermission {
     /// price versions): ids, states and versions only, never personal content.
     #[serde(rename = "hq-bridge-events.publish")]
     HqBridgeEventsPublish,
+    /// Developer Platform (ADR 0075, Partner Portal): record the API Gateway's request-log
+    /// batches (route template, operation, status, latency, credential id, SDK header,
+    /// error code; never a body, a raw path, a query string or an address). API Gateway
+    /// only.
+    #[serde(rename = "developer-request-log.ingest")]
+    DeveloperRequestLogIngest,
 }
 
 /// Registry entry: which service receives the permission and who may be granted it.
@@ -1512,6 +1518,14 @@ pub const REGISTRY: &[PermissionDefinition] = &[
         sensitive: false,
         description: "Post owner events to the admin bridge's private event listener (verification cases, abuse reports, partner workspaces, app reviews, incidents, price versions); ids, states and versions only, never personal content",
     },
+    PermissionDefinition {
+        permission: InternalPermission::DeveloperRequestLogIngest,
+        name: "developer-request-log.ingest",
+        receiver: services::DEVELOPER_PLATFORM,
+        grantable_to: &[services::API_GATEWAY],
+        sensitive: false,
+        description: "Record the API Gateway's per-request log batches for the Partner Portal request log (route template, operation, status, latency, credential id, SDK header, error code; never a body, a raw path, a query string or an address); API Gateway only",
+    },
 ];
 
 /// Values that must never be used as an ordinary permission.
@@ -1645,6 +1659,7 @@ impl InternalPermission {
         InternalPermission::PricingAdminister,
         InternalPermission::NotificationsAdminister,
         InternalPermission::HqBridgeEventsPublish,
+        InternalPermission::DeveloperRequestLogIngest,
     ];
 
     pub fn definition(&self) -> &'static PermissionDefinition {
@@ -2066,6 +2081,8 @@ mod tests {
                 "developer-usage.record",
                 "platform-user-token.verify",
                 "platform-environment-origins.read",
+                // ADR 0075: request-log batches for the Partner Portal.
+                "developer-request-log.ingest",
             ]
         );
         assert!(received(services::API_GATEWAY).is_empty());
@@ -2103,6 +2120,8 @@ mod tests {
                 "developer-platform.administer",
                 // ADR 0068: HQ pricing and plans (admin bridge only).
                 "pricing.administer",
+                // ADR 0075: the API Gateway's request-log batches.
+                "developer-request-log.ingest",
             ]
         );
         assert_eq!(

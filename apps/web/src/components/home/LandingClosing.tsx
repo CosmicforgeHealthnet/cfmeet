@@ -129,7 +129,9 @@ export function LandingCta() {
   );
 }
 
-const footerLinks = [
+type FooterLink = { label: string; href: string; external?: boolean };
+
+const footerLinks: { title: string; links: FooterLink[] }[] = [
   {
     title: "Product",
     links: [
@@ -151,7 +153,7 @@ const footerLinks = [
     title: "More",
     links: [
       { label: "Organizations", href: "#organizations" },
-      { label: "Developers", href: "/developers" },
+      { label: "Partners", href: "https://console.cfmeet.com", external: true },
     ],
   },
 ];
@@ -174,9 +176,15 @@ export function LandingFooter() {
               <ul className="mt-4 space-y-3">
                 {col.links.map((l) => (
                   <li key={l.label}>
-                    <Link href={l.href} className="text-sm text-muted-foreground transition-colors hover:text-foreground">
-                      {l.label}
-                    </Link>
+                    {l.external ? (
+                      <a href={l.href} rel="noopener" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                        {l.label}
+                      </a>
+                    ) : (
+                      <Link href={l.href} className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                        {l.label}
+                      </Link>
+                    )}
                   </li>
                 ))}
               </ul>

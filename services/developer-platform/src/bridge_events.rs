@@ -1,7 +1,7 @@
 //! ADR 0068 A7 — owner events to the HQ admin bridge (`POST /internal/v1/hq-bridge/events`
 //! on the bridge's private events listener; contract `cfmeet.admin-events.v1`).
 //!
-//! The Developer Platform publishes five types (`event-adapters.v1.json`):
+//! The Developer Platform publishes six types (`event-adapters.v1.json`):
 //!
 //! | Type | Subject kind | Subject id | State | Version |
 //! |---|---|---|---|---|
@@ -10,6 +10,10 @@
 //! | `app.review.changed.v1` | `app` | the app id | the app status | the app row version |
 //! | `pricing.version.changed.v1` | `price_version` | the price version id | the version state | the version row version |
 //! | `incident.changed.v1` | `incident` | the incident record id | `RECORDED` | 1 (records are immutable) |
+//! | `partner.ticket.changed.v1` (ADR 0075 P6) | `support_ticket` | the ticket id | the ticket state | the ticket row version |
+//!
+//! `partner.ticket.changed.v1` also keeps its declared fields (ticket id, tenant id, state,
+//! priority, category, version; no text) in the outbox row's `fields` ([`declared_fields`]).
 //!
 //! Body (closed): `{event_id, type, subject: {kind, id}, state, version, occurred_at}` — ids,
 //! states, versions and times only, never personal data.
@@ -47,6 +51,12 @@ pub const PARTNER_WORKSPACE_CHANGED: &str = "partner.workspace.changed.v1";
 pub const APP_REVIEW_CHANGED: &str = "app.review.changed.v1";
 pub const PRICING_VERSION_CHANGED: &str = "pricing.version.changed.v1";
 pub const INCIDENT_CHANGED: &str = "incident.changed.v1";
+/// ADR 0075 P6: a partner support ticket changed (declared fields: ticket id, tenant id,
+/// state, priority, category, version; never the subject or any message text).
+pub const PARTNER_TICKET_CHANGED: &str = "partner.ticket.changed.v1";
+
+/// ADR 0075: a Partner Portal account's state changed (suspended / restored / closed).
+pub const PARTNER_ACCOUNT_CHANGED: &str = "partner.account.changed.v1";
 
 /// The bridge's owner event route (on its private events listener).
 pub const EVENTS_PATH: &str = "/internal/v1/hq-bridge/events";
@@ -88,6 +98,10 @@ pub enum Source {
     PriceVersion(Uuid),
     /// A recorded workspace incident (immutable: version 1).
     Incident(Uuid),
+    /// ADR 0075 P6: a partner support ticket (`devplat_support_tickets`).
+    SupportTicket(Uuid),
+    /// ADR 0075: a Partner Portal account (`devplat_partner_accounts`).
+    PartnerAccount(Uuid),
 }
 
 /// One owner event.
@@ -244,6 +258,42 @@ pub async fn events_of<C: ConnectionTrait>(
             version: 1,
             occurred_at: now,
         }),
+        Source::SupportTicket(id) => {
+            if let Some((state, version, at)) = row(
+                db,
+                "SELECT state, version, updated_at FROM devplat_support_tickets WHERE id = $1",
+                id,
+            )
+            .await?
+            {
+                out.push(OwnerEvent {
+                    event_type: PARTNER_TICKET_CHANGED,
+                    subject_kind: "support_ticket",
+                    subject_id: id.to_string(),
+                    state,
+                    version,
+                    occurred_at: at,
+                });
+            }
+        }
+        Source::PartnerAccount(id) => {
+            if let Some((state, version, at)) = row(
+                db,
+                "SELECT status, version, updated_at FROM devplat_partner_accounts WHERE id = $1",
+                id,
+            )
+            .await?
+            {
+                out.push(OwnerEvent {
+                    event_type: PARTNER_ACCOUNT_CHANGED,
+                    subject_kind: "partner_account",
+                    subject_id: id.to_string(),
+                    state,
+                    version,
+                    occurred_at: at,
+                });
+            }
+        }
     }
     // Never a future time beyond the bridge's skew allowance, never a malformed state.
     out.retain(|e| state_ok(&e.state) && e.version >= 1);
@@ -264,10 +314,11 @@ pub async fn record<C: ConnectionTrait>(
         return Ok(());
     }
     let now = Utc::now();
+    let fields = declared_fields(db, source).await?;
     for e in events_of(db, source, now).await? {
         db.execute(stmt(
             "INSERT INTO devplat_bridge_events (id, event_type, subject_kind, subject_id, state, subject_version, \
-               occurred_at, created_at, next_attempt_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) \
+               occurred_at, created_at, next_attempt_at, fields) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9) \
              ON CONFLICT (event_type, subject_id, subject_version) DO NOTHING",
             vec![
                 Uuid::new_v4().into(),
@@ -278,11 +329,42 @@ pub async fn record<C: ConnectionTrait>(
                 e.version.into(),
                 e.occurred_at.into(),
                 now.into(),
+                fields.clone().into(),
             ],
         ))
         .await?;
     }
     Ok(())
+}
+
+/// The declared fields of an event (ids and closed codes only, never text), kept with
+/// the outbox row (`fields`). The bridge's closed body (`cfmeet.admin-events.v1`) has no
+/// member for them yet, so the publisher still posts the six-member body; `None` for the
+/// types that declare nothing beyond it.
+pub async fn declared_fields<C: ConnectionTrait>(
+    db: &C,
+    source: Source,
+) -> Result<Option<Value>, DbErr> {
+    let Source::SupportTicket(id) = source else {
+        return Ok(None);
+    };
+    let row = db
+        .query_one(stmt(
+            "SELECT tenant_id, state, priority, category, version FROM devplat_support_tickets WHERE id = $1",
+            vec![id.into()],
+        ))
+        .await?;
+    row.map(|r| {
+        Ok::<_, DbErr>(json!({
+            "ticket_id": id,
+            "tenant_id": r.try_get::<Uuid>("", "tenant_id")?,
+            "state": r.try_get::<String>("", "state")?,
+            "priority": r.try_get::<String>("", "priority")?,
+            "category": r.try_get::<String>("", "category")?,
+            "version": r.try_get::<i64>("", "version")?,
+        }))
+    })
+    .transpose()
 }
 
 /// [`record`] for every price version of `book_id` written at `at` (a supersession or a

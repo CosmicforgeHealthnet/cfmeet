@@ -7,7 +7,7 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { ORGANIZATION_CALLING_CAPABILITY } from "@/components/calling/OrganizationCallingAdmin";
 import { cn } from "@/lib/utils";
 
-/** Call settings pages. History lives on the Calls page itself; webhooks live in the developer console. */
+/** Call settings pages. History lives on the Calls page itself. */
 export const CALL_SETTINGS_LINKS: [string, string][] = [
   ["Devices", "/calling/devices"],
   ["Forwarding & voicemail", "/calling/settings"],

@@ -37,6 +37,13 @@
 //! | `DEVELOPER_PLATFORM_APP_REVIEWERS` | no | comma-separated operator names allowed to review / approve / reject / publish apps (empty: no decision possible) |
 //! | `DEVELOPER_PLATFORM_OAUTH_ISSUER`, `DEVELOPER_PLATFORM_OAUTH_AUTHORIZATION_ENDPOINT` | no | https URLs advertised by `/v1/oauth/metadata` (defaults `https://api.cfmeet.com`, `https://cfmeet.com/oauth/authorize`) |
 //! | `CF_NOTIFICATIONS_SEALING_KEY` | no | the Notification Service's public HPKE key `<kid>:<base64url>` that push secrets are sealed to on receipt, and (ADR 0068 A4, with `CF_NOTIFICATIONS_BASE_URL`) the owner-delivered secrets of admin bridge commands (the first-party workspace owner invitation, sent only to the invited address) |
+//! | `DEVELOPER_PLATFORM_DECISIONS_VIA_HQ_ONLY` | no | feature flag (default `false`, ADR 0075): go-live (production access) and app review are decided only through HQ's verification flow (admin bridge, two-person); operator-console decisions answer 422 `POLICY_VIOLATION`, and the production-access workflow no longer needs `DEVELOPER_PLATFORM_PRODUCTION_REVIEWERS` |
+//! | `DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED` | no | feature flag (default `false`, ADR 0075): CF Meet Partner Portal accounts — `/v1/partner-auth/*` (anonymous: email codes, sign-up, refresh, sign-out) and `/v1/partner-account*`, and `cfps_` console sessions verified here; off, 404 and `cfps_` refused |
+//! | `DEVELOPER_PLATFORM_PARTNER_PEPPER_FILE` / `DEVELOPER_PLATFORM_PARTNER_PEPPER` | with partner accounts | ≥ 32 bytes (file, or base64url inline) keying every partner email and sign-in code digest |
+//! | `DEVELOPER_PLATFORM_PARTNER_PORTAL_URL` | no | ADR 0075 P5: the Partner Portal's origin (https, default `https://console.cfmeet.com`); partner single sign-on redirects to `{url}/sso/callback` (register it as the redirect URI at the identity provider) |
+//! | `DEVELOPER_PLATFORM_INSIGHTS_ENABLED` | no | feature flag (default `false`, ADR 0075 P4): the Partner Portal dashboard data — `POST /internal/v1/gateway/request-logs` (API Gateway, `developer-request-log.ingest`), onboarding, overview, usage series / endpoints, request logs, error groups, webhook health, alert rules / alerts and `/v1/partner-account/notifications*` — and the worker's request-log purge (30 days), alert evaluation (every 5 minutes) and weekly digest (Monday 08:00 UTC); off, the routes are 404 and the jobs do nothing. Alert / digest emails also need partner accounts, `CF_NOTIFICATIONS_BASE_URL` and `CF_NOTIFICATIONS_SEALING_KEY` |
+//! | `DEVELOPER_PLATFORM_SUPPORT_TICKETS_ENABLED` | no | feature flag (default `false`, ADR 0075 P6): partner support tickets — `/v1/organizations/{id}/support-tickets`, `/v1/support-tickets/{id}` (+ `/messages`, `/close`) and the operator / admin bridge `/internal/v1/operator/support-tickets*` (list, read, reply, state); off, 404. Reply emails (`developer-platform.partner.ticket.replied`) also need partner accounts, `CF_NOTIFICATIONS_BASE_URL` and `CF_NOTIFICATIONS_SEALING_KEY` |
+//! | `DEVELOPER_PLATFORM_PLATFORM_STATUS_ENABLED` | no | feature flag (default `false`, ADR 0075 P6): the anonymous `GET /v1/platform-status` and `GET /v1/changelog` (`Cache-Control: public, max-age=60`) and the operator / admin bridge `/internal/v1/operator/platform-incidents*` and `/internal/v1/operator/changelog`; off, 404 |
 //! | `DEVELOPER_PLATFORM_CREATION_CAPS_ENABLED` | no | feature flag (default `false`): enforce the workspace / project creation caps below (409 `LIMIT_EXCEEDED`) |
 //! | `DEVELOPER_PLATFORM_MAX_WORKSPACES_PER_OWNER` | no | workspaces (not CLOSED) a CF Meet account may OWN (0 = unlimited, max 1000, default 3) |
 //! | `DEVELOPER_PLATFORM_MAX_PROJECTS_PER_WORKSPACE` | no | projects (not ARCHIVED) per workspace (0 = unlimited, max 10000, default 10) |
@@ -95,6 +102,11 @@ pub struct FeatureFlags {
     /// `CAPABILITY_UNAVAILABLE`; reads and operator decisions (review, suspension) stay
     /// available so an operator can always act on existing requests.
     pub production_access_workflow: bool,
+    /// ADR 0075 (`DEVELOPER_PLATFORM_DECISIONS_VIA_HQ_ONLY`): go-live and app review are
+    /// decided ONLY through HQ's verification flow (the admin bridge, two-person); the
+    /// named-reviewer lists and operator-console decisions are retired. With it on, the
+    /// production-access workflow no longer needs a named reviewer.
+    pub hq_decisions_only: bool,
 }
 
 /// ADR 0062 / 0063 "Build" features of the Developer Console, each default-off (kept out
@@ -278,6 +290,17 @@ pub struct DeveloperPlatformConfig {
     pub build: BuildFeatures,
     /// `CF_NOTIFICATIONS_SEALING_KEY` (push credentials are sealed to it).
     pub notifications_sealing_key: Option<cf_notification_client::SealingKey>,
+    /// ADR 0075: the partner pepper when `DEVELOPER_PLATFORM_PARTNER_ACCOUNTS_ENABLED` (None: off).
+    pub partner_pepper: Option<std::sync::Arc<Vec<u8>>>,
+    /// ADR 0075 P4 `DEVELOPER_PLATFORM_INSIGHTS_ENABLED` (default off): request-log
+    /// ingestion, dashboard reads, alerts, portal notifications and the weekly digest.
+    pub insights_enabled: bool,
+    /// ADR 0075 P6: support tickets (`DEVELOPER_PLATFORM_SUPPORT_TICKETS_ENABLED`) and
+    /// platform status / changelog (`DEVELOPER_PLATFORM_PLATFORM_STATUS_ENABLED`), off by default.
+    pub support_desk: crate::support_desk::SupportDesk,
+    /// ADR 0075 P5 `DEVELOPER_PLATFORM_PARTNER_PORTAL_URL`: the Partner Portal origin (SSO
+    /// redirect `{url}/sso/callback`).
+    pub partner_portal_url: String,
 }
 
 /// The per-event routes to the Notification Service (requested in configuration).
@@ -350,6 +373,7 @@ impl fmt::Debug for DeveloperPlatformConfig {
                 "notifications_sealing_key",
                 &self.notifications_sealing_key.as_ref().map(|k| k.kid()),
             )
+            .field("partner_accounts", &self.partner_pepper.is_some())
             .field(
                 "reference_reconciliation_interval",
                 &self.reference_reconciliation_interval,
@@ -497,6 +521,7 @@ impl DeveloperPlatformConfig {
                 &get,
                 "DEVELOPER_PLATFORM_PRODUCTION_ACCESS_WORKFLOW_ENABLED",
             )?,
+            hq_decisions_only: flag(&get, "DEVELOPER_PLATFORM_DECISIONS_VIA_HQ_ONLY")?,
         };
         let production_reviewers: Vec<String> = get("DEVELOPER_PLATFORM_PRODUCTION_REVIEWERS")
             .unwrap_or_default()
@@ -532,8 +557,9 @@ impl DeveloperPlatformConfig {
         // Customer submissions are only accepted while someone can decide them: without a
         // named reviewer the workflow stays off (submit / cancel / activate answer 503
         // `CAPABILITY_UNAVAILABLE`) and everything else starts normally.
-        let production_access_withheld =
-            flags.production_access_workflow && production_reviewers.is_empty();
+        let production_access_withheld = flags.production_access_workflow
+            && production_reviewers.is_empty()
+            && !flags.hq_decisions_only;
         if production_access_withheld {
             flags.production_access_workflow = false;
         }
@@ -573,6 +599,7 @@ impl DeveloperPlatformConfig {
         let notification_routes = notification_routes(&get)?;
         let build = build_features(&get)?;
         let notifications_sealing_key = notifications_sealing_key(&get)?;
+        let partner_pepper = crate::partner::from_env(&get)?;
         let reference_reconciliation_interval = match bounded(
             &get,
             "DEVELOPER_PLATFORM_REFERENCE_RECONCILIATION_INTERVAL_SECS",
@@ -616,12 +643,39 @@ impl DeveloperPlatformConfig {
             notification_routes,
             build,
             notifications_sealing_key,
+            partner_pepper,
+            insights_enabled: flag(&get, "DEVELOPER_PLATFORM_INSIGHTS_ENABLED")?,
+            support_desk: crate::support_desk::from_env(&get)?,
+            partner_portal_url: partner_portal_url(&get)?,
         })
     }
 
     pub fn database_url(&self) -> &str {
         self.database_url.expose_secret()
     }
+}
+
+pub const PARTNER_PORTAL_URL_VAR: &str = "DEVELOPER_PLATFORM_PARTNER_PORTAL_URL";
+pub const DEFAULT_PARTNER_PORTAL_URL: &str = "https://console.cfmeet.com";
+
+/// ADR 0075 P5: the Partner Portal origin (`https://…`, no path, query or trailing slash).
+pub fn partner_portal_url(get: &impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
+    let Some(raw) = get(PARTNER_PORTAL_URL_VAR) else {
+        return Ok(DEFAULT_PARTNER_PORTAL_URL.to_string());
+    };
+    let v = raw.trim().trim_end_matches('/');
+    let host = v.strip_prefix("https://").unwrap_or("");
+    if host.is_empty()
+        || v.len() > 200
+        || host.contains(['/', '?', '#', '@'])
+        || host.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err(ConfigError::invalid(
+            PARTNER_PORTAL_URL_VAR,
+            "must be an https origin",
+        ));
+    }
+    Ok(v.to_string())
 }
 
 #[cfg(test)]

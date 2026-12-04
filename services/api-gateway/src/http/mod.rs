@@ -9,7 +9,8 @@
 //!
 //! Cross-cutting: request / correlation ids on every response, header count / size and
 //! URI length limits, and CORS for the configured exact origins and (ADR 0062, flag
-//! `API_GATEWAY_ENVIRONMENT_ORIGINS_ENABLED`) partner websites on device routes. There is no
+//! `API_GATEWAY_ENVIRONMENT_ORIGINS_ENABLED`) partner websites on device routes, and (ADR
+//! 0069) the Partner Portal origins on the `developer-platform` family. There is no
 //! `/internal` surface, no provider callback and no operator route.
 
 pub mod error;
@@ -30,11 +31,12 @@ use serde_json::{json, Value};
 use self::error::{ApiError, ErrorCode};
 use crate::{
     context::{scoped, RequestContext},
+    routing::{Lookup, DEVELOPER_PLATFORM_DOMAIN},
     state::AppState,
 };
 
 pub const CORS_ALLOWED_HEADERS: &str =
-    "authorization, content-type, accept, idempotency-key, if-match, if-none-match, cf-acting-principal, x-participant-token, x-client-kind";
+    "authorization, content-type, accept, idempotency-key, if-match, if-none-match, cf-acting-principal, x-participant-token, x-client-kind, x-cf-sdk";
 pub const CORS_EXPOSED_HEADERS: &str = "x-request-id, x-correlation-id, retry-after, idempotent-replayed, etag, location, x-cf-quota-limit-minute, x-cf-quota-remaining-minute, x-cf-quota-reset, x-cf-quota-limit-day, x-cf-quota-window, x-cf-quota-level";
 
 pub fn app(state: AppState) -> Router {
@@ -90,7 +92,11 @@ async fn limits(State(state): State<AppState>, request: Request, next: Next) -> 
 ///   the origin is registered for some ACTIVE environment; otherwise `403`;
 /// * a partner actual response carries `Access-Control-Allow-Origin` only when the origin
 ///   is registered for the environment of the request's device token
-///   ([`ingress::PartnerEnvironment`], set by the ingress for device modes only).
+///   ([`ingress::PartnerEnvironment`], set by the ingress for device modes only);
+/// * ADR 0075: a Partner Portal origin (`API_GATEWAY_PARTNER_PORTAL_ORIGINS`, default
+///   `https://console.cfmeet.com`) is answered only for routes of the `developer-platform`
+///   family (preflight: those methods of the path, otherwise `403`; actual response:
+///   `Access-Control-Allow-Origin` only when the request matched such a route).
 async fn cors(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let origin = request
         .headers()
@@ -101,7 +107,10 @@ async fn cors(State(state): State<AppState>, request: Request, next: Next) -> Re
         return next.run(request).await;
     };
     let allowed = state.cors_allowed_origins.contains(&origin);
-    let partner = (!allowed).then(|| state.origin_index()).flatten();
+    let portal = !allowed && state.partner_portal_origins.contains(&origin);
+    let partner = (!allowed && !portal)
+        .then(|| state.origin_index())
+        .flatten();
     let preflight = request.method() == Method::OPTIONS
         && request
             .headers()
@@ -127,6 +136,14 @@ async fn cors(State(state): State<AppState>, request: Request, next: Next) -> Re
                     ApiError::Code(ErrorCode::NotFound).into_response(),
                     &context,
                 );
+            }
+            methods
+        } else if portal {
+            let methods = state
+                .routes
+                .domain_methods(&path, DEVELOPER_PLATFORM_DOMAIN);
+            if methods.is_empty() {
+                return refuse();
             }
             methods
         } else {
@@ -167,6 +184,11 @@ async fn cors(State(state): State<AppState>, request: Request, next: Next) -> Re
         h.insert(header::VARY, HeaderValue::from_static("origin"));
         return ingress::with_ids(r, &context);
     }
+    let portal_allowed = portal
+        && matches!(
+            state.routes.lookup(request.method(), request.uri().path()),
+            Lookup::Matched(m) if m.definition.domain == DEVELOPER_PLATFORM_DOMAIN
+        );
     let mut response = next.run(request).await;
     let partner_allowed = partner.is_some_and(|index| {
         response
@@ -174,7 +196,7 @@ async fn cors(State(state): State<AppState>, request: Request, next: Next) -> Re
             .get::<ingress::PartnerEnvironment>()
             .is_some_and(|env| index.allows(&origin, env.0))
     });
-    if allowed || partner_allowed {
+    if allowed || partner_allowed || portal_allowed {
         let h = response.headers_mut();
         if let Ok(v) = HeaderValue::from_str(&origin) {
             h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v);
@@ -184,7 +206,7 @@ async fn cors(State(state): State<AppState>, request: Request, next: Next) -> Re
             HeaderValue::from_static(CORS_EXPOSED_HEADERS),
         );
         h.append(header::VARY, HeaderValue::from_static("origin"));
-    } else if partner.is_some() {
+    } else if partner.is_some() || portal {
         // The answer depends on the origin (shared caches must not reuse it).
         response
             .headers_mut()
@@ -264,6 +286,7 @@ async fn ready(State(state): State<AppState>) -> impl IntoResponse {
             "quotas": state.quota.as_ref().map(|q| q.mode()).unwrap_or("not_enforced"),
             "centralWebhooks": state.controls.central_webhooks,
             "centralUsage": state.controls.central_usage,
+            "partnerAccounts": state.controls.partner_accounts,
             "disabledFamilies": state.controls.disabled_domains.iter().collect::<Vec<_>>(),
             "upstreams": upstreams,
     });
@@ -272,6 +295,15 @@ async fn ready(State(state): State<AppState>) -> impl IntoResponse {
         body["userTokens"] = match &state.user_tokens {
             None => json!("not_configured"),
             Some(v) => json!({ "usableKeys": v.usable_keys() }),
+        };
+    }
+    // ADR 0075 (informational; never affects readiness).
+    if state.flags.request_logs {
+        body["requestLogs"] = match state.request_log_buffer() {
+            None => json!("not_configured"),
+            Some(b) => {
+                json!({ "buffered": b.buffered(), "dropped": b.dropped(), "sent": b.sent() })
+            }
         };
     }
     if state.flags.environment_origins {

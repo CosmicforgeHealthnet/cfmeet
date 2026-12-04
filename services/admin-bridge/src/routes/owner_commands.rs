@@ -47,6 +47,14 @@ fn valid(kind: In, v: &Value) -> bool {
             (min..=max).contains(&n) && !s.chars().any(char::is_control)
         }),
         In::NullableStr(min, max) => v.is_null() || valid(In::Str(min, max), v),
+        In::Text(min, max) => v.as_str().is_some_and(|s| {
+            let n = s.chars().count();
+            (min..=max).contains(&n)
+                && !s.trim().is_empty()
+                && !s
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        }),
         In::UuidList(max) => v.as_array().is_some_and(|a| {
             a.len() <= max
                 && a.iter().all(|x| valid(In::Uuid, x))

@@ -45,7 +45,7 @@ error_codes! {
     InternalPermissionDenied = "INTERNAL_PERMISSION_DENIED" => FORBIDDEN, "The caller is not permitted to perform this operation.";
     DelegatedContextRequired = "DELEGATED_CONTEXT_REQUIRED" => FORBIDDEN, "The operation requires a signed delegated platform context.";
     DelegatedContextInvalid = "DELEGATED_CONTEXT_INVALID" => FORBIDDEN, "The identity authority did not confirm the delegated platform context.";
-    AuthenticationRequired = "AUTHENTICATION_REQUIRED" => UNAUTHORIZED, "A verified CF Meet session or an API credential is required.";
+    AuthenticationRequired = "AUTHENTICATION_REQUIRED" => UNAUTHORIZED, "A Partner Portal session or an API credential is required.";
     PermissionDenied = "PERMISSION_DENIED" => FORBIDDEN, "Your workspace role does not permit this operation.";
     InsufficientScope = "INSUFFICIENT_SCOPE" => FORBIDDEN, "The credential lacks the required scope.";
     OrganizationRestricted = "ORGANIZATION_RESTRICTED" => FORBIDDEN, "The organization is restricted; this operation is disabled.";
@@ -70,7 +70,21 @@ error_codes! {
     RateLimited = "RATE_LIMITED" => TOO_MANY_REQUESTS, "Too many requests; retry later.";
     CapabilityUnavailable = "CAPABILITY_UNAVAILABLE" => SERVICE_UNAVAILABLE, "The capability is not available in this deployment.";
     ServiceUnavailable = "SERVICE_UNAVAILABLE" => SERVICE_UNAVAILABLE, "The service is temporarily unavailable.";
+    CodeInvalid = "CODE_INVALID" => UNAUTHORIZED, "The code is not correct.";
+    CodeExpired = "CODE_EXPIRED" => GONE, "The code expired or was already used; request a new one.";
+    AccountSuspended = "ACCOUNT_SUSPENDED" => FORBIDDEN, "This Partner Portal account is suspended or closed.";
+    SignUpTokenExpired = "SIGN_UP_TOKEN_EXPIRED" => GONE, "The sign-up expired; verify your email again.";
+    AccountExists = "ACCOUNT_EXISTS" => CONFLICT, "A Partner Portal account already exists for this email; sign in.";
+    SessionExpired = "SESSION_EXPIRED" => UNAUTHORIZED, "The session expired; sign in again.";
     InternalError = "INTERNAL_ERROR" => INTERNAL_SERVER_ERROR, "An internal error occurred.";
+    SsoNotConfigured = "SSO_NOT_CONFIGURED" => NOT_FOUND, "Single sign-on is not set up for this email domain.";
+    SsoFailed = "SSO_FAILED" => UNAUTHORIZED, "Single sign-on did not complete; start again.";
+    SsoRequired = "SSO_REQUIRED" => FORBIDDEN, "This workspace requires signing in with single sign-on.";
+    MfaSetupRequired = "MFA_SETUP_REQUIRED" => FORBIDDEN, "This workspace requires two-step sign-in; set up an authenticator app.";
+    IpNotAllowed = "IP_NOT_ALLOWED" => FORBIDDEN, "This workspace does not allow access from your network.";
+    DomainClaimed = "DOMAIN_CLAIMED" => CONFLICT, "The domain is already verified by another workspace.";
+    DomainVerificationFailed = "DOMAIN_VERIFICATION_FAILED" => UNPROCESSABLE_ENTITY, "The verification file was not found or does not match.";
+    SsoDiscoveryFailed = "SSO_DISCOVERY_FAILED" => UNPROCESSABLE_ENTITY, "The identity provider's OpenID configuration could not be read.";
 }
 
 /// An error of a Developer Platform route.

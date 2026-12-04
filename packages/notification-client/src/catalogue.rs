@@ -1,4 +1,4 @@
-//! The closed event catalogue (Document 4 §5.2): 51 inbound types (30 core, the optional
+//! The closed event catalogue (Document 4 §5.2): 59 inbound types (30 core, the optional
 //! `operator.alert.fired` approved under D-15, since contract 1.2.0 the three
 //! passwordless account codes #32–#34 of PR #97, since 1.3.0 the four account notices
 //! #35–#38: welcome, new sign-in, email-in-use and email-changed, since 1.4.0 the
@@ -7,8 +7,10 @@
 //! organization export notice #42, since 1.8.0 the Messaging event notices #43–#45:
 //! invited, cancelled and reminder, since 1.9.0 the Messaging status notices #46–#47:
 //! mentioned and shared, since 1.10.0 the Messaging community notices #48–#50: invited,
-//! join requested and request approved, and since 1.11.0 the Messaging channel notice #51:
-//! post published) and the control event
+//! join requested and request approved, since 1.11.0 the Messaging channel notice #51:
+//! post published, and since 1.12.0 the Partner Portal notices #52–#59 of the Developer
+//! Platform: sign-in code, invitation, new sign-in, welcome, alert, weekly digest, support
+//! reply and go-live decision) and the control event
 //! `notifications.cancel`. It mirrors `x-cfmeet-catalogue` in the contract
 //! `packages/contracts/notifications/events/v1.schema.json`; `tests/contract.rs` fails if
 //! the two ever differ.
@@ -329,6 +331,23 @@ pub const STEP_UP_PURPOSES: &[&str] = &["DEACTIVATE_ACCOUNT", "CHANGE_EMAIL"];
 /// address and, for a self-service change, the undo token) or to the new one (`NEW`).
 pub const EMAIL_CHANGED_SIDES: &[&str] = &["OLD", "NEW"];
 
+/// The closed `role` values of `developer-platform.partner.invitation.email-requested`
+/// (the Developer Platform workspace roles, contract `cfmeet.developer-platform.control`
+/// `Role`).
+pub const PARTNER_ROLES: &[&str] = &["OWNER", "ADMIN", "DEVELOPER", "ANALYST", "BILLING"];
+
+/// The closed `kind` values of `developer-platform.partner.alert.fired` (the Partner
+/// Portal alert rule kinds).
+pub const PARTNER_ALERT_KINDS: &[&str] = &[
+    "ERROR_RATE",
+    "USAGE_PERCENT_OF_LIMIT",
+    "WEBHOOK_FAILURES",
+    "KEY_EXPIRING",
+];
+
+/// The closed `decision` values of `developer-platform.partner.go-live.decided`.
+pub const PARTNER_GO_LIVE_DECISIONS: &[&str] = &["APPROVED", "REJECTED", "SUSPENDED", "NEEDS_INFO"];
+
 /// One catalogue entry.
 #[derive(Debug, Clone, Copy)]
 pub struct EventSpec {
@@ -438,7 +457,7 @@ const MESSAGING_STATUS: &[&str] = &["statusId"];
 const MESSAGING_COMMUNITY: &[&str] = &["communityId"];
 const MESSAGING_CHANNEL: &[&str] = &["channelId", "postId"];
 
-/// The catalogue, in contract order (#1–#51, then the control event).
+/// The catalogue, in contract order (#1–#59, then the control event).
 pub const CATALOGUE: &[EventSpec] = &[
     EventSpec {
         optional_data: &["role"],
@@ -1078,6 +1097,134 @@ pub const CATALOGUE: &[EventSpec] = &[
             "GROUP_MESSAGES",
             "CHANNEL",
             MESSAGING_CHANNEL,
+        )
+    },
+    // ADR 0075 Partner Portal (contract 1.12.0): the Developer Platform's emails to partner
+    // accounts. A partner account is not a CF Meet account: each names exactly one email
+    // principal (keyed by the challenge, invitation, session, account, alert + recipient,
+    // account + week, message, or request + decision) with its address sealed; data is ids,
+    // closed enums, times and counts only, never a name, an address or a message text.
+    // The sign-in code may be for an address with no partner account yet: like #32 it is
+    // CRITICAL (its own lane, never behind a STANDARD backlog) and names no subject.
+    EventSpec {
+        sealed: &[Code, Address],
+        recipient: Some(RecipientKind::EmailPrincipal),
+        ..e(
+            52,
+            "developer-platform.partner.sign-in-code.requested",
+            DEV,
+            Critical,
+            "SECURITY",
+            "PARTNER_ACCOUNT",
+            &["challengeId", "ttlMinutes"],
+        )
+    },
+    // The invitation to a partner workspace: its one-time token is sealed and rebuilt into
+    // the Partner Portal's accept link (fragment only); the subject is the invitation.
+    EventSpec {
+        sealed: &[Token, Address],
+        recipient: Some(RecipientKind::EmailPrincipal),
+        closed_data: &[("role", PARTNER_ROLES)],
+        ..e(
+            53,
+            "developer-platform.partner.invitation.email-requested",
+            DEV,
+            Normal,
+            "DEVELOPER_UPDATES",
+            "ORGANIZATION_INVITATION",
+            &["expiresAt", "invitationId", "organizationId", "role"],
+        )
+    },
+    // A sign-in from a new device: a security notice; the client label is sealed.
+    EventSpec {
+        sealed: &[Address],
+        sealed_optional: &[RequestClient],
+        recipient: Some(RecipientKind::EmailPrincipal),
+        ..e(
+            54,
+            "developer-platform.partner.new-sign-in",
+            DEV,
+            Normal,
+            "SECURITY",
+            "PARTNER_ACCOUNT",
+            &["sessionId", "signedInAt"],
+        )
+    },
+    EventSpec {
+        sealed: &[Address],
+        recipient: Some(RecipientKind::EmailPrincipal),
+        ..e(
+            55,
+            "developer-platform.partner.welcome",
+            DEV,
+            Normal,
+            "DEVELOPER_UPDATES",
+            "PARTNER_ACCOUNT",
+            &["accountId"],
+        )
+    },
+    EventSpec {
+        sealed: &[Address],
+        recipient: Some(RecipientKind::EmailPrincipal),
+        optional_data: &["environmentId", "threshold"],
+        closed_data: &[("kind", PARTNER_ALERT_KINDS)],
+        ..e(
+            56,
+            "developer-platform.partner.alert.fired",
+            DEV,
+            Normal,
+            "DEVELOPER_UPDATES",
+            "PARTNER_ALERT",
+            &["alertId", "firedAt", "kind", "organizationId"],
+        )
+    },
+    EventSpec {
+        sealed: &[Address],
+        recipient: Some(RecipientKind::EmailPrincipal),
+        ..e(
+            57,
+            "developer-platform.partner.weekly-digest",
+            DEV,
+            Normal,
+            "DEVELOPER_UPDATES",
+            "PARTNER_ACCOUNT",
+            &[
+                "accountId",
+                "credentialsExpiringSoon",
+                "errors",
+                "requests",
+                "weekStart",
+                "workspaces",
+            ],
+        )
+    },
+    // A support reply: never the message text (the portal shows it after sign-in).
+    EventSpec {
+        sealed: &[Address],
+        recipient: Some(RecipientKind::EmailPrincipal),
+        ..e(
+            58,
+            "developer-platform.partner.ticket.replied",
+            DEV,
+            Normal,
+            "DEVELOPER_UPDATES",
+            "SUPPORT_TICKET",
+            &["messageId", "ticketId"],
+        )
+    },
+    EventSpec {
+        sealed: &[Address],
+        recipient: Some(RecipientKind::EmailPrincipal),
+        optional_data: &["reason"],
+        closed_data: &[("decision", PARTNER_GO_LIVE_DECISIONS)],
+        ..e(
+            59,
+            "developer-platform.partner.go-live.decided",
+            DEV,
+            Normal,
+            "DEVELOPER_UPDATES",
+            "PRODUCTION_ACCESS_REQUEST",
+            &["decision", "projectId", "requestId"],
         )
     },
     EventSpec {

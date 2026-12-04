@@ -9,6 +9,12 @@ The only doorway from the CosmicForge central admin (HQ) into CF Meet
 `hq.projections.status`); every other capability is refused (`CAPABILITY_DISABLED`)
 until its phase. Not deployed by any workflow yet.
 
+**Contract 2.2.0 (ADR 0075, Partner Portal):** partner accounts (search, read, security
+events, sign-ups; masked address only), account state (R3, two people) and sign-out, the
+support desk (tickets, reply, state), status-page incidents and the changelog, and
+`verification.case.request-info`, all served from the Developer Platform behind the
+existing module and writes switches. Design: `docs/admin/cfmeet-admin-bridge.md` §17.9.
+
 ## Runtime
 
 | Piece | Where |
@@ -64,7 +70,7 @@ TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/postgres cargo tes
 | `bridge-schemas.v1.json`, `schemas/` | Closed result schemas (HQ's strict validator subset) |
 | `access-policy.v1.json` | Ceiling of the signed runtime access policy: role → permission → purposes |
 | `datasets.v1.json` | The 8 HQ datasets |
-| `event-adapters.v1.json` | The 13 owner event adapters (fields from phase A7) |
+| `event-adapters.v1.json` | The 14 owner event adapters, each with its declared fields (subject id, state, version, time, read from the `hq.events.feed` item) |
 | `fixtures/` | HMAC v2, request digest, staff assertion and approval test vectors, produced by `src/wire.rs` |
 | `signing-profile.md` | Transport, signing, assertion, approval, query shapes, purposes, roles, error codes |
 | `SHA256SUMS` | sha256 of every file above |

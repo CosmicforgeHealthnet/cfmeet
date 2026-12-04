@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "eventId": "evt_0123456789abcdef0123456789abcd52",
+  "eventType": "developer-platform.partner.sign-in-code.requested",
+  "eventVersion": 1,
+  "producer": "cfmeet.developer-platform",
+  "occurredAt": "2026-12-04T12:00:00Z",
+  "correlationId": "corr_fedcba9876543210fedcba9876543210",
+  "recipients": [
+    {
+      "ref": "meeting-email-principal:6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b"
+    }
+  ],
+  "delivery": {
+    "priority": "CRITICAL",
+    "dedupeKey": "developer-platform.partner.sign-in-code.requested:6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b",
+    "expiresAt": "2026-12-04T12:10:00Z"
+  },
+  "route": {
+    "decisionId": "0b9f6c1e-2d3a-4b5c-8d7e-6f5a4b3c2d52",
+    "routingVersion": 1,
+    "protocol": 1
+  },
+  "data": {
+    "challengeId": "6f1d2c3b-4a59-4e6f-8a7b-9c0d1e2f3a4b",
+    "ttlMinutes": 10
+  },
+  "sealed": {
+    "kid": "notif-hpke-2026-11",
+    "enc": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "ct": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+  }
+}

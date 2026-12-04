@@ -395,7 +395,8 @@ async fn a_withdrawn_request_is_read_as_cancelled_and_never_decided() {
     for bad in [
         "/internal/v1/operator/verification/cases?limit=0",
         "/internal/v1/operator/verification/cases?cursor=nope",
-        "/internal/v1/operator/verification/cases?state=OPEN",
+        "/internal/v1/operator/verification/cases?state=BOGUS",
+        "/internal/v1/operator/verification/cases?kind=APP_PUBLISH",
     ] {
         assert_eq!(
             c.bridge(bad, &[OPERATOR]).await.status,

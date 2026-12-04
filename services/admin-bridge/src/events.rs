@@ -161,7 +161,7 @@ fn producer_of(service: &str) -> Option<Owner> {
         .find(|o| crate::owners::service_id(*o).is_some_and(|id| id.as_str() == service))
 }
 
-/// True when `producer` may publish `event_type` (one of the six types, from its adapter's
+/// True when `producer` may publish `event_type` (one of the feed types, from its adapter's
 /// source service).
 pub fn accepted(producer: Owner, event_type: &str) -> bool {
     EVENT_TYPES.contains(&event_type)

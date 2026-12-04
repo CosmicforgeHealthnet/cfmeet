@@ -2,7 +2,7 @@
   "contract": "cfmeet.admin-events.v1",
   "export_schema": "cosmicforge.product-admin-event.v1",
   "max_event_bytes": 16384,
-  "status": "ACTIVE (A7): the source service posts {event_id, type, subject {kind, id}, state, version, occurred_at} to the bridge's private event listener (POST /internal/v1/hq-bridge/events, cf-service+jwt with hq-bridge-events.publish); the producer is the authenticated service; an event of a type its source does not publish here is quarantined; ids, states, versions and times only",
+  "status": "ACTIVE (A7): the source service posts {event_id, type, subject {kind, id}, state, version, occurred_at} to the bridge's private event listener (POST /internal/v1/hq-bridge/events, cf-service+jwt with hq-bridge-events.publish); the producer is the authenticated service; an event of a type its source does not publish here is quarantined; ids, states, versions and times only. fields: what HQ maps from each hq.events.feed item (source: the item member)",
   "exportable_classifications": [
     "INTERNAL",
     "OPERATIONS_MINIMIZED",
@@ -15,84 +15,392 @@
       "export_type": "verification.case.changed.v1",
       "entity_type": "verification_case",
       "classification": "OPERATIONS_MINIMIZED",
-      "fields": {}
+      "fields": {
+        "case_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "messaging",
       "export_type": "abuse.report.changed.v1",
       "entity_type": "abuse_report",
       "classification": "SAFETY_EVIDENCE",
-      "fields": {}
+      "fields": {
+        "report_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "calling",
       "export_type": "abuse.report.changed.v1",
       "entity_type": "abuse_report",
       "classification": "SAFETY_EVIDENCE",
-      "fields": {}
+      "fields": {
+        "report_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "communications",
       "export_type": "abuse.report.changed.v1",
       "entity_type": "abuse_report",
       "classification": "SAFETY_EVIDENCE",
-      "fields": {}
+      "fields": {
+        "report_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "meeting-service",
       "export_type": "abuse.report.changed.v1",
       "entity_type": "abuse_report",
       "classification": "SAFETY_EVIDENCE",
-      "fields": {}
+      "fields": {
+        "report_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "developer-platform",
       "export_type": "partner.workspace.changed.v1",
       "entity_type": "partner_workspace",
       "classification": "OPERATIONS_MINIMIZED",
-      "fields": {}
+      "fields": {
+        "workspace_id": {
+          "type": "string",
+          "format": "uuid",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "developer-platform",
       "export_type": "app.review.changed.v1",
       "entity_type": "app",
       "classification": "OPERATIONS_MINIMIZED",
-      "fields": {}
+      "fields": {
+        "app_id": {
+          "type": "string",
+          "format": "uuid",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "messaging",
       "export_type": "incident.changed.v1",
       "entity_type": "incident",
       "classification": "OPERATIONS_MINIMIZED",
-      "fields": {}
+      "fields": {
+        "incident_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "calling",
       "export_type": "incident.changed.v1",
       "entity_type": "incident",
       "classification": "OPERATIONS_MINIMIZED",
-      "fields": {}
+      "fields": {
+        "incident_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "meeting-service",
       "export_type": "incident.changed.v1",
       "entity_type": "incident",
       "classification": "OPERATIONS_MINIMIZED",
-      "fields": {}
+      "fields": {
+        "incident_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "developer-platform",
       "export_type": "incident.changed.v1",
       "entity_type": "incident",
       "classification": "OPERATIONS_MINIMIZED",
-      "fields": {}
+      "fields": {
+        "incident_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     },
     {
       "source_service": "developer-platform",
       "export_type": "pricing.version.changed.v1",
       "entity_type": "price_version",
       "classification": "FINANCIAL_SENSITIVE",
-      "fields": {}
+      "fields": {
+        "price_version_id": {
+          "type": "string",
+          "format": "uuid",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
+    },
+    {
+      "source_service": "developer-platform",
+      "export_type": "partner.account.changed.v1",
+      "entity_type": "partner_account",
+      "classification": "OPERATIONS_MINIMIZED",
+      "fields": {
+        "account_id": {
+          "type": "string",
+          "format": "uuid",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
+    },
+    {
+      "source_service": "developer-platform",
+      "export_type": "partner.ticket.changed.v1",
+      "entity_type": "support_ticket",
+      "classification": "OPERATIONS_MINIMIZED",
+      "fields": {
+        "ticket_id": {
+          "type": "string",
+          "format": "uuid",
+          "source": "subject.id"
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+          "source": "state"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "source": "version"
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time",
+          "source": "occurred_at"
+        }
+      }
     }
   ]
 }

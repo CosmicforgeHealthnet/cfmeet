@@ -66,7 +66,8 @@ pub fn catalogue() -> Vec<CatalogueEntry> {
 
 /// The public route definitions of the manifest, with the runtime controls applied
 /// (disabled families removed; customer webhook routes re-pointed when central webhooks
-/// own them).
+/// own them; the Partner Portal accounts family removed unless
+/// `API_GATEWAY_PARTNER_ACCOUNTS_ENABLED`).
 pub fn definitions(controls: &RoutingControls) -> Result<Vec<RouteDefinition>, RouteError> {
     let mut out = Vec::new();
     for r in manifest().routes {
@@ -99,6 +100,9 @@ pub fn definitions(controls: &RoutingControls) -> Result<Vec<RouteDefinition>, R
             timeout: r.timeout_ms.map(Duration::from_millis),
             forward_authorization: r.forward_authorization,
         };
+        if !controls.partner_accounts && crate::routing::is_partner_accounts_route(&d) {
+            continue;
+        }
         if (controls.central_webhooks && crate::routing::is_webhook_route(&d))
             || (controls.central_usage && crate::routing::is_usage_route(&d))
         {
@@ -188,5 +192,61 @@ mod tests {
             usage(&c),
             ["cfmeet.developer-platform", "cfmeet.developer-platform"]
         );
+    }
+
+    /// ADR 0075: the Partner Portal accounts family is routed only with
+    /// `API_GATEWAY_PARTNER_ACCOUNTS_ENABLED`; the console additions, platform status and
+    /// changelog are always routed (as DEVELOPER_SESSION / ANONYMOUS).
+    #[test]
+    fn partner_accounts_routes_follow_their_flag() {
+        use crate::routing::{is_partner_accounts_route, is_partner_auth_route, AuthMode};
+        let off = definitions(&RoutingControls::default()).unwrap();
+        assert!(!off.iter().any(is_partner_accounts_route));
+        let on = definitions(&RoutingControls {
+            partner_accounts: true,
+            ..RoutingControls::default()
+        })
+        .unwrap();
+        let auth: Vec<_> = on.iter().filter(|d| is_partner_auth_route(d)).collect();
+        assert_eq!(auth.len(), 8, "{auth:?}");
+        assert!(auth.iter().all(|d| d.auth == [AuthMode::Anonymous]));
+        let forwarding: Vec<_> = auth
+            .iter()
+            .filter(|d| d.forward_authorization)
+            .map(|d| d.pattern.as_str())
+            .collect();
+        assert_eq!(forwarding, ["/v1/partner-auth/sign-out"]);
+        let account: Vec<_> = on
+            .iter()
+            .filter(|d| is_partner_accounts_route(d) && !is_partner_auth_route(d))
+            .collect();
+        assert_eq!(account.len(), 14);
+        assert!(account
+            .iter()
+            .all(|d| d.auth == [AuthMode::DeveloperSession]));
+        for d in &on {
+            match d.pattern.as_str() {
+                "/v1/platform-status" | "/v1/changelog" => {
+                    assert_eq!(d.auth, [AuthMode::Anonymous], "{}", d.id)
+                }
+                "/v1/environments/{environmentId}/request-logs"
+                | "/v1/organizations/{organizationId}/onboarding"
+                | "/v1/organizations/{organizationId}/security-policy"
+                | "/v1/support-tickets/{ticketId}" => {
+                    assert_eq!(d.auth, [AuthMode::DeveloperSession], "{}", d.id)
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(on.len() - off.len(), 22);
+        let t = table_for(true, false, &RoutingControls::default()).unwrap();
+        assert!(matches!(
+            t.lookup(&Method::POST, "/v1/partner-auth/email-codes"),
+            crate::routing::Lookup::NoRoute
+        ));
+        assert!(matches!(
+            t.lookup(&Method::GET, "/v1/changelog"),
+            crate::routing::Lookup::Matched(_)
+        ));
     }
 }

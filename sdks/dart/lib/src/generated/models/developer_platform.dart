@@ -95,6 +95,111 @@ class ActivityList {
   Map<String, Object?> toJson() => json;
 }
 
+class Alert {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const Alert.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory Alert.create({required Uuid? environmentId, required String firedAt, required Uuid id, required AlertRuleKind kind, required String? resolvedAt, required String summary}) =>
+      Alert.fromJson(<String, Object?>{
+        'environmentId': environmentId,
+        'firedAt': firedAt,
+        'id': id,
+        'kind': kind,
+        'resolvedAt': resolvedAt,
+        'summary': summary,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  Uuid? get environmentId => json['environmentId'] as String?;
+
+  String get firedAt => json['firedAt']! as String;
+
+  Uuid get id => json['id']! as String;
+
+  AlertRuleKind get kind => json['kind']! as String;
+
+  String? get resolvedAt => json['resolvedAt'] as String?;
+
+  String get summary => json['summary']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).
+class AlertList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const AlertList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory AlertList.create({required List<Alert> items, required String? nextCursor}) =>
+      AlertList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<Alert> get items => (json['items']! as List<Object?>).map((e) => Alert.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class AlertRule {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const AlertRule.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory AlertRule.create({required bool enabled, Uuid? environmentId, required AlertRuleKind kind, required num threshold}) =>
+      AlertRule.fromJson(<String, Object?>{
+        'enabled': enabled,
+        if (environmentId != null) 'environmentId': environmentId,
+        'kind': kind,
+        'threshold': threshold,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  bool get enabled => json['enabled']! as bool;
+
+  Uuid? get environmentId => json['environmentId'] as String?;
+
+  AlertRuleKind get kind => json['kind']! as String;
+
+  num get threshold => json['threshold']! as num;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// ERROR_RATE: percent over 15 minutes; USAGE_PERCENT_OF_LIMIT: percent; WEBHOOK_FAILURES: consecutive failures; KEY_EXPIRING: days.
+///
+/// One of: ERROR_RATE, USAGE_PERCENT_OF_LIMIT, WEBHOOK_FAILURES, KEY_EXPIRING.
+typedef AlertRuleKind = String;
+
+class AlertRules {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const AlertRules.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory AlertRules.create({required List<AlertRule> rules}) =>
+      AlertRules.fromJson(<String, Object?>{
+        'rules': rules.map((e) => e.toJson()).toList(),
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<AlertRule> get rules => (json['rules']! as List<Object?>).map((e) => AlertRule.fromJson(e! as Map<String, Object?>)).toList();
+
+  Map<String, Object?> toJson() => json;
+}
+
 /// ADR 0062: an environment's allowed websites (exact origins).
 class AllowedOrigins {
   /// Wraps a decoded JSON object (unknown fields are kept).
@@ -445,6 +550,58 @@ class ChangeRoleRequest {
   int? get expectedVersion => (json['expectedVersion'] as num?)?.toInt();
 
   Role get role => json['role']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class ChangelogEntry {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const ChangelogEntry.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory ChangelogEntry.create({required String body, required Uuid id, required String kind, required String publishedAt, required String title}) =>
+      ChangelogEntry.fromJson(<String, Object?>{
+        'body': body,
+        'id': id,
+        'kind': kind,
+        'publishedAt': publishedAt,
+        'title': title,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get body => json['body']! as String;
+
+  Uuid get id => json['id']! as String;
+
+  String get kind => json['kind']! as String;
+
+  String get publishedAt => json['publishedAt']! as String;
+
+  String get title => json['title']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).
+class ChangelogList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const ChangelogList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory ChangelogList.create({required List<ChangelogEntry> items, required String? nextCursor}) =>
+      ChangelogList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<ChangelogEntry> get items => (json['items']! as List<Object?>).map((e) => ChangelogEntry.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
 
   Map<String, Object?> toJson() => json;
 }
@@ -805,6 +962,60 @@ class CreateServiceAccountRequest {
   Map<String, Object?> toJson() => json;
 }
 
+class CreateSsoDomainRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const CreateSsoDomainRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory CreateSsoDomainRequest.create({required String domain}) =>
+      CreateSsoDomainRequest.fromJson(<String, Object?>{
+        'domain': domain,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get domain => json['domain']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class CreateSupportTicketRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const CreateSupportTicketRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory CreateSupportTicketRequest.create({required String body, required SupportTicketCategory category, Uuid? environmentId, required SupportTicketPriority priority, Uuid? projectId, String? requestId, required String subject}) =>
+      CreateSupportTicketRequest.fromJson(<String, Object?>{
+        'body': body,
+        'category': category,
+        if (environmentId != null) 'environmentId': environmentId,
+        'priority': priority,
+        if (projectId != null) 'projectId': projectId,
+        if (requestId != null) 'requestId': requestId,
+        'subject': subject,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get body => json['body']! as String;
+
+  SupportTicketCategory get category => json['category']! as String;
+
+  Uuid? get environmentId => json['environmentId'] as String?;
+
+  SupportTicketPriority get priority => json['priority']! as String;
+
+  Uuid? get projectId => json['projectId'] as String?;
+
+  String? get requestId => json['requestId'] as String?;
+
+  String get subject => json['subject']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
 class CreateWebhookRequest {
   /// Wraps a decoded JSON object (unknown fields are kept).
   const CreateWebhookRequest.fromJson(this.json);
@@ -836,7 +1047,7 @@ class Credential {
   const Credential.fromJson(this.json);
 
   /// Builds the JSON object from typed values (absent optional values are omitted).
-  factory Credential.create({required String? createdAt, required CredentialEffectiveState? effectiveState, required Uuid environmentId, required EnvironmentKind? environmentKind, required String? expiresAt, required bool? expiringSoon, required Uuid id, required String? label, required String? lastAuthenticatedAt, required QuotaRestrictionValues? limits, required String? masked, required String? notBefore, required Uuid organizationId, required Uuid projectId, required String? publicId, required String? revokedAt, required Uuid? rotatedFromCredentialId, required List<String>? scopes, required Uuid? serviceAccountId, required String? status, required Uuid? supersededByCredentialId, required String? supersessionValidUntil, required String? suspendedAt, required String? updatedAt}) =>
+  factory Credential.create({required String? createdAt, required CredentialEffectiveState? effectiveState, required Uuid environmentId, required EnvironmentKind? environmentKind, required String? expiresAt, required bool? expiringSoon, required Uuid id, required String? label, required String? lastAuthenticatedAt, String? lastUsedAt, required QuotaRestrictionValues? limits, required String? masked, required String? notBefore, required Uuid organizationId, required Uuid projectId, required String? publicId, required String? revokedAt, required Uuid? rotatedFromCredentialId, required List<String>? scopes, required Uuid? serviceAccountId, required String? status, required Uuid? supersededByCredentialId, required String? supersessionValidUntil, required String? suspendedAt, bool? unused, required String? updatedAt}) =>
       Credential.fromJson(<String, Object?>{
         'createdAt': createdAt,
         'effectiveState': effectiveState,
@@ -847,6 +1058,7 @@ class Credential {
         'id': id,
         'label': label,
         'lastAuthenticatedAt': lastAuthenticatedAt,
+        if (lastUsedAt != null) 'lastUsedAt': lastUsedAt,
         'limits': limits,
         'masked': masked,
         'notBefore': notBefore,
@@ -861,6 +1073,7 @@ class Credential {
         'supersededByCredentialId': supersededByCredentialId,
         'supersessionValidUntil': supersessionValidUntil,
         'suspendedAt': suspendedAt,
+        if (unused != null) 'unused': unused,
         'updatedAt': updatedAt,
       });
 
@@ -886,6 +1099,8 @@ class Credential {
 
   /// Section 15 (PLT-008): when the credential last authenticated successfully, as recorded by Platform Access (debounced: may lag real use by up to 5 minutes); null when never seen since last-use tracking began.
   String? get lastAuthenticatedAt => json['lastAuthenticatedAt'] as String?;
+
+  String? get lastUsedAt => json['lastUsedAt'] as String?;
 
   QuotaRestrictionValues? get limits => json['limits'] == null ? null : json['limits']! as Map<String, Object?>;
 
@@ -914,6 +1129,9 @@ class Credential {
   String? get supersessionValidUntil => json['supersessionValidUntil'] as String?;
 
   String? get suspendedAt => json['suspendedAt'] as String?;
+
+  /// No use for 30 days.
+  bool? get unused => json['unused'] as bool?;
 
   String? get updatedAt => json['updatedAt'] as String?;
 
@@ -1202,6 +1420,63 @@ class EndpointHealth {
   Map<String, Object?> toJson() => json;
 }
 
+class EndpointUsage {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const EndpointUsage.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory EndpointUsage.create({required int errors, required String method, required String operation, required int? p50Ms, required int? p95Ms, required String path, required int requests}) =>
+      EndpointUsage.fromJson(<String, Object?>{
+        'errors': errors,
+        'method': method,
+        'operation': operation,
+        'p50Ms': p50Ms,
+        'p95Ms': p95Ms,
+        'path': path,
+        'requests': requests,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  int get errors => (json['errors']! as num).toInt();
+
+  String get method => json['method']! as String;
+
+  String get operation => json['operation']! as String;
+
+  int? get p50Ms => (json['p50Ms'] as num?)?.toInt();
+
+  int? get p95Ms => (json['p95Ms'] as num?)?.toInt();
+
+  String get path => json['path']! as String;
+
+  int get requests => (json['requests']! as num).toInt();
+
+  Map<String, Object?> toJson() => json;
+}
+
+class EndpointUsageList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const EndpointUsageList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory EndpointUsageList.create({required List<EndpointUsage> items, required String? nextCursor}) =>
+      EndpointUsageList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<EndpointUsage> get items => (json['items']! as List<Object?>).map((e) => EndpointUsage.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
 class EntitlementValues {
   /// Wraps a decoded JSON object (unknown fields are kept).
   const EntitlementValues.fromJson(this.json);
@@ -1471,6 +1746,63 @@ class EnvironmentList {
 /// One of: VALIDATION_ERROR, NOT_FOUND, METHOD_NOT_ALLOWED, PAYLOAD_TOO_LARGE, INTERNAL_AUTHENTICATION_FAILED, INTERNAL_PERMISSION_DENIED, DELEGATED_CONTEXT_REQUIRED, DELEGATED_CONTEXT_INVALID, AUTHENTICATION_REQUIRED, PERMISSION_DENIED, INSUFFICIENT_SCOPE, ORGANIZATION_RESTRICTED, ORGANIZATION_SUSPENDED, ORGANIZATION_CLOSED, ORGANIZATION_NOT_ACTIVE, VERSION_CONFLICT, INVALID_STATE, LAST_OWNER, …
 typedef ErrorCode = String;
 
+class ErrorGroup {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const ErrorGroup.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory ErrorGroup.create({required int count, required String? docsUrl, required String errorCode, required String? hint, required String lastSeenAt, required String operation, required int status}) =>
+      ErrorGroup.fromJson(<String, Object?>{
+        'count': count,
+        'docsUrl': docsUrl,
+        'errorCode': errorCode,
+        'hint': hint,
+        'lastSeenAt': lastSeenAt,
+        'operation': operation,
+        'status': status,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  int get count => (json['count']! as num).toInt();
+
+  String? get docsUrl => json['docsUrl'] as String?;
+
+  String get errorCode => json['errorCode']! as String;
+
+  String? get hint => json['hint'] as String?;
+
+  String get lastSeenAt => json['lastSeenAt']! as String;
+
+  String get operation => json['operation']! as String;
+
+  int get status => (json['status']! as num).toInt();
+
+  Map<String, Object?> toJson() => json;
+}
+
+class ErrorGroupList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const ErrorGroupList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory ErrorGroupList.create({required List<ErrorGroup> items, required String? nextCursor}) =>
+      ErrorGroupList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<ErrorGroup> get items => (json['items']! as List<Object?>).map((e) => ErrorGroup.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
 /// Error envelope (Cache-Control: no-store). Messages never contain an identifier, credential, token or database text.
 class ErrorModel {
   /// Wraps a decoded JSON object (unknown fields are kept).
@@ -1602,11 +1934,12 @@ class InvitationWithToken {
   const InvitationWithToken.fromJson(this.json);
 
   /// Builds the JSON object from typed values (absent optional values are omitted).
-  factory InvitationWithToken.create({required String createdAt, required String? decidedAt, required String email, required String expiresAt, required Uuid id, required Uuid organizationId, required Role role, required InvitationStatus status, required String token}) =>
+  factory InvitationWithToken.create({required String createdAt, required String? decidedAt, required String email, String? emailDelivery, required String expiresAt, required Uuid id, required Uuid organizationId, required Role role, required InvitationStatus status, required String token}) =>
       InvitationWithToken.fromJson(<String, Object?>{
         'createdAt': createdAt,
         'decidedAt': decidedAt,
         'email': email,
+        if (emailDelivery != null) 'emailDelivery': emailDelivery,
         'expiresAt': expiresAt,
         'id': id,
         'organizationId': organizationId,
@@ -1623,6 +1956,9 @@ class InvitationWithToken {
   String? get decidedAt => json['decidedAt'] as String?;
 
   String get email => json['email']! as String;
+
+  /// Partner Portal: the invitee is emailed a link to https://console.cfmeet.com/invitations/accept#token=… (UNAVAILABLE: copy the link instead).
+  String? get emailDelivery => json['emailDelivery'] as String?;
 
   String get expiresAt => json['expiresAt']! as String;
 
@@ -1692,15 +2028,20 @@ class IssuedCredential {
   Map<String, Object?> toJson() => json;
 }
 
+typedef MarkPartnerNotificationsReadRequest = Object;
+
 class Member {
   /// Wraps a decoded JSON object (unknown fields are kept).
   const Member.fromJson(this.json);
 
   /// Builds the JSON object from typed values (absent optional values are omitted).
-  factory Member.create({required String createdAt, required Uuid id, required String joinedVia, required Uuid organizationId, required Role role, required String status, required String updatedAt, required Uuid userId, required int version}) =>
+  factory Member.create({required String createdAt, String? displayName, String? email, required Uuid id, String? identityKind, required String joinedVia, required Uuid organizationId, required Role role, required String status, required String updatedAt, required Uuid userId, required int version}) =>
       Member.fromJson(<String, Object?>{
         'createdAt': createdAt,
+        if (displayName != null) 'displayName': displayName,
+        if (email != null) 'email': email,
         'id': id,
+        if (identityKind != null) 'identityKind': identityKind,
         'joinedVia': joinedVia,
         'organizationId': organizationId,
         'role': role,
@@ -1715,7 +2056,14 @@ class Member {
 
   String get createdAt => json['createdAt']! as String;
 
+  String? get displayName => json['displayName'] as String?;
+
+  String? get email => json['email'] as String?;
+
   Uuid get id => json['id']! as String;
+
+  /// ADR 0075: whether the member is a legacy CF Meet account or a Partner Portal account.
+  String? get identityKind => json['identityKind'] as String?;
 
   String get joinedVia => json['joinedVia']! as String;
 
@@ -1958,6 +2306,34 @@ class OAuthUserinfo {
   Map<String, Object?> toJson() => json;
 }
 
+/// Onboarding checklist, ticked from real events (automation 2).
+class Onboarding {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const Onboarding.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory Onboarding.create({required String? firstSuccessfulCallAt, required List<Map<String, Object?>> steps, required int? timeToFirstCallSeconds}) =>
+      Onboarding.fromJson(<String, Object?>{
+        'firstSuccessfulCallAt': firstSuccessfulCallAt,
+        'steps': steps,
+        'timeToFirstCallSeconds': timeToFirstCallSeconds,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String? get firstSuccessfulCallAt => json['firstSuccessfulCallAt'] as String?;
+
+  List<Map<String, Object?>> get steps => (json['steps']! as List<Object?>).map((e) => e! as Map<String, Object?>).toList();
+
+  int? get timeToFirstCallSeconds => (json['timeToFirstCallSeconds'] as num?)?.toInt();
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// One of: API_KEY_CREATED, FIRST_API_CALL, WEBHOOK_ADDED, USER_TOKEN_ISSUED, GO_LIVE_REQUESTED.
+typedef OnboardingStepKey = String;
+
 class Organization {
   /// Wraps a decoded JSON object (unknown fields are kept).
   const Organization.fromJson(this.json);
@@ -2057,8 +2433,798 @@ class OrganizationList {
   Map<String, Object?> toJson() => json;
 }
 
+class OrganizationSso {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const OrganizationSso.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory OrganizationSso.create({required String? clientId, required bool clientSecretConfigured, required bool enabled, required bool enforce, required String? issuer}) =>
+      OrganizationSso.fromJson(<String, Object?>{
+        'clientId': clientId,
+        'clientSecretConfigured': clientSecretConfigured,
+        'enabled': enabled,
+        'enforce': enforce,
+        'issuer': issuer,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String? get clientId => json['clientId'] as String?;
+
+  /// The client secret is write-only (sealed).
+  bool get clientSecretConfigured => json['clientSecretConfigured']! as bool;
+
+  bool get enabled => json['enabled']! as bool;
+
+  bool get enforce => json['enforce']! as bool;
+
+  String? get issuer => json['issuer'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
 /// One of: INVITED, ACTIVE, RESTRICTED, SUSPENDED, CLOSED.
 typedef OrganizationState = String;
+
+/// A partner account (the person signed in to the Partner Portal).
+class PartnerAccount {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerAccount.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerAccount.create({required String companyName, required String? country, required String createdAt, required String displayName, required String email, required Uuid id, required String? lastSignInAt, required PartnerAccountStatus status, required int version, required String? website, required bool weeklyDigest}) =>
+      PartnerAccount.fromJson(<String, Object?>{
+        'companyName': companyName,
+        'country': country,
+        'createdAt': createdAt,
+        'displayName': displayName,
+        'email': email,
+        'id': id,
+        'lastSignInAt': lastSignInAt,
+        'status': status,
+        'version': version,
+        'website': website,
+        'weeklyDigest': weeklyDigest,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get companyName => json['companyName']! as String;
+
+  String? get country => json['country'] as String?;
+
+  String get createdAt => json['createdAt']! as String;
+
+  String get displayName => json['displayName']! as String;
+
+  String get email => json['email']! as String;
+
+  Uuid get id => json['id']! as String;
+
+  String? get lastSignInAt => json['lastSignInAt'] as String?;
+
+  PartnerAccountStatus get status => json['status']! as String;
+
+  int get version => (json['version']! as num).toInt();
+
+  String? get website => json['website'] as String?;
+
+  bool get weeklyDigest => json['weeklyDigest']! as bool;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// One of: ACTIVE, SUSPENDED, CLOSED.
+typedef PartnerAccountStatus = String;
+
+/// Always returned (202) whether or not an account exists: no enumeration. Over the per-email limits the challenge can never verify and no email is sent.
+class PartnerEmailCodeChallenge {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerEmailCodeChallenge.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerEmailCodeChallenge.create({required Uuid challengeId, required int codeLength, required String expiresAt, required String resendAfter}) =>
+      PartnerEmailCodeChallenge.fromJson(<String, Object?>{
+        'challengeId': challengeId,
+        'codeLength': codeLength,
+        'expiresAt': expiresAt,
+        'resendAfter': resendAfter,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  Uuid get challengeId => json['challengeId']! as String;
+
+  int get codeLength => (json['codeLength']! as num).toInt();
+
+  String get expiresAt => json['expiresAt']! as String;
+
+  String get resendAfter => json['resendAfter']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// Partner Portal sign-in: the email to send a 6-digit code to (trimmed, lower-cased).
+class PartnerEmailCodeRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerEmailCodeRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerEmailCodeRequest.create({required String email}) =>
+      PartnerEmailCodeRequest.fromJson(<String, Object?>{
+        'email': email,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get email => json['email']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// A pending invitation addressed to the signed-in partner's verified email.
+class PartnerInvitation {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerInvitation.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerInvitation.create({required String expiresAt, required Uuid id, required String invitedAt, required Uuid organizationId, required String organizationName, required Role role}) =>
+      PartnerInvitation.fromJson(<String, Object?>{
+        'expiresAt': expiresAt,
+        'id': id,
+        'invitedAt': invitedAt,
+        'organizationId': organizationId,
+        'organizationName': organizationName,
+        'role': role,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get expiresAt => json['expiresAt']! as String;
+
+  Uuid get id => json['id']! as String;
+
+  String get invitedAt => json['invitedAt']! as String;
+
+  Uuid get organizationId => json['organizationId']! as String;
+
+  String get organizationName => json['organizationName']! as String;
+
+  Role get role => json['role']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerInvitationList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerInvitationList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerInvitationList.create({required List<PartnerInvitation> items, required String? nextCursor}) =>
+      PartnerInvitationList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<PartnerInvitation> get items => (json['items']! as List<Object?>).map((e) => PartnerInvitation.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// Two-step sign-in: finish with POST /v1/partner-auth/mfa/verify.
+class PartnerMfaRequired {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerMfaRequired.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerMfaRequired.create({required String mfaToken, required String outcome}) =>
+      PartnerMfaRequired.fromJson(<String, Object?>{
+        'mfaToken': mfaToken,
+        'outcome': outcome,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get mfaToken => json['mfaToken']! as String;
+
+  String get outcome => json['outcome']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerMfaVerifyRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerMfaVerifyRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerMfaVerifyRequest.create({required String code, required String mfaToken}) =>
+      PartnerMfaVerifyRequest.fromJson(<String, Object?>{
+        'code': code,
+        'mfaToken': mfaToken,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  /// A 6-digit authenticator code or an unused recovery code.
+  String get code => json['code']! as String;
+
+  String get mfaToken => json['mfaToken']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// An in-portal notification (alerts, decisions, invitations).
+class PartnerNotification {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerNotification.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerNotification.create({required String body, required String createdAt, required Uuid id, required String kind, required String? link, required String? readAt, required String title}) =>
+      PartnerNotification.fromJson(<String, Object?>{
+        'body': body,
+        'createdAt': createdAt,
+        'id': id,
+        'kind': kind,
+        'link': link,
+        'readAt': readAt,
+        'title': title,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get body => json['body']! as String;
+
+  String get createdAt => json['createdAt']! as String;
+
+  Uuid get id => json['id']! as String;
+
+  String get kind => json['kind']! as String;
+
+  String? get link => json['link'] as String?;
+
+  String? get readAt => json['readAt'] as String?;
+
+  String get title => json['title']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).
+class PartnerNotificationList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerNotificationList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerNotificationList.create({required List<PartnerNotification> items, required String? nextCursor}) =>
+      PartnerNotificationList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<PartnerNotification> get items => (json['items']! as List<Object?>).map((e) => PartnerNotification.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// Health tiles for the last 24 hours (each null when there is no data). Rates are fractions (0-1).
+class PartnerOverview {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerOverview.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerOverview.create({required String asOf, required int? calls, required num? errorRate, required int? p95LatencyMs, required num? webhookSuccessRate}) =>
+      PartnerOverview.fromJson(<String, Object?>{
+        'asOf': asOf,
+        'calls': calls,
+        'errorRate': errorRate,
+        'p95LatencyMs': p95LatencyMs,
+        'webhookSuccessRate': webhookSuccessRate,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get asOf => json['asOf']! as String;
+
+  int? get calls => (json['calls'] as num?)?.toInt();
+
+  num? get errorRate => json['errorRate'] as num?;
+
+  int? get p95LatencyMs => (json['p95LatencyMs'] as num?)?.toInt();
+
+  num? get webhookSuccessRate => json['webhookSuccessRate'] as num?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// Verified email without an account: finish with POST /v1/partner-auth/sign-up (token single use, 30 min).
+class PartnerProfileRequired {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerProfileRequired.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerProfileRequired.create({required String email, required String outcome, required String signUpToken, required String signUpTokenExpiresAt}) =>
+      PartnerProfileRequired.fromJson(<String, Object?>{
+        'email': email,
+        'outcome': outcome,
+        'signUpToken': signUpToken,
+        'signUpTokenExpiresAt': signUpTokenExpiresAt,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get email => json['email']! as String;
+
+  String get outcome => json['outcome']! as String;
+
+  String get signUpToken => json['signUpToken']! as String;
+
+  String get signUpTokenExpiresAt => json['signUpTokenExpiresAt']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// Ten single-use recovery codes, shown once.
+class PartnerRecoveryCodes {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerRecoveryCodes.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerRecoveryCodes.create({required List<String> recoveryCodes}) =>
+      PartnerRecoveryCodes.fromJson(<String, Object?>{
+        'recoveryCodes': recoveryCodes,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<String> get recoveryCodes => (json['recoveryCodes']! as List<Object?>).map((e) => e! as String).toList();
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerRefreshRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerRefreshRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerRefreshRequest.create({required String refreshToken}) =>
+      PartnerRefreshRequest.fromJson(<String, Object?>{
+        'refreshToken': refreshToken,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get refreshToken => json['refreshToken']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerRefreshResult {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerRefreshResult.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerRefreshResult.create({required PartnerSession session}) =>
+      PartnerRefreshResult.fromJson(<String, Object?>{
+        'session': session.toJson(),
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  PartnerSession get session => PartnerSession.fromJson(json['session']! as Map<String, Object?>);
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerSecurityEvent {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSecurityEvent.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSecurityEvent.create({required String? clientLabel, required Uuid id, required String occurredAt, required PartnerSecurityEventType type$}) =>
+      PartnerSecurityEvent.fromJson(<String, Object?>{
+        'clientLabel': clientLabel,
+        'id': id,
+        'occurredAt': occurredAt,
+        'type': type$,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String? get clientLabel => json['clientLabel'] as String?;
+
+  Uuid get id => json['id']! as String;
+
+  String get occurredAt => json['occurredAt']! as String;
+
+  PartnerSecurityEventType get type$ => json['type']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).
+class PartnerSecurityEventList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSecurityEventList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSecurityEventList.create({required List<PartnerSecurityEvent> items, required String? nextCursor}) =>
+      PartnerSecurityEventList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<PartnerSecurityEvent> get items => (json['items']! as List<Object?>).map((e) => PartnerSecurityEvent.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// One of: SIGNED_IN, SIGNED_OUT, SESSION_REVOKED, NEW_DEVICE, PROFILE_UPDATED, SIGNED_OUT_BY_HQ, SUSPENDED, RESTORED, SSO_SIGNED_IN, MFA_ENABLED, MFA_DISABLED.
+typedef PartnerSecurityEventType = String;
+
+/// A Partner Portal session: `cfps_` access token (15 min) and `cfpr_` refresh token (rotated on every use, 30 days). Stored as SHA-256 digests only.
+class PartnerSession {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSession.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSession.create({required String accessToken, required String accessTokenExpiresAt, required String refreshToken, required String refreshTokenExpiresAt, required Uuid sessionId}) =>
+      PartnerSession.fromJson(<String, Object?>{
+        'accessToken': accessToken,
+        'accessTokenExpiresAt': accessTokenExpiresAt,
+        'refreshToken': refreshToken,
+        'refreshTokenExpiresAt': refreshTokenExpiresAt,
+        'sessionId': sessionId,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get accessToken => json['accessToken']! as String;
+
+  String get accessTokenExpiresAt => json['accessTokenExpiresAt']! as String;
+
+  String get refreshToken => json['refreshToken']! as String;
+
+  String get refreshTokenExpiresAt => json['refreshTokenExpiresAt']! as String;
+
+  Uuid get sessionId => json['sessionId']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerSessionInfo {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSessionInfo.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSessionInfo.create({required String clientLabel, required String createdAt, required bool current, required String expiresAt, required Uuid id, required String lastUsedAt}) =>
+      PartnerSessionInfo.fromJson(<String, Object?>{
+        'clientLabel': clientLabel,
+        'createdAt': createdAt,
+        'current': current,
+        'expiresAt': expiresAt,
+        'id': id,
+        'lastUsedAt': lastUsedAt,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  /// Derived from the user agent ("Chrome on macOS"), never the raw header.
+  String get clientLabel => json['clientLabel']! as String;
+
+  String get createdAt => json['createdAt']! as String;
+
+  bool get current => json['current']! as bool;
+
+  String get expiresAt => json['expiresAt']! as String;
+
+  Uuid get id => json['id']! as String;
+
+  String get lastUsedAt => json['lastUsedAt']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerSessionList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSessionList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSessionList.create({required List<PartnerSessionInfo> items, required String? nextCursor}) =>
+      PartnerSessionList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<PartnerSessionInfo> get items => (json['items']! as List<Object?>).map((e) => PartnerSessionInfo.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+typedef PartnerSignInResult = Object;
+
+class PartnerSignUpRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSignUpRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSignUpRequest.create({required bool acceptTerms, required String companyName, String? country, required String displayName, required String signUpToken, String? useCase, String? website}) =>
+      PartnerSignUpRequest.fromJson(<String, Object?>{
+        'acceptTerms': acceptTerms,
+        'companyName': companyName,
+        if (country != null) 'country': country,
+        'displayName': displayName,
+        'signUpToken': signUpToken,
+        if (useCase != null) 'useCase': useCase,
+        if (website != null) 'website': website,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  bool get acceptTerms => json['acceptTerms']! as bool;
+
+  String get companyName => json['companyName']! as String;
+
+  /// ISO 3166-1 alpha-2.
+  String? get country => json['country'] as String?;
+
+  String get displayName => json['displayName']! as String;
+
+  String get signUpToken => json['signUpToken']! as String;
+
+  String? get useCase => json['useCase'] as String?;
+
+  String? get website => json['website'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerSignUpResult {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSignUpResult.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSignUpResult.create({required PartnerAccount account, required PartnerSession session, required Map<String, Object?> starter}) =>
+      PartnerSignUpResult.fromJson(<String, Object?>{
+        'account': account.toJson(),
+        'session': session.toJson(),
+        'starter': starter,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  PartnerAccount get account => PartnerAccount.fromJson(json['account']! as Map<String, Object?>);
+
+  PartnerSession get session => PartnerSession.fromJson(json['session']! as Map<String, Object?>);
+
+  /// Sign-up provisioning (automation 1): workspace, "My first project", a SANDBOX environment, a service account and a SANDBOX key. PARTIAL: Platform Access was unreachable; the worker finishes provisioning (ids are null until created) and the partner creates the key.
+  Map<String, Object?> get starter => json['starter']! as Map<String, Object?>;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerSignedIn {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSignedIn.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSignedIn.create({required PartnerAccount account, required String outcome, required PartnerSession session}) =>
+      PartnerSignedIn.fromJson(<String, Object?>{
+        'account': account.toJson(),
+        'outcome': outcome,
+        'session': session.toJson(),
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  PartnerAccount get account => PartnerAccount.fromJson(json['account']! as Map<String, Object?>);
+
+  String get outcome => json['outcome']! as String;
+
+  PartnerSession get session => PartnerSession.fromJson(json['session']! as Map<String, Object?>);
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerSsoCompleteRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSsoCompleteRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSsoCompleteRequest.create({required String code, required String state}) =>
+      PartnerSsoCompleteRequest.fromJson(<String, Object?>{
+        'code': code,
+        'state': state,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get code => json['code']! as String;
+
+  String get state => json['state']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerSsoStartRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSsoStartRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSsoStartRequest.create({required String email}) =>
+      PartnerSsoStartRequest.fromJson(<String, Object?>{
+        'email': email,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get email => json['email']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerSsoStartResult {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerSsoStartResult.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerSsoStartResult.create({required String authorizationUrl}) =>
+      PartnerSsoStartResult.fromJson(<String, Object?>{
+        'authorizationUrl': authorizationUrl,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get authorizationUrl => json['authorizationUrl']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerStarterCredential {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerStarterCredential.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerStarterCredential.create({required Uuid id, required String prefix, required String secret}) =>
+      PartnerStarterCredential.fromJson(<String, Object?>{
+        'id': id,
+        'prefix': prefix,
+        'secret': secret,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  Uuid get id => json['id']! as String;
+
+  String get prefix => json['prefix']! as String;
+
+  /// Shown exactly once (this response).
+  String get secret => json['secret']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerTotpCodeRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerTotpCodeRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerTotpCodeRequest.create({required String code}) =>
+      PartnerTotpCodeRequest.fromJson(<String, Object?>{
+        'code': code,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get code => json['code']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerTotpDisableRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerTotpDisableRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerTotpDisableRequest.create({required String code}) =>
+      PartnerTotpDisableRequest.fromJson(<String, Object?>{
+        'code': code,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  /// A 6-digit authenticator code or an unused recovery code.
+  String get code => json['code']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerTotpEnrollment {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerTotpEnrollment.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerTotpEnrollment.create({required String otpauthUrl, required String secret}) =>
+      PartnerTotpEnrollment.fromJson(<String, Object?>{
+        'otpauthUrl': otpauthUrl,
+        'secret': secret,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get otpauthUrl => json['otpauthUrl']! as String;
+
+  /// Base32 TOTP secret (shown once; confirm to enable).
+  String get secret => json['secret']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PartnerVerifyCodeRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PartnerVerifyCodeRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PartnerVerifyCodeRequest.create({required Uuid challengeId, required String code}) =>
+      PartnerVerifyCodeRequest.fromJson(<String, Object?>{
+        'challengeId': challengeId,
+        'code': code,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  Uuid get challengeId => json['challengeId']! as String;
+
+  String get code => json['code']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
 
 class PlanAssignment {
   /// Wraps a decoded JSON object (unknown fields are kept).
@@ -2132,6 +3298,78 @@ class PlanAssignmentList {
   List<PlanAssignment> get items => (json['items']! as List<Object?>).map((e) => PlanAssignment.fromJson(e! as Map<String, Object?>)).toList();
 
   String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PlatformIncident {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PlatformIncident.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PlatformIncident.create({required List<String> components, required Uuid id, required String? resolvedAt, required String startedAt, required String status, required String title}) =>
+      PlatformIncident.fromJson(<String, Object?>{
+        'components': components,
+        'id': id,
+        'resolvedAt': resolvedAt,
+        'startedAt': startedAt,
+        'status': status,
+        'title': title,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<String> get components => (json['components']! as List<Object?>).map((e) => e! as String).toList();
+
+  Uuid get id => json['id']! as String;
+
+  String? get resolvedAt => json['resolvedAt'] as String?;
+
+  String get startedAt => json['startedAt']! as String;
+
+  String get status => json['status']! as String;
+
+  String get title => json['title']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PlatformStatus {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PlatformStatus.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PlatformStatus.create({required List<PlatformIncident> incidents, required String status}) =>
+      PlatformStatus.fromJson(<String, Object?>{
+        'incidents': incidents.map((e) => e.toJson()).toList(),
+        'status': status,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<PlatformIncident> get incidents => (json['incidents']! as List<Object?>).map((e) => PlatformIncident.fromJson(e! as Map<String, Object?>)).toList();
+
+  String get status => json['status']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class PostSupportTicketMessageRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PostSupportTicketMessageRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PostSupportTicketMessageRequest.create({required String body}) =>
+      PostSupportTicketMessageRequest.fromJson(<String, Object?>{
+        'body': body,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get body => json['body']! as String;
 
   Map<String, Object?> toJson() => json;
 }
@@ -2257,10 +3495,54 @@ class ProductionAccessStatus {
   Map<String, Object?> toJson() => json;
 }
 
+/// Partner-visible history: staff identities are never shown; only messages meant for the partner.
+class ProductionAccessTimeline {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const ProductionAccessTimeline.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory ProductionAccessTimeline.create({required List<Map<String, Object?>> items, required String? nextCursor}) =>
+      ProductionAccessTimeline.fromJson(<String, Object?>{
+        'items': items,
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<Map<String, Object?>> get items => (json['items']! as List<Object?>).map((e) => e! as Map<String, Object?>).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
 /// One of: PLATFORM_CONTROL, MEETINGS, MESSAGING, APP_CALLING, PUBLIC_NETWORK_CALLING, PRIVACY_RELAY, NUMBERS, SMS, END_USERS, PUSH.
 typedef ProductionCapability = String;
 
-/// One of: PRODUCTION_REQUESTED, UNDER_REVIEW, APPROVED, REJECTED, CANCELLED, LIVE, SUSPENDED.
+/// One of: WEBHOOK_HTTPS_REACHABLE, ALLOWED_WEBSITES_SET, SUPPORT_CONTACT_SET, ERROR_RATE_OK, SANDBOX_TRAFFIC_SEEN.
+typedef ProductionPrecheckKey = String;
+
+/// A recommendation only: go-live is decided by HQ verification.
+class ProductionPrechecks {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const ProductionPrechecks.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory ProductionPrechecks.create({required List<Map<String, Object?>> checks}) =>
+      ProductionPrechecks.fromJson(<String, Object?>{
+        'checks': checks,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<Map<String, Object?>> get checks => (json['checks']! as List<Object?>).map((e) => e! as Map<String, Object?>).toList();
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// One of: PRODUCTION_REQUESTED, UNDER_REVIEW, NEEDS_INFO, APPROVED, REJECTED, CANCELLED, LIVE, SUSPENDED.
 typedef ProductionRequestState = String;
 
 class Project {
@@ -2590,6 +3872,37 @@ class PutCredentialPolicyRequest {
   Map<String, Object?> toJson() => json;
 }
 
+class PutOrganizationSsoRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const PutOrganizationSsoRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory PutOrganizationSsoRequest.create({required String clientId, String? clientSecret, required bool enabled, required bool enforce, required String issuer}) =>
+      PutOrganizationSsoRequest.fromJson(<String, Object?>{
+        'clientId': clientId,
+        if (clientSecret != null) 'clientSecret': clientSecret,
+        'enabled': enabled,
+        'enforce': enforce,
+        'issuer': issuer,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get clientId => json['clientId']! as String;
+
+  /// Write-only; sealed. Omit to keep the stored secret.
+  String? get clientSecret => json['clientSecret'] as String?;
+
+  bool get enabled => json['enabled']! as bool;
+
+  bool get enforce => json['enforce']! as bool;
+
+  String get issuer => json['issuer']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
 class PutSupportContactsRequest {
   /// Wraps a decoded JSON object (unknown fields are kept).
   const PutSupportContactsRequest.fromJson(this.json);
@@ -2663,6 +3976,116 @@ typedef QuotaRestrictionValues = Map<String, Object?>;
 
 /// Server-generated identifier of one request / one service hop.
 typedef RequestId = String;
+
+class RequestLogDetail {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const RequestLogDetail.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory RequestLogDetail.create({required RequestLogEntry entry, required List<Map<String, Object?>> webhookDeliveries}) =>
+      RequestLogDetail.fromJson(<String, Object?>{
+        'entry': entry.toJson(),
+        'webhookDeliveries': webhookDeliveries,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  RequestLogEntry get entry => RequestLogEntry.fromJson(json['entry']! as Map<String, Object?>);
+
+  List<Map<String, Object?>> get webhookDeliveries => (json['webhookDeliveries']! as List<Object?>).map((e) => e! as Map<String, Object?>).toList();
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// One API request as the API Gateway saw it: no bodies, no query strings, no addresses; kept 30 days.
+class RequestLogEntry {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const RequestLogEntry.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory RequestLogEntry.create({required Uuid? credentialId, required String? errorCode, required int latencyMs, required String method, required String occurredAt, required String operation, required String path, required String requestId, required String? sdk, required int status}) =>
+      RequestLogEntry.fromJson(<String, Object?>{
+        'credentialId': credentialId,
+        'errorCode': errorCode,
+        'latencyMs': latencyMs,
+        'method': method,
+        'occurredAt': occurredAt,
+        'operation': operation,
+        'path': path,
+        'requestId': requestId,
+        'sdk': sdk,
+        'status': status,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  Uuid? get credentialId => json['credentialId'] as String?;
+
+  /// `error.code` of the JSON error answer (status ›= 400), else null.
+  String? get errorCode => json['errorCode'] as String?;
+
+  int get latencyMs => (json['latencyMs']! as num).toInt();
+
+  String get method => json['method']! as String;
+
+  String get occurredAt => json['occurredAt']! as String;
+
+  String get operation => json['operation']! as String;
+
+  /// The route template (never the raw path or query).
+  String get path => json['path']! as String;
+
+  String get requestId => json['requestId']! as String;
+
+  /// The `X-CF-SDK` request header (null when absent or not of this form).
+  String? get sdk => json['sdk'] as String?;
+
+  int get status => (json['status']! as num).toInt();
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).
+class RequestLogList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const RequestLogList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory RequestLogList.create({required List<RequestLogEntry> items, required String? nextCursor}) =>
+      RequestLogList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<RequestLogEntry> get items => (json['items']! as List<Object?>).map((e) => RequestLogEntry.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class RespondProductionAccessRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const RespondProductionAccessRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory RespondProductionAccessRequest.create({required String message}) =>
+      RespondProductionAccessRequest.fromJson(<String, Object?>{
+        'message': message,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get message => json['message']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
 
 class RevokeSessionsResult {
   /// Wraps a decoded JSON object (unknown fields are kept).
@@ -2838,6 +4261,31 @@ class ScopeWithdrawal {
   Map<String, Object?> toJson() => json;
 }
 
+/// requireSso: members in a claimed domain must use SSO; requireMfa: members without TOTP set it up before console access; allowedIpRanges: other console addresses get 403 IP_NOT_ALLOWED.
+class SecurityPolicy {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const SecurityPolicy.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory SecurityPolicy.create({required List<String> allowedIpRanges, required bool requireMfa, required bool requireSso}) =>
+      SecurityPolicy.fromJson(<String, Object?>{
+        'allowedIpRanges': allowedIpRanges,
+        'requireMfa': requireMfa,
+        'requireSso': requireSso,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<String> get allowedIpRanges => (json['allowedIpRanges']! as List<Object?>).map((e) => e! as String).toList();
+
+  bool get requireMfa => json['requireMfa']! as bool;
+
+  bool get requireSso => json['requireSso']! as bool;
+
+  Map<String, Object?> toJson() => json;
+}
+
 /// A Platform Access service account (machine identity) of one environment, read through the Developer Platform. Platform Access is its only store; API credentials (secrets) are never part of it (Section 54).
 class ServiceAccount {
   /// Wraps a decoded JSON object (unknown fields are kept).
@@ -2910,15 +4358,74 @@ class ServiceAccountList {
 /// One of: ACTIVE, SUSPENDED, REVOKED.
 typedef ServiceAccountStatus = String;
 
+class SsoDomain {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const SsoDomain.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory SsoDomain.create({required String createdAt, required String domain, required String status, required String verificationRecord, required String? verifiedAt}) =>
+      SsoDomain.fromJson(<String, Object?>{
+        'createdAt': createdAt,
+        'domain': domain,
+        'status': status,
+        'verificationRecord': verificationRecord,
+        'verifiedAt': verifiedAt,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get createdAt => json['createdAt']! as String;
+
+  String get domain => json['domain']! as String;
+
+  String get status => json['status']! as String;
+
+  /// The DNS TXT record to publish on the domain.
+  String get verificationRecord => json['verificationRecord']! as String;
+
+  String? get verifiedAt => json['verifiedAt'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class SsoDomainList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const SsoDomainList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory SsoDomainList.create({required List<SsoDomain> items, required String? nextCursor}) =>
+      SsoDomainList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<SsoDomain> get items => (json['items']! as List<Object?>).map((e) => SsoDomain.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
 class SubmitProductionAccessRequest {
   /// Wraps a decoded JSON object (unknown fields are kept).
   const SubmitProductionAccessRequest.fromJson(this.json);
 
   /// Builds the JSON object from typed values (absent optional values are omitted).
-  factory SubmitProductionAccessRequest.create({required List<ProductionCapability> capabilities, String? useCaseSummary}) =>
+  factory SubmitProductionAccessRequest.create({required List<ProductionCapability> capabilities, String? country, bool? dataProcessingAgreementAccepted, int? expectedMonthlyActiveUsers, String? legalEntityName, String? registeredAddress, String? useCase, String? useCaseSummary, String? website}) =>
       SubmitProductionAccessRequest.fromJson(<String, Object?>{
         'capabilities': capabilities,
+        if (country != null) 'country': country,
+        if (dataProcessingAgreementAccepted != null) 'dataProcessingAgreementAccepted': dataProcessingAgreementAccepted,
+        if (expectedMonthlyActiveUsers != null) 'expectedMonthlyActiveUsers': expectedMonthlyActiveUsers,
+        if (legalEntityName != null) 'legalEntityName': legalEntityName,
+        if (registeredAddress != null) 'registeredAddress': registeredAddress,
+        if (useCase != null) 'useCase': useCase,
         if (useCaseSummary != null) 'useCaseSummary': useCaseSummary,
+        if (website != null) 'website': website,
       });
 
   /// The JSON object, including fields this SDK version does not know.
@@ -2926,7 +4433,22 @@ class SubmitProductionAccessRequest {
 
   List<ProductionCapability> get capabilities => (json['capabilities']! as List<Object?>).map((e) => e! as String).toList();
 
+  /// ISO 3166-1 alpha-2.
+  String? get country => json['country'] as String?;
+
+  bool? get dataProcessingAgreementAccepted => json['dataProcessingAgreementAccepted'] as bool?;
+
+  int? get expectedMonthlyActiveUsers => (json['expectedMonthlyActiveUsers'] as num?)?.toInt();
+
+  String? get legalEntityName => json['legalEntityName'] as String?;
+
+  String? get registeredAddress => json['registeredAddress'] as String?;
+
+  String? get useCase => json['useCase'] as String?;
+
   String? get useCaseSummary => json['useCaseSummary'] as String?;
+
+  String? get website => json['website'] as String?;
 
   Map<String, Object?> toJson() => json;
 }
@@ -2973,6 +4495,137 @@ class SupportProfile {
 
   Map<String, Object?> toJson() => json;
 }
+
+class SupportTicket {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const SupportTicket.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory SupportTicket.create({required SupportTicketCategory category, required String createdAt, required Uuid? environmentId, required Uuid id, required Uuid organizationId, required SupportTicketPriority priority, required Uuid? projectId, required String? requestId, required SupportTicketState state, required String subject, required String updatedAt}) =>
+      SupportTicket.fromJson(<String, Object?>{
+        'category': category,
+        'createdAt': createdAt,
+        'environmentId': environmentId,
+        'id': id,
+        'organizationId': organizationId,
+        'priority': priority,
+        'projectId': projectId,
+        'requestId': requestId,
+        'state': state,
+        'subject': subject,
+        'updatedAt': updatedAt,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  SupportTicketCategory get category => json['category']! as String;
+
+  String get createdAt => json['createdAt']! as String;
+
+  Uuid? get environmentId => json['environmentId'] as String?;
+
+  Uuid get id => json['id']! as String;
+
+  Uuid get organizationId => json['organizationId']! as String;
+
+  SupportTicketPriority get priority => json['priority']! as String;
+
+  Uuid? get projectId => json['projectId'] as String?;
+
+  String? get requestId => json['requestId'] as String?;
+
+  SupportTicketState get state => json['state']! as String;
+
+  String get subject => json['subject']! as String;
+
+  String get updatedAt => json['updatedAt']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// One of: TECHNICAL, BILLING, ACCOUNT, GO_LIVE, OTHER.
+typedef SupportTicketCategory = String;
+
+class SupportTicketDetail {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const SupportTicketDetail.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory SupportTicketDetail.create({required List<SupportTicketMessage> messages, required SupportTicket ticket}) =>
+      SupportTicketDetail.fromJson(<String, Object?>{
+        'messages': messages.map((e) => e.toJson()).toList(),
+        'ticket': ticket.toJson(),
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<SupportTicketMessage> get messages => (json['messages']! as List<Object?>).map((e) => SupportTicketMessage.fromJson(e! as Map<String, Object?>)).toList();
+
+  SupportTicket get ticket => SupportTicket.fromJson(json['ticket']! as Map<String, Object?>);
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).
+class SupportTicketList {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const SupportTicketList.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory SupportTicketList.create({required List<SupportTicket> items, required String? nextCursor}) =>
+      SupportTicketList.fromJson(<String, Object?>{
+        'items': items.map((e) => e.toJson()).toList(),
+        'nextCursor': nextCursor,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<SupportTicket> get items => (json['items']! as List<Object?>).map((e) => SupportTicket.fromJson(e! as Map<String, Object?>)).toList();
+
+  String? get nextCursor => json['nextCursor'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class SupportTicketMessage {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const SupportTicketMessage.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory SupportTicketMessage.create({required String authorKind, required String authorName, required String body, required String createdAt, required Uuid id}) =>
+      SupportTicketMessage.fromJson(<String, Object?>{
+        'authorKind': authorKind,
+        'authorName': authorName,
+        'body': body,
+        'createdAt': createdAt,
+        'id': id,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String get authorKind => json['authorKind']! as String;
+
+  /// Staff are shown as "CF Meet Support".
+  String get authorName => json['authorName']! as String;
+
+  String get body => json['body']! as String;
+
+  String get createdAt => json['createdAt']! as String;
+
+  Uuid get id => json['id']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+/// One of: LOW, NORMAL, HIGH, URGENT.
+typedef SupportTicketPriority = String;
+
+/// One of: OPEN, WAITING_ON_PARTNER, WAITING_ON_CF_MEET, RESOLVED, CLOSED.
+typedef SupportTicketState = String;
 
 class SuspendCredentialRequest {
   /// Wraps a decoded JSON object (unknown fields are kept).
@@ -3055,6 +4708,36 @@ class UpdateOrganizationRequest {
   int get expectedVersion => (json['expectedVersion']! as num).toInt();
 
   String? get supportEmail => json['supportEmail'] as String?;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class UpdatePartnerAccountRequest {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const UpdatePartnerAccountRequest.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory UpdatePartnerAccountRequest.create({String? companyName, String? country, String? displayName, String? website, bool? weeklyDigest}) =>
+      UpdatePartnerAccountRequest.fromJson(<String, Object?>{
+        if (companyName != null) 'companyName': companyName,
+        if (country != null) 'country': country,
+        if (displayName != null) 'displayName': displayName,
+        if (website != null) 'website': website,
+        if (weeklyDigest != null) 'weeklyDigest': weeklyDigest,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  String? get companyName => json['companyName'] as String?;
+
+  String? get country => json['country'] as String?;
+
+  String? get displayName => json['displayName'] as String?;
+
+  String? get website => json['website'] as String?;
+
+  bool? get weeklyDigest => json['weeklyDigest'] as bool?;
 
   Map<String, Object?> toJson() => json;
 }
@@ -3236,6 +4919,24 @@ class UsageFactView {
   String get usageDay => json['usageDay']! as String;
 
   UsageType get usageType => json['usageType']! as String;
+
+  Map<String, Object?> toJson() => json;
+}
+
+class UsageSeries {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const UsageSeries.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory UsageSeries.create({required List<Map<String, Object?>> series}) =>
+      UsageSeries.fromJson(<String, Object?>{
+        'series': series,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<Map<String, Object?>> get series => (json['series']! as List<Object?>).map((e) => e! as Map<String, Object?>).toList();
 
   Map<String, Object?> toJson() => json;
 }
@@ -3547,3 +5248,24 @@ class WebhookDelivery {
 ///
 /// One of: call.requested, call.incoming, call.ringing, call.ring_cancelled, call.accepted, call.declined, call.cancelled, call.answered, call.connected, call.route_changed, call.held, call.resumed, call.transfer_started, call.transferred, call.transfer_failed, call.ended, call.failed, call.no_answer, call.busy, call.answered_elsewhere, call.invitation_expired, call.kind_changed, …
 typedef WebhookEventType = String;
+
+class WebhookHealth {
+  /// Wraps a decoded JSON object (unknown fields are kept).
+  const WebhookHealth.fromJson(this.json);
+
+  /// Builds the JSON object from typed values (absent optional values are omitted).
+  factory WebhookHealth.create({required List<Map<String, Object?>> failingEndpoints, required num? successRate24h}) =>
+      WebhookHealth.fromJson(<String, Object?>{
+        'failingEndpoints': failingEndpoints,
+        'successRate24h': successRate24h,
+      });
+
+  /// The JSON object, including fields this SDK version does not know.
+  final Map<String, Object?> json;
+
+  List<Map<String, Object?>> get failingEndpoints => (json['failingEndpoints']! as List<Object?>).map((e) => e! as Map<String, Object?>).toList();
+
+  num? get successRate24h => json['successRate24h'] as num?;
+
+  Map<String, Object?> toJson() => json;
+}

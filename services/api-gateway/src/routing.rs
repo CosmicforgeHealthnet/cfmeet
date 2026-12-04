@@ -455,6 +455,20 @@ impl RouteTable {
         methods
     }
 
+    /// The methods of `path` whose route belongs to the API family `domain` (Partner Portal
+    /// CORS preflight: the `developer-platform` family only).
+    pub fn domain_methods(&self, path: &str, domain: &str) -> Vec<Method> {
+        let mut candidates = self.path_exists(path);
+        candidates.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        candidates.dedup();
+        candidates
+            .into_iter()
+            .filter(|m| {
+                matches!(self.lookup(m, path), Lookup::Matched(r) if r.definition.domain == domain)
+            })
+            .collect()
+    }
+
     /// The methods of `path` whose route accepts a device authentication mode (partner
     /// website CORS preflight; never a PLATFORM_CREDENTIAL-only route).
     pub fn device_methods(&self, path: &str) -> Vec<Method> {
@@ -546,6 +560,60 @@ pub struct RoutingControls {
     /// to the Developer Platform (unified usage ledger); `false` (default): Calling
     /// (legacy owner, kept intact for rollback).
     pub central_usage: bool,
+    /// ADR 0075 (`API_GATEWAY_PARTNER_ACCOUNTS_ENABLED`, default off): the Partner Portal's
+    /// own accounts — `/v1/partner-auth/*` and `/v1/partner-account*`. Off, those routes
+    /// are not in the table at all (NOT_FOUND exactly like an unknown route).
+    pub partner_accounts: bool,
+}
+
+/// The API family of the Partner Portal / Developer Platform routes.
+pub const DEVELOPER_PLATFORM_DOMAIN: &str = "developer-platform";
+/// ADR 0075: anonymous Partner Portal sign-in / sign-up routes.
+pub const PARTNER_AUTH_PREFIX: &str = "/v1/partner-auth/";
+/// ADR 0075: the signed-in partner account (partner session only).
+pub const PARTNER_ACCOUNT_PATH: &str = "/v1/partner-account";
+
+/// Whether a route is one of the anonymous Partner Portal sign-in routes
+/// (`/v1/partner-auth/*`): per-client-address rate limit, and the only routes where a
+/// `cfps_` bearer token is transported unchanged (sign-out, `forwardAuthorization`).
+pub fn is_partner_auth_route(definition: &RouteDefinition) -> bool {
+    definition.domain == DEVELOPER_PLATFORM_DOMAIN
+        && definition.pattern.starts_with(PARTNER_AUTH_PREFIX)
+}
+
+/// Whether a route belongs to the Partner Portal accounts family gated by
+/// `API_GATEWAY_PARTNER_ACCOUNTS_ENABLED` (`/v1/partner-auth/*`, `/v1/partner-account*`).
+pub fn is_partner_accounts_route(definition: &RouteDefinition) -> bool {
+    is_partner_auth_route(definition)
+        || (definition.domain == DEVELOPER_PLATFORM_DOMAIN
+            && (definition.pattern == PARTNER_ACCOUNT_PATH
+                || definition
+                    .pattern
+                    .strip_prefix(PARTNER_ACCOUNT_PATH)
+                    .is_some_and(|rest| rest.starts_with('/'))))
+}
+
+/// The value bound to `{name}` when `path` matches `pattern` segment by segment (`None`
+/// when the pattern has no such parameter or the path does not match).
+pub fn path_param<'p>(pattern: &str, path: &'p str, name: &str) -> Option<&'p str> {
+    let mut pattern_segments = pattern.split('/');
+    let mut path_segments = path.split('/');
+    let mut found = None;
+    loop {
+        match (pattern_segments.next(), path_segments.next()) {
+            (None, None) => return found,
+            (Some(p), Some(v)) => {
+                if let Some(param) = p.strip_prefix('{').and_then(|p| p.strip_suffix('}')) {
+                    if param == name {
+                        found = Some(v);
+                    }
+                } else if p != v {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
 }
 
 /// Whether a Calling-contract route is the customer usage / limits route (§55).
@@ -796,6 +864,71 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn partner_portal_route_families_and_path_parameters() {
+        let d = |pattern: &str| RouteDefinition {
+            id: "developer-platform.x".into(),
+            domain: "developer-platform".into(),
+            pattern: pattern.into(),
+            upstream_path: pattern.into(),
+            upstream: services::DEVELOPER_PLATFORM.into(),
+            ..alias("/v1/meetings/x", "/api/v2/x")
+        };
+        assert!(is_partner_auth_route(&d("/v1/partner-auth/email-codes")));
+        assert!(is_partner_accounts_route(&d("/v1/partner-auth/sign-out")));
+        assert!(is_partner_accounts_route(&d("/v1/partner-account")));
+        assert!(is_partner_accounts_route(&d(
+            "/v1/partner-account/sessions/{sessionId}"
+        )));
+        for other in [
+            "/v1/partner-accounts",
+            "/v1/partner-authx/a",
+            "/v1/organizations",
+        ] {
+            assert!(!is_partner_accounts_route(&d(other)), "{other}");
+        }
+        let mut meetings = d("/v1/partner-auth/email-codes");
+        meetings.domain = "meetings".into();
+        assert!(!is_partner_auth_route(&meetings));
+        let pattern = "/v1/environments/{environmentId}/request-logs/{requestId}";
+        assert_eq!(
+            path_param(
+                pattern,
+                "/v1/environments/e-1/request-logs/r-2",
+                "environmentId"
+            ),
+            Some("e-1")
+        );
+        assert_eq!(
+            path_param(
+                pattern,
+                "/v1/environments/e-1/request-logs/r-2",
+                "requestId"
+            ),
+            Some("r-2")
+        );
+        assert_eq!(
+            path_param(pattern, "/v1/environments/e-1/other/r-2", "environmentId"),
+            None
+        );
+        assert_eq!(
+            path_param(
+                pattern,
+                "/v1/environments/e-1/request-logs",
+                "environmentId"
+            ),
+            None
+        );
+        assert_eq!(
+            path_param(
+                "/v1/partner-account",
+                "/v1/partner-account",
+                "environmentId"
+            ),
+            None
+        );
     }
 
     #[test]

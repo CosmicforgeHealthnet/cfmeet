@@ -154,7 +154,8 @@ async fn the_server_refuses_pending_migrations_and_serves_probes_once_migrated()
     let env = files.env(&db.url, port);
     let out = command(SERVER, &env, &[]).output().await.unwrap();
     assert!(!out.status.success(), "pending migrations refuse startup");
-    assert!(String::from_utf8_lossy(&out.stderr).contains("pending"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("pending"), "{stderr}");
     developer_platform_migration::up_all(&db.conn)
         .await
         .unwrap();

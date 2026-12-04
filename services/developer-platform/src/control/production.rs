@@ -407,6 +407,22 @@ pub struct Submit {
     pub capabilities: Vec<String>,
     #[serde(default)]
     pub use_case_summary: Option<String>,
+    /// ADR 0075: the go-live application (Partner Portal). When present, every required
+    /// field must be valid and the data processing agreement accepted.
+    #[serde(default)]
+    pub legal_entity_name: Option<String>,
+    #[serde(default)]
+    pub registered_address: Option<String>,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub website: Option<String>,
+    #[serde(default)]
+    pub use_case: Option<String>,
+    #[serde(default)]
+    pub expected_monthly_active_users: Option<i64>,
+    #[serde(default)]
+    pub data_processing_agreement_accepted: Option<bool>,
 }
 
 /// `POST /v1/projects/{id}/production-access-requests`.
@@ -442,6 +458,7 @@ pub async fn submit(
     if !ready {
         return Err(ApiError(ErrorCode::InvalidState));
     }
+    let application = crate::partner::golive::application_of(state, project_id, &body).await?;
     let id = Uuid::new_v4();
     let now = Utc::now();
     let txn = state.db.begin().await?;
@@ -465,6 +482,9 @@ pub async fn submit(
     if inserted != 1 {
         // Another request of this project is still open.
         return Err(ApiError(ErrorCode::InvalidState));
+    }
+    if let Some(app) = &application {
+        crate::partner::golive::insert_application(&txn, id, tenant_id, app, caller, now).await?;
     }
     let customer = Actor::Customer(caller);
     txn.execute(stmt(
@@ -938,6 +958,9 @@ pub struct Decision {
     /// Admin bridge decisions: the request version the decision applies to.
     #[serde(default)]
     pub expected_version: Option<i64>,
+    /// request-info: what HQ asks the partner (shown to the partner, ≤ 2000).
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// The decision kinds.
@@ -948,12 +971,15 @@ pub enum OperatorCommand {
     Reject,
     Suspend,
     Reinstate,
+    /// ADR 0075: HQ asks the partner for more information (NEEDS_INFO).
+    RequestInfo,
 }
 
 impl OperatorCommand {
     /// The command's name in the bridge's operation record.
     pub const fn as_str(self) -> &'static str {
         match self {
+            OperatorCommand::RequestInfo => "production-access.request-info",
             OperatorCommand::Review => "production-access.review",
             OperatorCommand::Approve => "production-access.approve",
             OperatorCommand::Reject => "production-access.reject",
@@ -964,7 +990,7 @@ impl OperatorCommand {
 
     /// Decisions HQ takes with two people.
     pub const fn two_person(self) -> bool {
-        !matches!(self, OperatorCommand::Review)
+        !matches!(self, OperatorCommand::Review | OperatorCommand::RequestInfo)
     }
 }
 
@@ -990,6 +1016,17 @@ async fn publish_decision<C: ConnectionTrait>(
     decision: &'static str,
     request: &RequestContext,
 ) -> Result<(), ApiError> {
+    // ADR 0075: the partner hears the decision in the Partner Portal and by email.
+    crate::partner::golive::email_decision(
+        state,
+        txn,
+        id,
+        r.tenant_id,
+        r.application_id,
+        decision,
+        None,
+    )
+    .await?;
     if !state.notifications.production_access {
         return Ok(());
     }
@@ -1043,6 +1080,15 @@ pub async fn operator_decide(
         }
         bridge_command::lock_version(&state.db, b, Subject::ProductionAccess, id).await?;
     } else {
+        // ADR 0075: decisions come only from HQ's verification flow (claiming for review
+        // stays available to the operator console).
+        // ADR 0075: asking the partner for more information is HQ's alone.
+        if command == OperatorCommand::RequestInfo {
+            return Err(ApiError(ErrorCode::InternalPermissionDenied));
+        }
+        if state.flags.hq_decisions_only && command != OperatorCommand::Review {
+            return Err(ApiError(ErrorCode::PolicyViolation));
+        }
         // Explicit reviewer roles: only a named reviewer decides production access.
         if !state.production_reviewers.is_empty()
             && !state.production_reviewers.iter().any(|n| n == operator)
@@ -1066,6 +1112,71 @@ pub async fn operator_decide(
     };
     let ops = DelegationActor::Operator(Uuid::new_v4());
     match command {
+        OperatorCommand::RequestInfo => {
+            let note = d
+                .note
+                .as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty() && n.chars().count() <= 2000)
+                .ok_or(ApiError(ErrorCode::ValidationError))?
+                .to_string();
+            let code = reason(&d, "INFO_REQUESTED")?;
+            let txn = state.db.begin().await?;
+            if let Some(b) = bridge {
+                bridge_command::lock_version(&txn, b, Subject::ProductionAccess, id).await?;
+            }
+            transition(
+                &txn,
+                state.bridge_events,
+                id,
+                r.tenant_id,
+                &["PRODUCTION_REQUESTED", "UNDER_REVIEW"],
+                "NEEDS_INFO",
+                &actor,
+                Some(&code),
+                ", reviewer_ref = COALESCE(reviewer_ref, ${1})",
+                vec![format!("operator:{operator}").into()],
+            )
+            .await?;
+            txn.execute(stmt(
+                "INSERT INTO devplat_production_access_messages (id, request_id, tenant_id, author_kind, \
+                   author_ref, reason_code, body, created_at) VALUES ($1, $2, $3, 'STAFF', $4, $5, $6, $7)",
+                vec![
+                    Uuid::new_v4().into(),
+                    id.into(),
+                    r.tenant_id.into(),
+                    format!("operator:{operator}").into(),
+                    code.clone().into(),
+                    note.into(),
+                    Utc::now().into(),
+                ],
+            ))
+            .await?;
+            record_activity(
+                &txn,
+                &actor,
+                r.tenant_id,
+                "production_access.info_requested",
+                id,
+                json!({ "reasonCode": code }),
+            )
+            .await?;
+            crate::partner::golive::email_decision(
+                state,
+                &txn,
+                id,
+                r.tenant_id,
+                r.application_id,
+                "NEEDS_INFO",
+                Some(&code),
+            )
+            .await?;
+            if let Some(b) = bridge {
+                bridge_command::record(&txn, b, name, Subject::ProductionAccess, id, r.tenant_id)
+                    .await?;
+            }
+            txn.commit().await?;
+        }
         OperatorCommand::Review => {
             let txn = state.db.begin().await?;
             if let Some(b) = bridge {
@@ -1369,6 +1480,95 @@ pub async fn organization_production_status<C: ConnectionTrait>(
     } else {
         "PRODUCTION_PENDING"
     })
+}
+
+/// `POST /v1/production-access-requests/{id}/respond` (ADR 0075): the partner answers
+/// HQ's information request; the request goes back to UNDER_REVIEW.
+pub async fn respond(
+    state: &AppState,
+    caller: &Caller,
+    id: Uuid,
+    message: &str,
+) -> Result<Value, ApiError> {
+    let r = load(&state.db, id).await?;
+    authorize(state, caller, r.tenant_id, Action::ProductionAccessRequest).await?;
+    let body = message.trim();
+    if body.is_empty() || body.chars().count() > 2000 {
+        return Err(ApiError(ErrorCode::ValidationError));
+    }
+    let txn = state.db.begin().await?;
+    let customer = Actor::Customer(caller);
+    transition(
+        &txn,
+        state.bridge_events,
+        id,
+        r.tenant_id,
+        &["NEEDS_INFO"],
+        "UNDER_REVIEW",
+        &customer,
+        Some("INFO_PROVIDED"),
+        "",
+        vec![],
+    )
+    .await?;
+    txn.execute(stmt(
+        "INSERT INTO devplat_production_access_messages (id, request_id, tenant_id, author_kind, \
+           author_ref, reason_code, body, created_at) VALUES ($1, $2, $3, 'PARTNER', $4, 'INFO_PROVIDED', $5, $6)",
+        vec![
+            Uuid::new_v4().into(),
+            id.into(),
+            r.tenant_id.into(),
+            caller.actor_ref().into(),
+            body.to_string().into(),
+            Utc::now().into(),
+        ],
+    ))
+    .await?;
+    record_activity(
+        &txn,
+        &customer,
+        r.tenant_id,
+        "production_access.info_provided",
+        id,
+        json!({}),
+    )
+    .await?;
+    let v = view(&txn, id, true).await?;
+    txn.commit().await?;
+    Ok(v)
+}
+
+/// `GET /v1/production-access-requests/{id}/timeline` (ADR 0075): what the partner may
+/// see — states, reason codes and the messages meant for them; never a staff identity.
+pub async fn timeline(state: &AppState, caller: &Caller, id: Uuid) -> Result<Value, ApiError> {
+    let r = load(&state.db, id).await?;
+    authorize(state, caller, r.tenant_id, Action::ProductionAccessRead).await?;
+    let rows = state
+        .db
+        .query_all(stmt(
+            "SELECT occurred_at AS at, to_state AS state, \
+                    CASE WHEN actor_kind IN ('USER', 'SERVICE') THEN 'PARTNER' \
+                         WHEN actor_kind = 'POLICY' THEN 'SYSTEM' ELSE 'STAFF' END AS actor_kind, \
+                    reason_code, NULL::text AS message, 0 AS ord \
+               FROM devplat_production_access_transitions WHERE request_id = $1 \
+             UNION ALL \
+             SELECT created_at, NULL, author_kind, reason_code, body, 1 \
+               FROM devplat_production_access_messages WHERE request_id = $1 \
+             ORDER BY at, ord",
+            vec![id.into()],
+        ))
+        .await?;
+    let mut data = Vec::with_capacity(rows.len());
+    for row in rows {
+        data.push(json!({
+            "at": row.try_get::<DateTime<Utc>>("", "at")?,
+            "state": row.try_get::<Option<String>>("", "state")?,
+            "actorKind": row.try_get::<String>("", "actor_kind")?,
+            "reasonCode": row.try_get::<Option<String>>("", "reason_code")?,
+            "message": row.try_get::<Option<String>>("", "message")?,
+        }));
+    }
+    Ok(json!({ "items": data }))
 }
 
 #[cfg(test)]

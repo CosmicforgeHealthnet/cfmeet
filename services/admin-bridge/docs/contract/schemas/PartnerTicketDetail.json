@@ -1,0 +1,170 @@
+{
+  "description": "One partner support ticket with its latest 100 messages, oldest first (messages_truncated: older ones exist). Message text is free text written by the partner or staff (PERSONAL); internal notes are staff-only. author_ref: partner:<account id>, user:<id>, hq:<staff> or operator:<name>. No address.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ticket_id",
+    "number",
+    "workspace_id",
+    "subject",
+    "category",
+    "priority",
+    "state",
+    "project_id",
+    "environment_id",
+    "request_ref",
+    "opened_by_kind",
+    "opened_by_ref",
+    "created_at",
+    "updated_at",
+    "last_message_at",
+    "resolved_at",
+    "closed_at",
+    "version",
+    "messages",
+    "messages_truncated"
+  ],
+  "properties": {
+    "ticket_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "number": {
+      "type": "string",
+      "pattern": "^CFM-[0-9]{6,}$"
+    },
+    "workspace_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "category": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "priority": {
+      "enum": [
+        "LOW",
+        "NORMAL",
+        "HIGH",
+        "URGENT"
+      ]
+    },
+    "state": {
+      "enum": [
+        "OPEN",
+        "WAITING_ON_PARTNER",
+        "WAITING_ON_CF_MEET",
+        "RESOLVED",
+        "CLOSED"
+      ]
+    },
+    "project_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "environment_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "request_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 128
+    },
+    "opened_by_kind": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+    },
+    "opened_by_ref": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_message_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "resolved_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "closed_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "messages": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message_id",
+          "author_kind",
+          "author_ref",
+          "text",
+          "internal_note",
+          "created_at"
+        ],
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "author_kind": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+          },
+          "author_ref": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:@-]{1,160}$"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "internal_note": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "messages_truncated": {
+      "type": "boolean"
+    }
+  }
+}

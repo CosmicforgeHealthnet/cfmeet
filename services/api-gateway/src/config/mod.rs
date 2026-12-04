@@ -15,6 +15,13 @@
 //! | `API_GATEWAY_USER_TOKENS_ENABLED` | no | feature flag (default `false`): accept CF Meet user tokens (`Authorization: Bearer cfut_…`) on `USER_TOKEN` routes — signature and expiry pre-checked with Platform Access's published keys (`platform-user-token.verify`, refreshed every 5 minutes or less; no keys: refused), `Authorization` forwarded unchanged for the owning service's live verification |
 //! | `API_GATEWAY_ENVIRONMENT_ORIGINS_ENABLED` | no | feature flag (default `false`): CORS for partner websites registered per environment in Platform Access (`platform-environment-origins.read` change feed, polled every 30 s or less) on routes accepting a device authentication mode; `Origin` forwarded on WebSocket upgrades |
 //! | `API_GATEWAY_OAUTH_ENABLED` | no | feature flag (default `false`): CF Meet Apps OAuth (ADR 0064). `Bearer cfoa_…` / `Bearer cfob_…` on `OAUTH_ACCESS_TOKEN` routes are authenticated through Platform Access like platform credentials and forwarded as a signed delegated context with the token's single restricted principal (never the token); `cfor_` refresh tokens are always refused; an OAuth token on any other route is `403 CREDENTIAL_NOT_ACCEPTED`; `forwardAuthorization` routes (OAuth userinfo) transport `Authorization` to the Developer Console. Off: OAuth tokens are handled exactly as before |
+//! | `API_GATEWAY_PARTNER_ACCOUNTS_ENABLED` | no | feature flag (default `false`, ADR 0075): route the Partner Portal's own accounts — anonymous `/v1/partner-auth/*` and `/v1/partner-account*` (partner session); off, those routes are NOT_FOUND exactly like an unknown route |
+//! | `API_GATEWAY_PARTNER_AUTH_RATE_LIMIT_PER_MINUTE` | no | per-client-address ceiling of the `/v1/partner-auth/*` routes: `0` off, else 1–10000 (default 20); over it `429 RATE_LIMITED` with `Retry-After`, counted in the quota store |
+//! | `API_GATEWAY_CLIENT_IP_HEADER` | no | header the trusted reverse proxy OVERWRITES or appends the client address to (for example `x-real-ip`); unset: the TCP peer address is the client address (set it whenever a proxy is in front, or every client shares the proxy's bucket) |
+//! | `API_GATEWAY_TRUSTED_PROXY_HOPS` | no | trusted proxies that append to that header (1–5, default 1): the address is the entry that many places from the right, never a visitor-supplied entry |
+//! | `API_GATEWAY_PARTNER_PORTAL_ORIGINS` | no | exact Partner Portal browser origins (default `https://console.cfmeet.com`): CORS on the `developer-platform` family only |
+//! | `API_GATEWAY_REQUEST_LOGS_ENABLED` | no | feature flag (default `false`, ADR 0075): record one request-log entry per proxied request that resolved to an environment and flush them to the Developer Platform (`developer-request-log.ingest`, batches of 500, every 5 s) |
+//! | `API_GATEWAY_REQUEST_LOG_BUFFER` | no | request-log buffer bound (1000–1000000, default 20000; oldest dropped when full) |
 //! | `LOG_FORMAT` | no | `pretty` / `json` |
 //!
 //! Service authentication (`CF_*`) is read by [`service_auth`]. The gateway has NO
@@ -63,6 +70,22 @@ pub struct FeatureFlags {
     /// `API_GATEWAY_OAUTH_ENABLED` (ADR 0064): the `OAUTH_ACCESS_TOKEN` mode and the
     /// `forwardAuthorization` pass-through.
     pub oauth: bool,
+    /// `API_GATEWAY_REQUEST_LOGS_ENABLED` (ADR 0075): Partner Portal request logs.
+    pub request_logs: bool,
+}
+
+/// Default Partner Portal origin (`API_GATEWAY_PARTNER_PORTAL_ORIGINS`).
+pub const DEFAULT_PARTNER_PORTAL_ORIGIN: &str = "https://console.cfmeet.com";
+
+/// How the client address of an anonymous request is determined (per-client-address
+/// limits of the Partner Portal sign-in routes). Never a visitor-supplied value: either
+/// the TCP peer, or the entry the trusted proxy wrote.
+#[derive(Debug, Clone, Default)]
+pub struct ClientAddressPolicy {
+    /// `API_GATEWAY_CLIENT_IP_HEADER` (lower-case); `None`: the TCP peer address.
+    pub header: Option<axum::http::HeaderName>,
+    /// `API_GATEWAY_TRUSTED_PROXY_HOPS` (1–5).
+    pub trusted_proxy_hops: usize,
 }
 
 /// The quota store shared by every gateway instance. With `API_GATEWAY_REDIS_URL` the
@@ -165,6 +188,13 @@ pub struct ApiGatewayConfig {
     pub quotas: QuotaSettings,
     /// Per-token requests per minute of end-user / device traffic (`0`: off).
     pub token_rate_limit_per_minute: u64,
+    /// Per-client-address requests per minute of `/v1/partner-auth/*` (`0`: off).
+    pub partner_auth_rate_limit_per_minute: u64,
+    pub client_address: ClientAddressPolicy,
+    /// Exact Partner Portal origins (CORS on the `developer-platform` family).
+    pub partner_portal_origins: Vec<String>,
+    /// Request-log buffer bound.
+    pub request_log_buffer: usize,
     pub log_format: LogFormat,
 }
 
@@ -248,6 +278,7 @@ impl ApiGatewayConfig {
             user_tokens: flag(&get, "API_GATEWAY_USER_TOKENS_ENABLED")?,
             environment_origins: flag(&get, "API_GATEWAY_ENVIRONMENT_ORIGINS_ENABLED")?,
             oauth: flag(&get, "API_GATEWAY_OAUTH_ENABLED")?,
+            request_logs: flag(&get, "API_GATEWAY_REQUEST_LOGS_ENABLED")?,
         };
         let upstream_timeout = Duration::from_millis(bounded(
             &get,
@@ -318,26 +349,47 @@ impl ApiGatewayConfig {
         }
         controls.central_webhooks = flag(&get, "API_GATEWAY_CENTRAL_WEBHOOKS_ENABLED")?;
         controls.central_usage = flag(&get, "API_GATEWAY_CENTRAL_USAGE_ENABLED")?;
-        let mut cors_allowed_origins = Vec::new();
-        if let Some(v) = get("API_GATEWAY_CORS_ALLOWED_ORIGINS") {
-            for o in v.split(',').map(str::trim).filter(|o| !o.is_empty()) {
-                let ok = url::Url::parse(o).ok().is_some_and(|u| {
-                    matches!(u.scheme(), "https" | "http")
-                        && u.host_str().is_some()
-                        && u.path() == "/"
-                        && u.query().is_none()
-                        && u.username().is_empty()
-                        && !o.ends_with('/')
-                });
-                if !ok || o == "*" {
-                    return Err(ConfigError::invalid(
-                        "API_GATEWAY_CORS_ALLOWED_ORIGINS",
-                        "must be a comma-separated list of exact origins such as https://app.cfmeet.com (no wildcard)",
-                    ));
-                }
-                cors_allowed_origins.push(o.to_string());
-            }
-        }
+        controls.partner_accounts = flag(&get, "API_GATEWAY_PARTNER_ACCOUNTS_ENABLED")?;
+        let cors_allowed_origins = match get("API_GATEWAY_CORS_ALLOWED_ORIGINS") {
+            Some(v) => origins(&v, "API_GATEWAY_CORS_ALLOWED_ORIGINS")?,
+            None => Vec::new(),
+        };
+        let partner_portal_origins = origins(
+            &get("API_GATEWAY_PARTNER_PORTAL_ORIGINS")
+                .unwrap_or_else(|| DEFAULT_PARTNER_PORTAL_ORIGIN.to_string()),
+            "API_GATEWAY_PARTNER_PORTAL_ORIGINS",
+        )?;
+        let partner_auth_rate_limit_per_minute = bounded(
+            &get,
+            "API_GATEWAY_PARTNER_AUTH_RATE_LIMIT_PER_MINUTE",
+            20,
+            0,
+            10_000,
+        )? as u64;
+        let client_address = ClientAddressPolicy {
+            header: match get("API_GATEWAY_CLIENT_IP_HEADER") {
+                None => None,
+                Some(v) => Some(
+                    axum::http::HeaderName::from_bytes(v.to_ascii_lowercase().as_bytes())
+                        .ok()
+                        .filter(|_| v.len() <= 64)
+                        .ok_or_else(|| {
+                            ConfigError::invalid(
+                                "API_GATEWAY_CLIENT_IP_HEADER",
+                                "must be a header name such as x-real-ip",
+                            )
+                        })?,
+                ),
+            },
+            trusted_proxy_hops: bounded(&get, "API_GATEWAY_TRUSTED_PROXY_HOPS", 1, 1, 5)? as usize,
+        };
+        let request_log_buffer = bounded(
+            &get,
+            "API_GATEWAY_REQUEST_LOG_BUFFER",
+            crate::request_logs::DEFAULT_CAPACITY as i64,
+            1_000,
+            1_000_000,
+        )? as usize;
         let max_header_bytes =
             bounded(&get, "API_GATEWAY_MAX_HEADER_BYTES", 16_384, 1_024, 65_536)? as usize;
         let max_headers = bounded(&get, "API_GATEWAY_MAX_HEADERS", 64, 8, 200)? as usize;
@@ -398,9 +450,37 @@ impl ApiGatewayConfig {
                 private_network: flag(&get, "API_GATEWAY_REDIS_PRIVATE_NETWORK")?,
             },
             token_rate_limit_per_minute,
+            partner_auth_rate_limit_per_minute,
+            client_address,
+            partner_portal_origins,
+            request_log_buffer,
             log_format,
         })
     }
+}
+
+/// A comma-separated list of exact browser origins (`scheme://host[:port]`, no path, no
+/// wildcard).
+fn origins(value: &str, var: &'static str) -> Result<Vec<String>, ConfigError> {
+    let mut out = Vec::new();
+    for o in value.split(',').map(str::trim).filter(|o| !o.is_empty()) {
+        let ok = url::Url::parse(o).ok().is_some_and(|u| {
+            matches!(u.scheme(), "https" | "http")
+                && u.host_str().is_some()
+                && u.path() == "/"
+                && u.query().is_none()
+                && u.username().is_empty()
+                && !o.ends_with('/')
+        });
+        if !ok || o == "*" {
+            return Err(ConfigError::invalid(
+                var,
+                "must be a comma-separated list of exact origins such as https://app.cfmeet.com (no wildcard)",
+            ));
+        }
+        out.push(o.to_string());
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -449,6 +529,57 @@ mod tests {
             "API_GATEWAY_OAUTH_ENABLED",
         ] {
             assert!(ApiGatewayConfig::from_lookup(lookup(&[(var, "maybe")])).is_err());
+        }
+    }
+
+    /// ADR 0075: Partner Portal settings default to flags off, 20 sign-in requests per
+    /// client address per minute, the TCP peer address and https://console.cfmeet.com.
+    #[test]
+    fn partner_portal_settings_default_and_validate() {
+        let cfg = ApiGatewayConfig::from_lookup(lookup(&[])).unwrap();
+        assert!(!cfg.controls.partner_accounts && !cfg.flags.request_logs);
+        assert_eq!(cfg.partner_auth_rate_limit_per_minute, 20);
+        assert!(cfg.client_address.header.is_none());
+        assert_eq!(cfg.client_address.trusted_proxy_hops, 1);
+        assert_eq!(cfg.partner_portal_origins, [DEFAULT_PARTNER_PORTAL_ORIGIN]);
+        assert_eq!(cfg.request_log_buffer, 20_000);
+        let on = ApiGatewayConfig::from_lookup(lookup(&[
+            ("API_GATEWAY_PARTNER_ACCOUNTS_ENABLED", "true"),
+            ("API_GATEWAY_REQUEST_LOGS_ENABLED", "1"),
+            ("API_GATEWAY_PARTNER_AUTH_RATE_LIMIT_PER_MINUTE", "0"),
+            ("API_GATEWAY_CLIENT_IP_HEADER", "X-Real-IP"),
+            ("API_GATEWAY_TRUSTED_PROXY_HOPS", "2"),
+            (
+                "API_GATEWAY_PARTNER_PORTAL_ORIGINS",
+                "https://console.cfmeet.com, https://console.staging.cfmeet.com",
+            ),
+        ]))
+        .unwrap();
+        assert!(on.controls.partner_accounts && on.flags.request_logs);
+        assert_eq!(on.partner_auth_rate_limit_per_minute, 0);
+        assert_eq!(
+            on.client_address.header.as_ref().unwrap().as_str(),
+            "x-real-ip"
+        );
+        assert_eq!(on.client_address.trusted_proxy_hops, 2);
+        assert_eq!(on.partner_portal_origins.len(), 2);
+        for (var, bad) in [
+            ("API_GATEWAY_PARTNER_ACCOUNTS_ENABLED", "maybe"),
+            ("API_GATEWAY_REQUEST_LOGS_ENABLED", "yes"),
+            ("API_GATEWAY_PARTNER_AUTH_RATE_LIMIT_PER_MINUTE", "100001"),
+            ("API_GATEWAY_CLIENT_IP_HEADER", "bad header"),
+            ("API_GATEWAY_TRUSTED_PROXY_HOPS", "9"),
+            ("API_GATEWAY_PARTNER_PORTAL_ORIGINS", "*"),
+            (
+                "API_GATEWAY_PARTNER_PORTAL_ORIGINS",
+                "https://console.cfmeet.com/app",
+            ),
+            ("API_GATEWAY_REQUEST_LOG_BUFFER", "10"),
+        ] {
+            assert!(
+                ApiGatewayConfig::from_lookup(lookup(&[(var, bad)])).is_err(),
+                "{var}={bad}"
+            );
         }
     }
 

@@ -26,6 +26,7 @@
 //! | `NOTIFICATIONS_EMAIL_MAX_ATTEMPTS` | no | 1–30, default 8 |
 //! | `NOTIFICATIONS_EMAIL_RETENTION_DAYS` | no | 7–365, default 30 |
 //! | `NOTIFICATIONS_APP_URL` | no | link base in emails, default `https://cfmeet.com` |
+//! | `NOTIFICATIONS_PARTNER_PORTAL_URL` | no | link base of the CF Meet Partner Portal emails (Developer Platform notices), default `https://console.cfmeet.com`; https only (`http://localhost` / `http://127.0.0.1` outside staging and production) |
 //! | `NOTIFICATIONS_PUSH_PROVIDER` | no | `none` (default), `live`, `local-test` (local/test only) |
 //! | `NOTIFICATIONS_PUSH_WEB_VAPID_KEY_FILE`, `_WEB_SUBJECT`, `_WEB_ALLOWED_HOSTS` | with live Web Push | VAPID key: P-256 PKCS#8 (or SEC1) PEM file — the SAME file Messaging's `activate-web-push` generated (`MESSAGING_PUSH_WEB_VAPID_KEY_FILE`), so existing browser subscriptions stay valid; subject `https://cfmeet.com`; hosts default to Messaging's allowlist |
 //! | `NOTIFICATIONS_PUSH_APNS_KEY_FILE`, `_APNS_KEY_ID`, `_APNS_TEAM_ID`, `_APNS_TOPIC`, `_APNS_BASE_URL` | with live APNs | |
@@ -114,6 +115,34 @@ pub struct EmailConfig {
     pub max_attempts: i32,
     pub retention_days: i64,
     pub app_url: String,
+    /// Link base of the Partner Portal emails (`NOTIFICATIONS_PARTNER_PORTAL_URL`), no
+    /// trailing `/`.
+    pub partner_portal_url: String,
+}
+
+/// The default Partner Portal origin (ADR 0075).
+pub const DEFAULT_PARTNER_PORTAL_URL: &str = "https://console.cfmeet.com";
+
+/// Whether `url` is an acceptable Partner Portal link base: https, or plain http to the
+/// local machine only outside staging and production. No query, fragment or credentials.
+pub fn valid_portal_url(url: &str, production_like: bool) -> bool {
+    let rest = if let Some(r) = url.strip_prefix("https://") {
+        r
+    } else if let Some(r) = url.strip_prefix("http://").filter(|_| !production_like) {
+        let host = r.split(['/', ':']).next().unwrap_or("");
+        if host != "localhost" && host != "127.0.0.1" {
+            return false;
+        }
+        r
+    } else {
+        return false;
+    };
+    let host = rest.split(['/', ':']).next().unwrap_or("");
+    !host.is_empty()
+        && url.len() <= 200
+        && !rest
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '?' | '#' | '@'))
 }
 
 impl fmt::Debug for EmailConfig {
@@ -162,6 +191,7 @@ impl EmailConfig {
             max_attempts: 8,
             retention_days: 30,
             app_url: "https://cfmeet.com".into(),
+            partner_portal_url: DEFAULT_PARTNER_PORTAL_URL.into(),
         }
     }
 }
@@ -604,6 +634,14 @@ impl NotificationsConfig {
         {
             return Err(invalid("NOTIFICATIONS_APP_URL", "must be an https URL"));
         }
+        let partner_portal_url = get("NOTIFICATIONS_PARTNER_PORTAL_URL")
+            .unwrap_or_else(|| DEFAULT_PARTNER_PORTAL_URL.into());
+        if !valid_portal_url(&partner_portal_url, production_like) {
+            return Err(invalid(
+                "NOTIFICATIONS_PARTNER_PORTAL_URL",
+                "must be an https URL (http only to localhost outside staging and production)",
+            ));
+        }
         let email = EmailConfig {
             provider,
             resend_api_url,
@@ -620,6 +658,7 @@ impl NotificationsConfig {
             max_attempts: bounded(&get, "NOTIFICATIONS_EMAIL_MAX_ATTEMPTS", 8, 1, 30)? as i32,
             retention_days: bounded(&get, "NOTIFICATIONS_EMAIL_RETENTION_DAYS", 30, 7, 365)?,
             app_url: app_url.trim_end_matches('/').to_string(),
+            partner_portal_url: partner_portal_url.trim_end_matches('/').to_string(),
         };
 
         // --- push ---
@@ -963,6 +1002,52 @@ mod tests {
             "local-test".into(),
         );
         assert!(parse(m).is_err());
+    }
+
+    #[test]
+    fn the_partner_portal_url_defaults_to_the_console_and_is_https_only() {
+        let d = tmp();
+        let c = parse(base(&d)).unwrap();
+        assert_eq!(c.email.partner_portal_url, "https://console.cfmeet.com");
+        let mut m = base(&d);
+        m.insert(
+            "NOTIFICATIONS_PARTNER_PORTAL_URL".into(),
+            "https://partners.example.com/".into(),
+        );
+        assert_eq!(
+            parse(m.clone()).unwrap().email.partner_portal_url,
+            "https://partners.example.com"
+        );
+        for bad in [
+            "http://console.cfmeet.com",
+            "http://localhost:5173",
+            "ftp://console.cfmeet.com",
+            "https://",
+            "https://console.cfmeet.com/?x=1",
+            "https://user@console.cfmeet.com",
+        ] {
+            m.insert("NOTIFICATIONS_PARTNER_PORTAL_URL".into(), bad.into());
+            let e = parse(m.clone()).unwrap_err().to_string();
+            assert!(e.contains("NOTIFICATIONS_PARTNER_PORTAL_URL"), "{bad}");
+        }
+        // Localhost over http only outside staging and production.
+        m.insert("CF_RUNTIME_ENVIRONMENT".into(), "local".into());
+        m.insert(
+            "NOTIFICATIONS_PARTNER_PORTAL_URL".into(),
+            "http://localhost:5173".into(),
+        );
+        assert_eq!(
+            parse(m.clone()).unwrap().email.partner_portal_url,
+            "http://localhost:5173"
+        );
+        m.insert(
+            "NOTIFICATIONS_PARTNER_PORTAL_URL".into(),
+            "http://console.cfmeet.com".into(),
+        );
+        assert!(parse(m).is_err());
+        assert!(valid_portal_url("http://127.0.0.1:8080", false));
+        assert!(!valid_portal_url("http://127.0.0.1:8080", true));
+        assert!(!valid_portal_url("http://localhost.evil.com", false));
     }
 
     #[test]

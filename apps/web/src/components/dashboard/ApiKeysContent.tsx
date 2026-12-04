@@ -13,7 +13,7 @@ const day = (value: string) =>
 
 /**
  * Legacy API keys (deprecated, PLT-004): read-only list plus revoke. Creating keys moved to
- * the Developer Portal (`/developers/credentials`).
+ * the CF Meet Partner Portal (https://console.cfmeet.com).
  */
 export default function ApiKeysContent() {
   const { data: keys = [], isLoading, error: fetchError } = useApiKeys();
@@ -56,7 +56,7 @@ export default function ApiKeysContent() {
           <div className="text-center py-12 bg-muted rounded-xl border border-dashed border-border">
             <Key className="w-8 h-8 mx-auto text-muted-foreground mb-3" />
             <p className="text-muted-foreground font-medium">No legacy API keys</p>
-            <p className="text-muted-foreground text-sm">Create API keys in the developer console.</p>
+            <p className="text-muted-foreground text-sm">Create API keys in the CF Meet Partner Portal.</p>
           </div>
         ) : (
           keys.map((key) => (

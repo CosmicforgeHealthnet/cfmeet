@@ -39,8 +39,12 @@ pub const TOKEN_PREFIX: &str = "cfinv_";
 
 const MEMBER_VIEW: &str = "jsonb_build_object( \
     'id', m.id, 'organizationId', m.tenant_id, 'userId', m.user_id, 'role', m.role, \
-    'status', m.status, 'joinedVia', m.joined_via, 'createdAt', m.created_at, \
-    'updatedAt', m.updated_at, 'version', m.version)";
+    'status', m.status, 'joinedVia', m.joined_via, 'identityKind', m.identity_kind, \
+    'displayName', (SELECT pa.display_name FROM devplat_partner_accounts pa \
+                     WHERE pa.id = m.user_id AND m.identity_kind = 'PARTNER'), \
+    'email', (SELECT pa.email FROM devplat_partner_accounts pa \
+               WHERE pa.id = m.user_id AND m.identity_kind = 'PARTNER'), \
+    'createdAt', m.created_at, 'updatedAt', m.updated_at, 'version', m.version)";
 
 const INVITATION_VIEW: &str = "jsonb_build_object( \
     'id', i.id, 'organizationId', i.tenant_id, 'email', i.invitee_email, 'role', i.role, \
@@ -398,9 +402,139 @@ pub async fn invite(
         },
     )
     .await?;
+    let delivery = email_invitation(state, &txn, tenant_id, &v, &invitee, &token).await?;
     txn.commit().await?;
     v["token"] = Value::from(token);
+    v["emailDelivery"] = Value::from(delivery);
     Ok((StatusCode::CREATED, v))
+}
+
+/// ADR 0075: emails the invitation link to the invitee (Partner Portal on and the
+/// Notification Service configured); `QUEUED` or `UNAVAILABLE`.
+async fn email_invitation<C: ConnectionTrait>(
+    state: &AppState,
+    db: &C,
+    tenant_id: Uuid,
+    invitation: &Value,
+    invitee: &str,
+    token: &str,
+) -> Result<&'static str, ApiError> {
+    let Some(key) = state.partner.as_ref().and_then(|p| p.sealing_key.as_ref()) else {
+        return Ok("UNAVAILABLE");
+    };
+    let id = invitation["id"]
+        .as_str()
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or(ApiError(ErrorCode::InternalError))?;
+    let id_text = id.to_string();
+    let correlation =
+        crate::domain::context::current_context().map(|c| c.correlation_id.as_str().to_string());
+    crate::partner::emails::enqueue(
+        db,
+        key,
+        crate::partner::emails::Email {
+            event_type: crate::partner::emails::INVITATION,
+            key: &[&id_text],
+            principal: id,
+            address: invitee,
+            account_id: None,
+            data: vec![
+                ("invitationId", json!(id_text)),
+                ("organizationId", json!(tenant_id)),
+                ("role", invitation["role"].clone()),
+                ("expiresAt", invitation["expiresAt"].clone()),
+            ],
+            code: None,
+            token: Some(token),
+            request_client: None,
+            ttl: Duration::days(INVITATION_TTL_DAYS),
+        },
+        correlation.as_deref(),
+        Utc::now(),
+    )
+    .await?;
+    Ok("QUEUED")
+}
+
+/// `POST /v1/organizations/{id}/invitations/{invitationId}/resend` (OWNER, ADR 0075): the
+/// PENDING invitation is replaced by a new one (new token, emailed, never returned); at
+/// most 4 invitations per address per workspace per day.
+pub async fn resend_invitation(
+    state: &AppState,
+    caller: &Caller,
+    tenant_id: Uuid,
+    invitation_id: Uuid,
+) -> Result<Value, ApiError> {
+    authorize(state, caller, tenant_id, Action::MembersManage).await?;
+    let human = caller.human()?.clone();
+    if state
+        .partner
+        .as_ref()
+        .and_then(|p| p.sealing_key.as_ref())
+        .is_none()
+    {
+        return Err(ApiError(ErrorCode::CapabilityUnavailable));
+    }
+    let now = Utc::now();
+    let txn = state.db.begin().await?;
+    let row = txn
+        .query_one(stmt(
+            "SELECT invitee_email, role FROM devplat_invitations \
+             WHERE id = $1 AND tenant_id = $2 AND status = 'PENDING' AND expires_at > $3 FOR UPDATE",
+            vec![invitation_id.into(), tenant_id.into(), now.into()],
+        ))
+        .await?
+        .ok_or(ApiError(ErrorCode::InvitationInvalid))?;
+    let invitee: String = row.try_get("", "invitee_email")?;
+    let role = parse_role(&row.try_get::<String>("", "role")?)?;
+    let recent: i64 = txn
+        .query_one(stmt(
+            "SELECT count(*) AS n FROM devplat_invitations \
+             WHERE tenant_id = $1 AND invitee_email = $2 AND created_at > $3",
+            vec![
+                tenant_id.into(),
+                invitee.clone().into(),
+                (now - Duration::days(1)).into(),
+            ],
+        ))
+        .await?
+        .ok_or(ApiError(ErrorCode::InternalError))?
+        .try_get("", "n")?;
+    if recent >= 4 {
+        return Err(ApiError(ErrorCode::RateLimited));
+    }
+    txn.execute(stmt(
+        "UPDATE devplat_invitations SET status = 'REVOKED', decided_at = $2, revoked_by_user_id = $3 WHERE id = $1",
+        vec![invitation_id.into(), now.into(), human.user_id.into()],
+    ))
+    .await?;
+    let (mut v, token) =
+        insert_invitation(&txn, tenant_id, &invitee, role, &caller.actor_ref()).await?;
+    let new_id = v["id"]
+        .as_str()
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or(ApiError(ErrorCode::InternalError))?;
+    txn.execute(stmt(
+        "UPDATE devplat_invitations SET resent_from = $2 WHERE id = $1",
+        vec![new_id.into(), invitation_id.into()],
+    ))
+    .await?;
+    let delivery = email_invitation(state, &txn, tenant_id, &v, &invitee, &token).await?;
+    activity::record(
+        &txn,
+        caller,
+        Event {
+            tenant_id,
+            action: "invitation.resent",
+            target_type: "INVITATION",
+            target_id: new_id.to_string(),
+            summary: json!({ "previousInvitationId": invitation_id, "role": role.as_str() }),
+        },
+    )
+    .await?;
+    txn.commit().await?;
+    v["emailDelivery"] = Value::from(delivery);
+    Ok(v)
 }
 
 /// Removes the one-time token from an idempotently stored response.
@@ -517,19 +651,46 @@ pub async fn accept(
     caller: &Caller,
     body: AcceptInvitation,
 ) -> Result<Value, ApiError> {
-    let human = caller.human()?.clone();
     let token = body.token.trim();
     if !token.starts_with(TOKEN_PREFIX) || token.len() > 128 {
         return Err(ApiError(ErrorCode::InvitationInvalid));
     }
+    accept_where(
+        state,
+        caller,
+        "i.token_digest = $1",
+        token_digest(token).into(),
+    )
+    .await
+}
+
+/// `POST /v1/partner-account/invitations/{id}/accept` (ADR 0075): a partner accepts an
+/// invitation sent to their verified email without the token.
+pub async fn accept_by_id(
+    state: &AppState,
+    caller: &Caller,
+    invitation_id: Uuid,
+) -> Result<Value, ApiError> {
+    accept_where(state, caller, "i.id = $1", invitation_id.into()).await
+}
+
+async fn accept_where(
+    state: &AppState,
+    caller: &Caller,
+    condition: &str,
+    key: sea_orm::Value,
+) -> Result<Value, ApiError> {
+    let human = caller.human()?.clone();
     let now = Utc::now();
     let txn = state.db.begin().await?;
     let row = txn
         .query_one(stmt(
-            "SELECT i.id, i.tenant_id, i.invitee_email, i.role, i.status, i.expires_at, o.state \
-             FROM devplat_invitations i JOIN devplat_organizations o ON o.tenant_id = i.tenant_id \
-             WHERE i.token_digest = $1 FOR UPDATE OF i",
-            vec![token_digest(token).into()],
+            &format!(
+                "SELECT i.id, i.tenant_id, i.invitee_email, i.role, i.status, i.expires_at, o.state \
+                 FROM devplat_invitations i JOIN devplat_organizations o ON o.tenant_id = i.tenant_id \
+                 WHERE {condition} FOR UPDATE OF i"
+            ),
+            vec![key],
         ))
         .await?
         .ok_or(ApiError(ErrorCode::InvitationInvalid))?;
@@ -570,14 +731,15 @@ pub async fn accept(
     let inserted = txn
         .execute(stmt(
             "INSERT INTO devplat_workspace_members \
-                 (id, tenant_id, user_id, role, status, joined_via, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, 'ACTIVE', 'INVITATION', $5, $5) ON CONFLICT DO NOTHING",
+                 (id, tenant_id, user_id, role, status, joined_via, identity_kind, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, 'ACTIVE', 'INVITATION', $6, $5, $5) ON CONFLICT DO NOTHING",
             vec![
                 member_id.into(),
                 tenant_id.into(),
                 human.user_id.into(),
                 role.as_str().into(),
                 now.into(),
+                human.kind.as_str().into(),
             ],
         ))
         .await?

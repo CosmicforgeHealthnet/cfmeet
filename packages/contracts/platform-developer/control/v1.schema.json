@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.cfmeet.com/platform-developer/control/v1.schema.json",
   "title": "CF Meet Developer Platform control plane v1",
-  "description": "Section 50 control-plane resources: organizations (Platform Access tenants), human workspace members and invitations, projects (Platform Access applications), environments (Platform Access environments), service accounts (read through Platform Access delegation; never credentials), commercial plan / assignment / billing-account references, immutable activity events and effective entitlements. Identity, credentials and scopes stay Platform Access's. 1.2.0 (Part VI Chapters 10–13): credentials (metadata only; the secret once), credential policy and quota restrictions, scope registry and grants, production-access requests / status / decisions, usage summaries, facts, limits and warnings, support profiles, entitlement overrides and the usage ingestion / reconciliation contract. 1.4.0 (ADR 0062 / 0063, CF Meet Platform Build): partner users (EndUser, EndUserList, Create/UpdateEndUserRequest), user tokens (UserTokenGrants, IssueUserTokenRequest, UpsertUserTokenRequest, UserToken, UserWithToken, RevokeSessionsResult), allowed websites (AllowedOrigins, PutAllowedOriginsRequest), push credential metadata (PushCredential(List), CreatePushCredentialRequest; secrets are write-only and sealed), production capabilities END_USERS and PUSH, usage type MESSAGE_SENT. 1.5.0 (ADR 0064 / 0065, CF Meet Apps): App, AppManifest, PutAppRequest, AppStatus, AppClientSecret (once), AppGrant(List), PutAppTestAccountsRequest, OperatorApp, AppDecisionRequest, DirectoryApp(List) and the OAuth wire shapes (snake_case): OAuthTokenRequest, OAuthRevokeRequest, OAuthToken, OAuthError, OAuthUserinfo, OAuthMetadata. 1.6.0 (ADR 0068): operator read models for the admin bridge (OperatorProject, OperatorEnvironment, OperatorMember, OperatorInvitation, OperatorPushProvider, OperatorWebhook, OperatorWebhookDelivery, OperatorAppSummary, OperatorAppVersion, OperatorAppInstallation and their lists): identifiers, names, states, counts and timestamps only.",
+  "description": "Section 50 control-plane resources: organizations (Platform Access tenants), human workspace members and invitations, projects (Platform Access applications), environments (Platform Access environments), service accounts (read through Platform Access delegation; never credentials), commercial plan / assignment / billing-account references, immutable activity events and effective entitlements. Identity, credentials and scopes stay Platform Access's. 1.2.0 (Part VI Chapters 10–13): credentials (metadata only; the secret once), credential policy and quota restrictions, scope registry and grants, production-access requests / status / decisions, usage summaries, facts, limits and warnings, support profiles, entitlement overrides and the usage ingestion / reconciliation contract. 1.4.0 (ADR 0062 / 0063, CF Meet Platform Build): partner users (EndUser, EndUserList, Create/UpdateEndUserRequest), user tokens (UserTokenGrants, IssueUserTokenRequest, UpsertUserTokenRequest, UserToken, UserWithToken, RevokeSessionsResult), allowed websites (AllowedOrigins, PutAllowedOriginsRequest), push credential metadata (PushCredential(List), CreatePushCredentialRequest; secrets are write-only and sealed), production capabilities END_USERS and PUSH, usage type MESSAGE_SENT. 1.5.0 (ADR 0064 / 0065, CF Meet Apps): App, AppManifest, PutAppRequest, AppStatus, AppClientSecret (once), AppGrant(List), PutAppTestAccountsRequest, OperatorApp, AppDecisionRequest, DirectoryApp(List) and the OAuth wire shapes (snake_case): OAuthTokenRequest, OAuthRevokeRequest, OAuthToken, OAuthError, OAuthUserinfo, OAuthMetadata. 1.6.0 (ADR 0068): operator read models for the admin bridge (OperatorProject, OperatorEnvironment, OperatorMember, OperatorInvitation, OperatorPushProvider, OperatorWebhook, OperatorWebhookDelivery, OperatorAppSummary, OperatorAppVersion, OperatorAppInstallation and their lists): identifiers, names, states, counts and timestamps only. 1.14.0 (ADR 0075, Partner Portal): partner accounts and sessions (PartnerAccount, PartnerSession, sign-in / sign-up / SSO / two-step shapes), account self-service (sessions, security events, invitations, notifications, TOTP), onboarding, health overview, usage series and endpoints, request logs and error groups, webhook health, alert rules and alerts, go-live prechecks, NEEDS_INFO and the partner timeline, workspace SSO / domains / security policy, support tickets, platform status and changelog, the gateway request-log batch and the HQ operator shapes (snake_case) for partner accounts, sign-ups, tickets, incidents and changelog. Member gains displayName / email, InvitationWithToken emailDelivery, Credential lastUsedAt / unused, SubmitProductionAccessRequest the go-live application fields.",
   "anyOf": [
     {
       "$ref": "#/$defs/Organization"
@@ -323,6 +323,39 @@
         "version": {
           "type": "integer",
           "minimum": 1
+        },
+        "displayName": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 80,
+              "description": "Partner account display name (null for a legacy CF Meet member not yet moved)."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "email": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 254,
+              "pattern": "^[^@\\s]+@[^@\\s]+$",
+              "description": "Partner account email (null for a legacy CF Meet member not yet moved)."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "identityKind": {
+          "enum": [
+            "CFMEET",
+            "PARTNER"
+          ],
+          "description": "ADR 0075: whether the member is a legacy CF Meet account or a Partner Portal account."
         }
       }
     },
@@ -498,6 +531,13 @@
           "type": "string",
           "pattern": "^cfinv_[A-Za-z0-9_-]{43}$",
           "description": "One-time acceptance token, returned ONLY in this response (stored as a digest; never readable again)."
+        },
+        "emailDelivery": {
+          "enum": [
+            "QUEUED",
+            "UNAVAILABLE"
+          ],
+          "description": "Partner Portal: the invitee is emailed a link to https://console.cfmeet.com/invitations/accept#token=… (UNAVAILABLE: copy the link instead)."
         }
       }
     },
@@ -2326,6 +2366,22 @@
         },
         "limits": {
           "$ref": "#/$defs/QuotaRestrictionValues"
+        },
+        "lastUsedAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "description": "Last authenticated use (Partner Portal)."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "unused": {
+          "type": "boolean",
+          "description": "No use for 30 days."
         }
       },
       "description": "Section 54: metadata of a Platform Access API credential. Never a secret or verifier."
@@ -2741,6 +2797,7 @@
       "enum": [
         "PRODUCTION_REQUESTED",
         "UNDER_REVIEW",
+        "NEEDS_INFO",
         "APPROVED",
         "REJECTED",
         "CANCELLED",
@@ -2997,6 +3054,40 @@
         "useCaseSummary": {
           "type": "string",
           "maxLength": 1000
+        },
+        "legalEntityName": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "registeredAddress": {
+          "type": "string",
+          "maxLength": 500,
+          "minLength": 1
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$",
+          "description": "ISO 3166-1 alpha-2."
+        },
+        "website": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 200,
+          "pattern": "^https://"
+        },
+        "useCase": {
+          "type": "string",
+          "maxLength": 2000,
+          "minLength": 1
+        },
+        "expectedMonthlyActiveUsers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "dataProcessingAgreementAccepted": {
+          "const": true
         }
       }
     },
@@ -9877,6 +9968,3162 @@
         },
         "nextCursor": {
           "type": "null"
+        }
+      }
+    },
+    "Alert": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "environmentId",
+        "firedAt",
+        "resolvedAt",
+        "summary"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "kind": {
+          "$ref": "#/$defs/AlertRuleKind"
+        },
+        "environmentId": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "firedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolvedAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "AlertList": {
+      "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Alert"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "AlertRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "enabled",
+        "threshold"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/AlertRuleKind"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "environmentId": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        }
+      }
+    },
+    "AlertRuleKind": {
+      "enum": [
+        "ERROR_RATE",
+        "USAGE_PERCENT_OF_LIMIT",
+        "WEBHOOK_FAILURES",
+        "KEY_EXPIRING"
+      ],
+      "description": "ERROR_RATE: percent over 15 minutes; USAGE_PERCENT_OF_LIMIT: percent; WEBHOOK_FAILURES: consecutive failures; KEY_EXPIRING: days."
+    },
+    "AlertRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rules"
+      ],
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AlertRule"
+          },
+          "maxItems": 50
+        }
+      }
+    },
+    "ChangelogEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "publishedAt",
+        "title",
+        "body",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "kind": {
+          "enum": [
+            "FEATURE",
+            "CHANGE",
+            "DEPRECATION",
+            "FIX"
+          ]
+        }
+      }
+    },
+    "ChangelogList": {
+      "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChangelogEntry"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "CreateSsoDomainRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domain"
+      ],
+      "properties": {
+        "domain": {
+          "type": "string",
+          "maxLength": 253,
+          "minLength": 3,
+          "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+        }
+      }
+    },
+    "CreateSupportTicketRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subject",
+        "category",
+        "priority",
+        "body"
+      ],
+      "properties": {
+        "subject": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "category": {
+          "$ref": "#/$defs/SupportTicketCategory"
+        },
+        "priority": {
+          "$ref": "#/$defs/SupportTicketPriority"
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 10000,
+          "minLength": 1
+        },
+        "projectId": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "environmentId": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        }
+      }
+    },
+    "EndpointUsage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "method",
+        "path",
+        "requests",
+        "errors",
+        "p50Ms",
+        "p95Ms"
+      ],
+      "properties": {
+        "operation": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "errors": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p50Ms": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p95Ms": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "EndpointUsageList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EndpointUsage"
+          },
+          "maxItems": 500
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ErrorGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "errorCode",
+        "status",
+        "operation",
+        "count",
+        "lastSeenAt",
+        "hint",
+        "docsUrl"
+      ],
+      "properties": {
+        "errorCode": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Z0-9_]{1,64}$"
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 599
+        },
+        "operation": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "hint": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "docsUrl": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 500,
+              "format": "uri"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ErrorGroupList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ErrorGroup"
+          },
+          "maxItems": 200
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "GatewayRequestLogBatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "records"
+      ],
+      "properties": {
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GatewayRequestLogRecord"
+          },
+          "minItems": 1,
+          "maxItems": 500
+        }
+      }
+    },
+    "GatewayRequestLogRecord": {
+      "description": "One proxied request of an environment (API Gateway). tenantId is null for console (DEVELOPER_SESSION) requests, which the gateway records only after the Developer Platform answered 2xx for the environment named in the path.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestId",
+        "occurredAt",
+        "environmentId",
+        "tenantId",
+        "credentialId",
+        "method",
+        "path",
+        "operation",
+        "status",
+        "latencyMs",
+        "sdk",
+        "errorCode"
+      ],
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "environmentId": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "tenantId": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "credentialId": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^/",
+          "description": "The route template (never the raw path or query)."
+        },
+        "operation": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[A-Za-z][A-Za-z0-9_.]{0,119}$",
+          "description": "Contract operationId of the route."
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "latencyMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600000
+        },
+        "sdk": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._/@+-]{1,64}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `X-CF-SDK` request header (null when absent or not of this form)."
+        },
+        "errorCode": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z0-9_]{1,64}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`error.code` of the JSON error answer (status >= 400), else null."
+        }
+      }
+    },
+    "MarkPartnerNotificationsReadRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ids"
+          ],
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+              },
+              "minItems": 1,
+              "maxItems": 100
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "all"
+          ],
+          "properties": {
+            "all": {
+              "const": true
+            }
+          }
+        }
+      ]
+    },
+    "Onboarding": {
+      "description": "Onboarding checklist, ticked from real events (automation 2).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "steps",
+        "firstSuccessfulCallAt",
+        "timeToFirstCallSeconds"
+      ],
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "done",
+              "doneAt"
+            ],
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/OnboardingStepKey"
+              },
+              "done": {
+                "type": "boolean"
+              },
+              "doneAt": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "maxItems": 16
+        },
+        "firstSuccessfulCallAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timeToFirstCallSeconds": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "OnboardingStepKey": {
+      "enum": [
+        "API_KEY_CREATED",
+        "FIRST_API_CALL",
+        "WEBHOOK_ADDED",
+        "USER_TOKEN_ISSUED",
+        "GO_LIVE_REQUESTED"
+      ]
+    },
+    "OperatorChangelogRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "body",
+        "kind",
+        "operation_id"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 20000,
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "FEATURE",
+            "CHANGE",
+            "DEPRECATION",
+            "FIX"
+          ]
+        },
+        "published_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "operation_id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        }
+      }
+    },
+    "OperatorPartnerAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "email",
+        "display_name",
+        "company_name",
+        "country",
+        "state",
+        "mfa_enabled",
+        "created_at",
+        "last_sign_in_at",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Masked (a***@acme.io)."
+        },
+        "display_name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "company_name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "country": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$",
+              "description": "ISO 3166-1 alpha-2."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/PartnerAccountStatus"
+        },
+        "mfa_enabled": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "last_sign_in_at": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "OperatorPartnerAccountDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "account",
+        "workspaces",
+        "active_sessions",
+        "sso_signed_in"
+      ],
+      "properties": {
+        "account": {
+          "$ref": "#/$defs/OperatorPartnerAccount"
+        },
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "organization_id",
+              "role"
+            ],
+            "properties": {
+              "organization_id": {
+                "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+              },
+              "role": {
+                "$ref": "#/$defs/Role"
+              }
+            }
+          },
+          "maxItems": 200
+        },
+        "active_sessions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sso_signed_in": {
+          "type": "boolean"
+        }
+      }
+    },
+    "OperatorPartnerAccountList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OperatorPartnerAccount"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "OperatorPartnerAccountStateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "reason_code",
+        "expected_version",
+        "operation_id"
+      ],
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/PartnerAccountStatus"
+        },
+        "reason_code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operation_id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        }
+      }
+    },
+    "OperatorPartnerSecurityEventList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "occurred_at",
+              "client_label"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+              },
+              "type": {
+                "$ref": "#/$defs/PartnerSecurityEventType"
+              },
+              "occurred_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "client_label": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "OperatorPartnerSignOutRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason_code",
+        "operation_id"
+      ],
+      "properties": {
+        "reason_code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+        },
+        "operation_id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        }
+      }
+    },
+    "OperatorPartnerSignUpList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "account_id",
+              "company_name",
+              "country",
+              "created_at",
+              "starter_status"
+            ],
+            "properties": {
+              "account_id": {
+                "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+              },
+              "company_name": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "country": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z]{2}$",
+                    "description": "ISO 3166-1 alpha-2."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "starter_status": {
+                "enum": [
+                  "READY",
+                  "PARTIAL"
+                ]
+              }
+            }
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "OperatorPlatformIncidentRequest": {
+      "description": "Records a new incident, or (incident_id) updates one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "status",
+        "components",
+        "operation_id"
+      ],
+      "properties": {
+        "incident_id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "status": {
+          "enum": [
+            "INVESTIGATING",
+            "IDENTIFIED",
+            "MONITORING",
+            "RESOLVED"
+          ]
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1
+          },
+          "maxItems": 32
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolved_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "operation_id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        }
+      }
+    },
+    "OperatorRequestInfoRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reason_code",
+        "note",
+        "expected_version",
+        "operation_id"
+      ],
+      "properties": {
+        "reason_code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 2000,
+          "minLength": 1,
+          "description": "Shown to the partner."
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operation_id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        }
+      }
+    },
+    "OperatorSupportTicket": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "organization_id",
+        "subject",
+        "category",
+        "priority",
+        "state",
+        "created_at",
+        "updated_at",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "organization_id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "category": {
+          "$ref": "#/$defs/SupportTicketCategory"
+        },
+        "priority": {
+          "$ref": "#/$defs/SupportTicketPriority"
+        },
+        "state": {
+          "$ref": "#/$defs/SupportTicketState"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "OperatorSupportTicketDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ticket",
+        "messages"
+      ],
+      "properties": {
+        "ticket": {
+          "$ref": "#/$defs/OperatorSupportTicket"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "author_kind",
+              "author_ref",
+              "body",
+              "created_at"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+              },
+              "author_kind": {
+                "enum": [
+                  "PARTNER",
+                  "STAFF"
+                ]
+              },
+              "author_ref": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 160,
+                    "description": "hq:<staff id> for staff replies; null for partner messages."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "maxItems": 500
+        }
+      }
+    },
+    "OperatorSupportTicketList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/OperatorSupportTicket"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "OperatorTicketReplyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "body",
+        "expected_version",
+        "operation_id"
+      ],
+      "properties": {
+        "body": {
+          "type": "string",
+          "maxLength": 10000,
+          "minLength": 1
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operation_id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        }
+      }
+    },
+    "OperatorTicketStateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "reason_code",
+        "expected_version",
+        "operation_id"
+      ],
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/SupportTicketState"
+        },
+        "reason_code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operation_id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        }
+      }
+    },
+    "OrganizationSso": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "issuer",
+        "clientId",
+        "clientSecretConfigured",
+        "enabled",
+        "enforce"
+      ],
+      "properties": {
+        "issuer": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 500,
+              "format": "uri"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clientId": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clientSecretConfigured": {
+          "type": "boolean",
+          "description": "The client secret is write-only (sealed)."
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "enforce": {
+          "type": "boolean"
+        }
+      }
+    },
+    "PartnerAccount": {
+      "description": "A partner account (the person signed in to the Partner Portal).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "email",
+        "displayName",
+        "companyName",
+        "country",
+        "website",
+        "status",
+        "weeklyDigest",
+        "createdAt",
+        "lastSignInAt",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^@\\s]+@[^@\\s]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "companyName": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        },
+        "country": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$",
+              "description": "ISO 3166-1 alpha-2."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "website": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 200,
+              "pattern": "^https://"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/PartnerAccountStatus"
+        },
+        "weeklyDigest": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastSignInAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "PartnerAccountStatus": {
+      "enum": [
+        "ACTIVE",
+        "SUSPENDED",
+        "CLOSED"
+      ]
+    },
+    "PartnerEmailCodeChallenge": {
+      "description": "Always returned (202) whether or not an account exists: no enumeration. Over the per-email limits the challenge can never verify and no email is sent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "challengeId",
+        "expiresAt",
+        "resendAfter",
+        "codeLength"
+      ],
+      "properties": {
+        "challengeId": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resendAfter": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "codeLength": {
+          "const": 6
+        }
+      }
+    },
+    "PartnerEmailCodeRequest": {
+      "description": "Partner Portal sign-in: the email to send a 6-digit code to (trimmed, lower-cased).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "email"
+      ],
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^@\\s]+@[^@\\s]+$"
+        }
+      }
+    },
+    "PartnerInvitation": {
+      "description": "A pending invitation addressed to the signed-in partner's verified email.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "organizationId",
+        "organizationName",
+        "role",
+        "invitedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "organizationId": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "organizationName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "invitedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "PartnerInvitationList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PartnerInvitation"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "PartnerMfaRequired": {
+      "description": "Two-step sign-in: finish with POST /v1/partner-auth/mfa/verify.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "mfaToken"
+      ],
+      "properties": {
+        "outcome": {
+          "const": "MFA_REQUIRED"
+        },
+        "mfaToken": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^cfpmf_[A-Za-z0-9_-]{43}$"
+        }
+      }
+    },
+    "PartnerMfaVerifyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mfaToken",
+        "code"
+      ],
+      "properties": {
+        "mfaToken": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^cfpmf_[A-Za-z0-9_-]{43}$"
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^([0-9]{6}|[A-Za-z0-9]{4,8}(-[A-Za-z0-9]{4,8}){1,3})$",
+          "description": "A 6-digit authenticator code or an unused recovery code."
+        }
+      }
+    },
+    "PartnerNotification": {
+      "description": "An in-portal notification (alerts, decisions, invitations).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "body",
+        "link",
+        "createdAt",
+        "readAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "link": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 500
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "readAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "PartnerNotificationList": {
+      "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PartnerNotification"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "PartnerOverview": {
+      "description": "Health tiles for the last 24 hours (each null when there is no data). Rates are fractions (0-1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "calls",
+        "errorRate",
+        "p95LatencyMs",
+        "webhookSuccessRate",
+        "asOf"
+      ],
+      "properties": {
+        "calls": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "errorRate": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p95LatencyMs": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "webhookSuccessRate": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "PartnerProfileRequired": {
+      "description": "Verified email without an account: finish with POST /v1/partner-auth/sign-up (token single use, 30 min).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "signUpToken",
+        "signUpTokenExpiresAt",
+        "email"
+      ],
+      "properties": {
+        "outcome": {
+          "const": "PROFILE_REQUIRED"
+        },
+        "signUpToken": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^cfpsu_[A-Za-z0-9_-]{43}$"
+        },
+        "signUpTokenExpiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^@\\s]+@[^@\\s]+$"
+        }
+      }
+    },
+    "PartnerRecoveryCodes": {
+      "description": "Ten single-use recovery codes, shown once.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recoveryCodes"
+      ],
+      "properties": {
+        "recoveryCodes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 32,
+            "minLength": 8
+          },
+          "minItems": 10,
+          "maxItems": 10
+        }
+      }
+    },
+    "PartnerRefreshRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "refreshToken"
+      ],
+      "properties": {
+        "refreshToken": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^cfpr_[A-Za-z0-9_-]{43}$"
+        }
+      }
+    },
+    "PartnerRefreshResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session"
+      ],
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/PartnerSession"
+        }
+      }
+    },
+    "PartnerSecurityEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "occurredAt",
+        "clientLabel"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "type": {
+          "$ref": "#/$defs/PartnerSecurityEventType"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "clientLabel": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "PartnerSecurityEventList": {
+      "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PartnerSecurityEvent"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "PartnerSecurityEventType": {
+      "enum": [
+        "SIGNED_IN",
+        "SIGNED_OUT",
+        "SESSION_REVOKED",
+        "NEW_DEVICE",
+        "PROFILE_UPDATED",
+        "SIGNED_OUT_BY_HQ",
+        "SUSPENDED",
+        "RESTORED",
+        "SSO_SIGNED_IN",
+        "MFA_ENABLED",
+        "MFA_DISABLED"
+      ]
+    },
+    "PartnerSession": {
+      "description": "A Partner Portal session: `cfps_` access token (15 min) and `cfpr_` refresh token (rotated on every use, 30 days). Stored as SHA-256 digests only.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sessionId",
+        "accessToken",
+        "accessTokenExpiresAt",
+        "refreshToken",
+        "refreshTokenExpiresAt"
+      ],
+      "properties": {
+        "sessionId": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "accessToken": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^cfps_[A-Za-z0-9_-]{43}$"
+        },
+        "accessTokenExpiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "refreshToken": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^cfpr_[A-Za-z0-9_-]{43}$"
+        },
+        "refreshTokenExpiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "PartnerSessionInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "current",
+        "clientLabel",
+        "createdAt",
+        "lastUsedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "current": {
+          "type": "boolean"
+        },
+        "clientLabel": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Derived from the user agent (\"Chrome on macOS\"), never the raw header."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastUsedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "PartnerSessionList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PartnerSessionInfo"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "PartnerSignInResult": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PartnerSignedIn"
+        },
+        {
+          "$ref": "#/$defs/PartnerProfileRequired"
+        },
+        {
+          "$ref": "#/$defs/PartnerMfaRequired"
+        }
+      ]
+    },
+    "PartnerSignUpRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "signUpToken",
+        "displayName",
+        "companyName",
+        "acceptTerms"
+      ],
+      "properties": {
+        "signUpToken": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^cfpsu_[A-Za-z0-9_-]{43}$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "companyName": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$",
+          "description": "ISO 3166-1 alpha-2."
+        },
+        "website": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 200,
+          "pattern": "^https://"
+        },
+        "useCase": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "acceptTerms": {
+          "const": true
+        }
+      }
+    },
+    "PartnerSignUpResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "session",
+        "account",
+        "starter"
+      ],
+      "properties": {
+        "session": {
+          "$ref": "#/$defs/PartnerSession"
+        },
+        "account": {
+          "$ref": "#/$defs/PartnerAccount"
+        },
+        "starter": {
+          "description": "Sign-up provisioning (automation 1): workspace, \"My first project\", a SANDBOX environment, a service account and a SANDBOX key. PARTIAL: Platform Access was unreachable; the worker finishes provisioning (ids are null until created) and the partner creates the key.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "organizationId",
+            "projectId",
+            "environmentId",
+            "credential",
+            "status"
+          ],
+          "properties": {
+            "organizationId": {
+              "oneOf": [
+                {
+                  "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "projectId": {
+              "oneOf": [
+                {
+                  "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "environmentId": {
+              "oneOf": [
+                {
+                  "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "credential": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/PartnerStarterCredential"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "status": {
+              "enum": [
+                "READY",
+                "PARTIAL"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "PartnerSignedIn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "session",
+        "account"
+      ],
+      "properties": {
+        "outcome": {
+          "const": "SIGNED_IN"
+        },
+        "session": {
+          "$ref": "#/$defs/PartnerSession"
+        },
+        "account": {
+          "$ref": "#/$defs/PartnerAccount"
+        }
+      }
+    },
+    "PartnerSsoCompleteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "code"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "maxLength": 512,
+          "minLength": 16
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 2048,
+          "minLength": 1
+        }
+      }
+    },
+    "PartnerSsoStartRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "email"
+      ],
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254,
+          "pattern": "^[^@\\s]+@[^@\\s]+$"
+        }
+      }
+    },
+    "PartnerSsoStartResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authorizationUrl"
+      ],
+      "properties": {
+        "authorizationUrl": {
+          "type": "string",
+          "maxLength": 2048,
+          "format": "uri",
+          "pattern": "^https://"
+        }
+      }
+    },
+    "PartnerStarterCredential": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "secret",
+        "prefix"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "secret": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 16,
+          "pattern": "^cfmk_sbx_",
+          "description": "Shown exactly once (this response)."
+        },
+        "prefix": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^cfmk_sbx_"
+        }
+      }
+    },
+    "PartnerTotpCodeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        }
+      }
+    },
+    "PartnerTotpDisableRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^([0-9]{6}|[A-Za-z0-9]{4,8}(-[A-Za-z0-9]{4,8}){1,3})$",
+          "description": "A 6-digit authenticator code or an unused recovery code."
+        }
+      }
+    },
+    "PartnerTotpEnrollment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "secret",
+        "otpauthUrl"
+      ],
+      "properties": {
+        "secret": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 16,
+          "pattern": "^[A-Z2-7]+=*$",
+          "description": "Base32 TOTP secret (shown once; confirm to enable)."
+        },
+        "otpauthUrl": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^otpauth://totp/"
+        }
+      }
+    },
+    "PartnerVerifyCodeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "challengeId",
+        "code"
+      ],
+      "properties": {
+        "challengeId": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 6,
+          "pattern": "^[0-9]{6}$"
+        }
+      }
+    },
+    "PlatformIncident": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "status",
+        "startedAt",
+        "resolvedAt",
+        "components"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "status": {
+          "enum": [
+            "INVESTIGATING",
+            "IDENTIFIED",
+            "MONITORING",
+            "RESOLVED"
+          ]
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "resolvedAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "maxItems": 32
+        }
+      }
+    },
+    "PlatformStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "incidents"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "OPERATIONAL",
+            "DEGRADED",
+            "OUTAGE"
+          ]
+        },
+        "incidents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlatformIncident"
+          },
+          "maxItems": 50
+        }
+      }
+    },
+    "PostSupportTicketMessageRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "body"
+      ],
+      "properties": {
+        "body": {
+          "type": "string",
+          "maxLength": 10000,
+          "minLength": 1
+        }
+      }
+    },
+    "ProductionAccessTimeline": {
+      "description": "Partner-visible history: staff identities are never shown; only messages meant for the partner.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "state",
+              "actorKind",
+              "reasonCode",
+              "message"
+            ],
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "$ref": "#/$defs/ProductionRequestState"
+              },
+              "actorKind": {
+                "enum": [
+                  "PARTNER",
+                  "STAFF",
+                  "SYSTEM"
+                ]
+              },
+              "reasonCode": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "message": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "maxItems": 200
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ProductionPrecheckKey": {
+      "enum": [
+        "WEBHOOK_HTTPS_REACHABLE",
+        "ALLOWED_WEBSITES_SET",
+        "SUPPORT_CONTACT_SET",
+        "ERROR_RATE_OK",
+        "SANDBOX_TRAFFIC_SEEN"
+      ]
+    },
+    "ProductionPrechecks": {
+      "description": "A recommendation only: go-live is decided by HQ verification.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checks"
+      ],
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "status",
+              "detail"
+            ],
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/ProductionPrecheckKey"
+              },
+              "status": {
+                "enum": [
+                  "PASS",
+                  "WARN",
+                  "FAIL"
+                ]
+              },
+              "detail": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "maxItems": 32
+        }
+      }
+    },
+    "PutOrganizationSsoRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "issuer",
+        "clientId",
+        "enabled",
+        "enforce"
+      ],
+      "properties": {
+        "issuer": {
+          "type": "string",
+          "maxLength": 500,
+          "format": "uri",
+          "pattern": "^https://"
+        },
+        "clientId": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "clientSecret": {
+          "type": "string",
+          "maxLength": 1000,
+          "minLength": 1,
+          "description": "Write-only; sealed. Omit to keep the stored secret."
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "enforce": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RequestLogDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry",
+        "webhookDeliveries"
+      ],
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/RequestLogEntry"
+        },
+        "webhookDeliveries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "deliveryId",
+              "webhookId",
+              "eventType",
+              "status",
+              "createdAt"
+            ],
+            "properties": {
+              "deliveryId": {
+                "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+              },
+              "webhookId": {
+                "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+              },
+              "eventType": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "maxItems": 50
+        }
+      }
+    },
+    "RequestLogEntry": {
+      "description": "One API request as the API Gateway saw it: no bodies, no query strings, no addresses; kept 30 days.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestId",
+        "occurredAt",
+        "method",
+        "path",
+        "operation",
+        "status",
+        "latencyMs",
+        "credentialId",
+        "sdk",
+        "errorCode"
+      ],
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "The route template (never the raw path or query)."
+        },
+        "operation": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "latencyMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "credentialId": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sdk": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._/@+-]{1,64}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `X-CF-SDK` request header (null when absent or not of this form)."
+        },
+        "errorCode": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z0-9_]{1,64}$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`error.code` of the JSON error answer (status >= 400), else null."
+        }
+      }
+    },
+    "RequestLogList": {
+      "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RequestLogEntry"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "RespondProductionAccessRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "message"
+      ],
+      "properties": {
+        "message": {
+          "type": "string",
+          "maxLength": 2000,
+          "minLength": 1
+        }
+      }
+    },
+    "SecurityPolicy": {
+      "description": "requireSso: members in a claimed domain must use SSO; requireMfa: members without TOTP set it up before console access; allowedIpRanges: other console addresses get 403 IP_NOT_ALLOWED.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requireSso",
+        "requireMfa",
+        "allowedIpRanges"
+      ],
+      "properties": {
+        "requireSso": {
+          "type": "boolean"
+        },
+        "requireMfa": {
+          "type": "boolean"
+        },
+        "allowedIpRanges": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 43,
+            "minLength": 3,
+            "pattern": "^[0-9A-Fa-f:.]+/[0-9]{1,3}$"
+          },
+          "maxItems": 20
+        }
+      }
+    },
+    "SsoDomain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "domain",
+        "status",
+        "verificationRecord",
+        "verifiedAt",
+        "createdAt"
+      ],
+      "properties": {
+        "domain": {
+          "type": "string",
+          "maxLength": 253,
+          "minLength": 3,
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+        },
+        "status": {
+          "enum": [
+            "PENDING",
+            "VERIFIED"
+          ]
+        },
+        "verificationRecord": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^cfmeet-partner-verification=[A-Za-z0-9_-]{16,64}$",
+          "description": "The DNS TXT record to publish on the domain."
+        },
+        "verifiedAt": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "SsoDomainList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SsoDomain"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "SupportTicket": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "organizationId",
+        "subject",
+        "category",
+        "priority",
+        "state",
+        "projectId",
+        "environmentId",
+        "requestId",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "organizationId": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "category": {
+          "$ref": "#/$defs/SupportTicketCategory"
+        },
+        "priority": {
+          "$ref": "#/$defs/SupportTicketPriority"
+        },
+        "state": {
+          "$ref": "#/$defs/SupportTicketState"
+        },
+        "projectId": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "environmentId": {
+          "oneOf": [
+            {
+              "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requestId": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "SupportTicketCategory": {
+      "enum": [
+        "TECHNICAL",
+        "BILLING",
+        "ACCOUNT",
+        "GO_LIVE",
+        "OTHER"
+      ]
+    },
+    "SupportTicketDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ticket",
+        "messages"
+      ],
+      "properties": {
+        "ticket": {
+          "$ref": "#/$defs/SupportTicket"
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SupportTicketMessage"
+          },
+          "maxItems": 500
+        }
+      }
+    },
+    "SupportTicketList": {
+      "description": "A page of results (`items`); pass `nextCursor` as `cursor` for the next page (null: last page).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SupportTicket"
+          },
+          "maxItems": 100
+        },
+        "nextCursor": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "SupportTicketMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "authorKind",
+        "authorName",
+        "body",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+        },
+        "authorKind": {
+          "enum": [
+            "PARTNER",
+            "STAFF"
+          ]
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Staff are shown as \"CF Meet Support\"."
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "SupportTicketPriority": {
+      "enum": [
+        "LOW",
+        "NORMAL",
+        "HIGH",
+        "URGENT"
+      ]
+    },
+    "SupportTicketState": {
+      "enum": [
+        "OPEN",
+        "WAITING_ON_PARTNER",
+        "WAITING_ON_CF_MEET",
+        "RESOLVED",
+        "CLOSED"
+      ]
+    },
+    "UpdatePartnerAccountRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "companyName": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1
+        },
+        "country": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$",
+              "description": "ISO 3166-1 alpha-2."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "website": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "uri",
+              "maxLength": 200,
+              "pattern": "^https://"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "weeklyDigest": {
+          "type": "boolean"
+        }
+      },
+      "minProperties": 1
+    },
+    "UsageSeries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "series"
+      ],
+      "properties": {
+        "series": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "bucket",
+              "requests",
+              "errors",
+              "p50Ms",
+              "p95Ms"
+            ],
+            "properties": {
+              "bucket": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "requests": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "errors": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "p50Ms": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "p95Ms": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "maxItems": 2000
+        }
+      }
+    },
+    "WebhookHealth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "successRate24h",
+        "failingEndpoints"
+      ],
+      "properties": {
+        "successRate24h": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "failingEndpoints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "webhookId",
+              "url",
+              "lastStatus",
+              "consecutiveFailures",
+              "disabled"
+            ],
+            "properties": {
+              "webhookId": {
+                "$ref": "https://schemas.cfmeet.com/platform/common/v1.schema.json#/$defs/Uuid"
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "lastStatus": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 599
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "consecutiveFailures": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "disabled": {
+                "type": "boolean"
+              }
+            }
+          },
+          "maxItems": 100
         }
       }
     }

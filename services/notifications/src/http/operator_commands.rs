@@ -485,7 +485,9 @@ pub async fn remove_suppression(
 
 /// Categories whose ACTIVE needs the Account CRITICAL lane (codes and security notices):
 /// the coordinated release's own list, plus every category the catalogue routes on the
-/// CRITICAL lane.
+/// CRITICAL lane for the Meeting Service (only its decisions take an Account lease; the
+/// Partner Portal sign-in code, CRITICAL from the Developer Platform under
+/// DEVELOPER_PLATFORM, needs none).
 const CRITICAL_CATEGORIES: [&str; 6] = [
     "AUTH_VERIFICATION",
     "AUTH_PASSWORD_RESET",
@@ -507,7 +509,9 @@ const CHANNELS: [&str; 4] = ["EMAIL", "PUSH", "IN_APP", "OPERATOR"];
 fn critical(category: &str) -> bool {
     CRITICAL_CATEGORIES.contains(&category)
         || catalogue::ROUTES.iter().any(|r| {
-            r.route_category == category && r.lane() == cf_notification_client::Lane::Critical
+            r.route_category == category
+                && r.lane() == cf_notification_client::Lane::Critical
+                && r.spec().producer == Some(cf_notification_client::Producer::MeetingService)
         })
 }
 
@@ -922,10 +926,21 @@ mod tests {
     fn every_catalogue_critical_category_is_refused() {
         let f = facts();
         for r in catalogue::ROUTES {
-            if r.lane() == cf_notification_client::Lane::Critical {
+            if r.lane() == cf_notification_client::Lane::Critical
+                && r.spec().producer == Some(cf_notification_client::Producer::MeetingService)
+            {
                 assert!(routing_gate(r.route_category, "EMAIL", Mode::Active, &f).is_some());
             }
         }
+        // ADR 0075: the Partner Portal sign-in code is CRITICAL without an Account lease, so
+        // DEVELOPER_PLATFORM stays activatable once the email provider is configured.
+        let code = catalogue::route("developer-platform.partner.sign-in-code.requested").unwrap();
+        assert_eq!(code.lane(), cf_notification_client::Lane::Critical);
+        assert_eq!(code.route_category, "DEVELOPER_PLATFORM");
+        assert_eq!(
+            routing_gate("DEVELOPER_PLATFORM", "EMAIL", Mode::Active, &f),
+            None
+        );
     }
 
     #[test]

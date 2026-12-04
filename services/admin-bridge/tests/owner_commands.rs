@@ -55,7 +55,9 @@ fn sample_in(kind: In) -> Value {
         In::Int(min, _) | In::NullableInt(min, _) => json!(min),
         In::Uuid | In::NullableUuid => json!(ID),
         In::Code => json!("ABUSE"),
-        In::Str(min, _) | In::NullableStr(min, _) => json!("x".repeat(min.max(3))),
+        In::Str(min, _) | In::NullableStr(min, _) | In::Text(min, _) => {
+            json!("x".repeat(min.max(3)))
+        }
         In::UuidList(_) => json!([ID]),
         In::Object => json!({"section": {"enabled": true}}),
         In::EnumList(values, _) => json!([values[0]]),

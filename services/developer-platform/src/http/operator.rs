@@ -277,6 +277,7 @@ async fn decide_production_request(
         "reject" => C::Reject,
         "suspend" => C::Suspend,
         "reinstate" => C::Reinstate,
+        "request-info" => C::RequestInfo,
         _ => return Err(ApiError(ErrorCode::NotFound)),
     };
     let user = headers
@@ -551,7 +552,7 @@ async fn record_incident(
     ))
 }
 
-pub(super) fn operator_of(
+pub(crate) fn operator_of(
     caller: &InternalCaller,
     headers: &HeaderMap,
 ) -> Result<(String, RequestContext), ApiError> {

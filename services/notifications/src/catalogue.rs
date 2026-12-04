@@ -1,5 +1,5 @@
 //! Service-side routing of the closed event catalogue (Document 4 §5.2, §7): for each of
-//! the 51 inbound types, the routing category (the unit of the cutover: one row per
+//! the 59 inbound types, the routing category (the unit of the cutover: one row per
 //! channel in `notif_routing`, and the producer-side `notification_routing_state`
 //! category), the user preference category, the channels, the template, the inbox action
 //! and the email ledger category.
@@ -667,6 +667,110 @@ pub const ROUTES: &[TypeRoute] = &[
             None,
         )
     },
+    // ADR 0075 Partner Portal (event contract 1.12.0): the Developer Platform's emails to
+    // partner accounts, email only under DEVELOPER_PLATFORM (one switch for every Partner
+    // Portal email), each to the sealed address of its one email principal (a partner
+    // account is not a CF Meet account: no X1, no preferences). Links point at the Partner
+    // Portal (NOTIFICATIONS_PARTNER_PORTAL_URL). The sign-in code is CRITICAL (its own
+    // lane, never behind a STANDARD backlog) under the fixed-on SECURITY preference and its
+    // own ledger category; it needs no Account lease (only Meeting's decisions have one).
+    TypeRoute {
+        email_category: Some("DEVELOPER_PLATFORM_AUTH"),
+        ..r(
+            "developer-platform.partner.sign-in-code.requested",
+            "DEVELOPER_PLATFORM",
+            C::Security,
+            &[E],
+            "partner.sign_in_code",
+            "NONE",
+            None,
+        )
+    },
+    TypeRoute {
+        email_category: Some("DEVELOPER_PLATFORM"),
+        ..r(
+            "developer-platform.partner.invitation.email-requested",
+            "DEVELOPER_PLATFORM",
+            C::DeveloperUpdates,
+            &[E],
+            "partner.invitation",
+            "NONE",
+            None,
+        )
+    },
+    // A security notice: SECURITY (fixed on).
+    TypeRoute {
+        email_category: Some("DEVELOPER_PLATFORM"),
+        ..r(
+            "developer-platform.partner.new-sign-in",
+            "DEVELOPER_PLATFORM",
+            C::Security,
+            &[E],
+            "partner.new_sign_in",
+            "NONE",
+            None,
+        )
+    },
+    TypeRoute {
+        email_category: Some("DEVELOPER_PLATFORM"),
+        ..r(
+            "developer-platform.partner.welcome",
+            "DEVELOPER_PLATFORM",
+            C::DeveloperUpdates,
+            &[E],
+            "partner.welcome",
+            "NONE",
+            None,
+        )
+    },
+    TypeRoute {
+        email_category: Some("DEVELOPER_PLATFORM"),
+        ..r(
+            "developer-platform.partner.alert.fired",
+            "DEVELOPER_PLATFORM",
+            C::DeveloperUpdates,
+            &[E],
+            "partner.alert",
+            "NONE",
+            None,
+        )
+    },
+    TypeRoute {
+        email_category: Some("DEVELOPER_PLATFORM"),
+        ..r(
+            "developer-platform.partner.weekly-digest",
+            "DEVELOPER_PLATFORM",
+            C::DeveloperUpdates,
+            &[E],
+            "partner.weekly_digest",
+            "NONE",
+            None,
+        )
+    },
+    TypeRoute {
+        email_category: Some("DEVELOPER_PLATFORM"),
+        ..r(
+            "developer-platform.partner.ticket.replied",
+            "DEVELOPER_PLATFORM",
+            C::DeveloperUpdates,
+            &[E],
+            "partner.ticket_replied",
+            "NONE",
+            None,
+        )
+    },
+    TypeRoute {
+        email_category: Some("DEVELOPER_PLATFORM"),
+        ..r(
+            "developer-platform.partner.go-live.decided",
+            "DEVELOPER_PLATFORM",
+            C::DeveloperUpdates,
+            &[E],
+            "partner.go_live",
+            "NONE",
+            None,
+        )
+    },
     // ADR 0068 A4 (event contract 1.7.0): an organization export's single-use download
     // link, email only, to the owner's account (X1 resolves the verified address and
     // authorizes the send); the link is rebuilt from the sealed token. SECURITY preference
@@ -845,7 +949,7 @@ mod tests {
             .filter(|s| !s.is_control())
             .map(|s| s.event_type)
             .collect();
-        assert_eq!(inbound.len(), 51);
+        assert_eq!(inbound.len(), 59);
         for t in &inbound {
             assert_eq!(
                 ROUTES.iter().filter(|r| r.event_type == *t).count(),
@@ -853,7 +957,7 @@ mod tests {
                 "{t}"
             );
         }
-        assert_eq!(ROUTES.len(), 51);
+        assert_eq!(ROUTES.len(), 59);
     }
 
     #[test]
@@ -1081,6 +1185,55 @@ mod tests {
             crate::templates::inbox_text("channel.post_published", &serde_json::json!({}));
         assert_ne!(title, "Notification");
         assert!(!body.is_empty());
+    }
+
+    /// ADR 0075 Partner Portal: the eight partner notices are email only under
+    /// DEVELOPER_PLATFORM (no new routing row), from the Developer Platform to exactly one
+    /// email principal with its address sealed; only the sign-in code is CRITICAL.
+    #[test]
+    fn partner_portal_notices_route_to_developer_platform_email() {
+        let partner: Vec<&TypeRoute> = ROUTES
+            .iter()
+            .filter(|r| r.event_type.starts_with("developer-platform.partner."))
+            .collect();
+        assert_eq!(partner.len(), 8);
+        for r in partner {
+            let t = r.event_type;
+            assert_eq!(r.route_category, "DEVELOPER_PLATFORM", "{t}");
+            assert_eq!(r.channels, &[Channel::Email], "{t}");
+            assert!(r.template.starts_with("partner."), "{t}");
+            assert_eq!(r.action, "NONE", "{t}");
+            let spec = r.spec();
+            assert_eq!(
+                spec.producer,
+                Some(cf_notification_client::Producer::DeveloperPlatform),
+                "{t}"
+            );
+            assert_eq!(
+                spec.recipient,
+                Some(cf_notification_client::RecipientKind::EmailPrincipal),
+                "{t}"
+            );
+            assert!(spec
+                .sealed
+                .contains(&cf_notification_client::catalogue::SealedField::Address));
+            let critical = t == "developer-platform.partner.sign-in-code.requested";
+            assert_eq!(r.lane() == Lane::Critical, critical, "{t}");
+            assert_eq!(
+                r.email_category,
+                Some(if critical {
+                    "DEVELOPER_PLATFORM_AUTH"
+                } else {
+                    "DEVELOPER_PLATFORM"
+                }),
+                "{t}"
+            );
+            let security = critical || t == "developer-platform.partner.new-sign-in";
+            assert_eq!(r.pref == PrefCategory::Security, security, "{t}");
+            let (title, body) = crate::templates::inbox_text(r.template, &serde_json::json!({}));
+            assert_ne!(title, "Notification", "{} has its own text", r.template);
+            assert!(!body.is_empty());
+        }
     }
 
     #[test]

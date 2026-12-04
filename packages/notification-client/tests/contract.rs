@@ -88,7 +88,14 @@ const U: &str = "5e2a1b3c-4d5e-4f60-8a71-b2c3d4e5f607";
 /// A schema-valid sample value for each data key used by the catalogue.
 fn sample(key: &str) -> Value {
     match key {
-        "startsAt" | "changedAt" | "expiresAt" | "requestedAt" => json!("2026-11-20T09:00:00Z"),
+        "startsAt" | "changedAt" | "expiresAt" | "requestedAt" | "signedInAt" | "firedAt" => {
+            json!("2026-11-20T09:00:00Z")
+        }
+        "weekStart" => json!("2026-11-16"),
+        "threshold" | "requests" | "errors" | "credentialsExpiringSoon" | "workspaces" => {
+            json!(5)
+        }
+        "reason" => json!("INCOMPLETE_APPLICATION"),
         "purpose" => json!("CHANGE_EMAIL"),
         "side" => json!("OLD"),
         "requestClient" => json!("Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0"),
@@ -137,7 +144,9 @@ fn build(spec: &cf_notification_client::EventSpec, key: &SealingKey) -> Envelope
         // notice must not reveal one: they name no subject.
         if !matches!(
             spec.event_type,
-            "account.sign-in-code.requested" | "account.security.email-in-use"
+            "account.sign-in-code.requested"
+                | "account.security.email-in-use"
+                | "developer-platform.partner.sign-in-code.requested"
         ) {
             b = b.subject(Uuid::parse_str(U).unwrap(), Some(1));
         }
@@ -147,7 +156,14 @@ fn build(spec: &cf_notification_client::EventSpec, key: &SealingKey) -> Envelope
             .subject(Uuid::parse_str(U).unwrap(), Some(1));
     }
     for k in spec.required_data.iter().chain(spec.optional_data) {
-        b = b.data(k, sample(k));
+        // A closed data key takes its first catalogue value (the same key, e.g. `role`, is
+        // closed differently per type).
+        let value = spec
+            .closed_data
+            .iter()
+            .find(|(key, _)| key == k)
+            .map_or_else(|| sample(k), |(_, values)| json!(values[0]));
+        b = b.data(k, value);
     }
     if let Some(format) = spec.idempotency_key {
         b = b.idempotency_key(sample_idempotency_key(format));
@@ -175,7 +191,7 @@ fn the_rust_catalogue_equals_the_contract_catalogue() {
     let contract = read(EVENTS);
     let entries = contract["x-cfmeet-catalogue"].as_array().unwrap();
     assert_eq!(entries.len(), CATALOGUE.len());
-    assert_eq!(CATALOGUE.iter().filter(|s| !s.is_control()).count(), 51);
+    assert_eq!(CATALOGUE.iter().filter(|s| !s.is_control()).count(), 59);
     assert_eq!(CATALOGUE.iter().filter(|s| s.optional).count(), 1);
     for (e, s) in entries.iter().zip(CATALOGUE) {
         let what = s.event_type;
@@ -386,9 +402,14 @@ fn producers_priorities_and_sealed_allowance_are_enforced() {
         .unwrap_err(),
         EnvelopeError::ProducerNotAllowed
     );
-    // CRITICAL only for account.* from the Meeting Service.
+    // CRITICAL only for account.* from the Meeting Service, and (contract 1.12.0) the
+    // Partner Portal sign-in code from the Developer Platform.
     for spec in CATALOGUE {
         if spec.priority == cf_notification_client::Priority::Critical {
+            if spec.event_type == "developer-platform.partner.sign-in-code.requested" {
+                assert_eq!(spec.producer, Some(Producer::DeveloperPlatform));
+                continue;
+            }
             assert!(spec.event_type.starts_with("account."));
             assert_eq!(spec.producer, Some(Producer::MeetingService));
         }
@@ -946,4 +967,160 @@ fn push_credentials_are_sealed_per_scope() {
     assert!(fp
         .bytes()
         .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+}
+
+/// The Partner Portal notices (contract 1.12.0): from the Developer Platform only, exactly
+/// one email principal with its address sealed, the sign-in code CRITICAL without a
+/// subject, closed enums closed, and nothing that names or quotes in data — in Rust and in
+/// the schema.
+#[test]
+fn partner_portal_notices_follow_their_catalogue_rules() {
+    let v = validator();
+    let key = key();
+    let conforms = |env: &Envelope| v.is_valid(&serde_json::to_value(env).unwrap());
+    let partner: Vec<_> = CATALOGUE
+        .iter()
+        .filter(|s| s.event_type.starts_with("developer-platform.partner."))
+        .collect();
+    assert_eq!(
+        partner.iter().map(|s| s.number).collect::<Vec<_>>(),
+        (52..=59).collect::<Vec<u8>>()
+    );
+    for spec in &partner {
+        let what = spec.event_type;
+        assert_eq!(spec.producer, Some(Producer::DeveloperPlatform), "{what}");
+        assert_eq!(
+            spec.recipient,
+            Some(RecipientKind::EmailPrincipal),
+            "{what}"
+        );
+        assert!(spec.sealed.contains(&SealedField::Address), "{what}");
+        assert_eq!(spec.idempotency_key, None, "{what}");
+        let env = build(spec, &key);
+        assert!(conforms(&env), "{what}");
+        // Another producer, an account recipient, or no sealed part: refused.
+        let mut wrong = env.clone();
+        wrong.producer = Producer::MeetingService.as_str().into();
+        assert!(
+            validate(&wrong, None).is_err() && !conforms(&wrong),
+            "{what}"
+        );
+        let mut to_account = env.clone();
+        to_account.recipients[0].reference = format!("cfmeet-user:{U}");
+        assert_eq!(
+            validate(&to_account, None).unwrap_err(),
+            EnvelopeError::Invalid("recipients"),
+            "{what}"
+        );
+        assert!(!conforms(&to_account), "{what}");
+        let mut unsealed = env.clone();
+        unsealed.sealed = None;
+        assert!(
+            validate(&unsealed, None).is_err() && !conforms(&unsealed),
+            "{what}"
+        );
+        // A closed value outside its set.
+        for (k, _) in spec.closed_data {
+            let mut bad = env.clone();
+            bad.data.insert(k.to_string(), json!("SOMETHING_ELSE"));
+            assert_eq!(
+                validate(&bad, None).unwrap_err(),
+                EnvelopeError::DataValue(k.to_string()),
+                "{what}"
+            );
+            assert!(!conforms(&bad), "{what} {k}");
+        }
+        // Names, addresses and message text never travel in data.
+        for k in ["displayName", "companyName", "messageText", "summary"] {
+            let mut bad = env.clone();
+            bad.data.insert(k.into(), json!("x"));
+            assert!(validate(&bad, None).is_err(), "{what} {k}");
+            assert!(!conforms(&bad), "{what} {k}");
+        }
+    }
+    // The sign-in code: CRITICAL, code and address sealed, no subject.
+    let code =
+        cf_notification_client::spec("developer-platform.partner.sign-in-code.requested").unwrap();
+    assert_eq!(code.priority, cf_notification_client::Priority::Critical);
+    assert_eq!(code.sealed, &[SealedField::Code, SealedField::Address]);
+    let env = build(code, &key);
+    assert!(env.subject.is_none());
+    let mut with_subject = env.clone();
+    with_subject.subject = Some(cf_notification_client::envelope::Subject {
+        kind: "PARTNER_ACCOUNT".into(),
+        id: Uuid::parse_str(U).unwrap(),
+        version: None,
+    });
+    assert!(
+        !conforms(&with_subject),
+        "the sign-in code names no account"
+    );
+    let mut normal = env.clone();
+    normal.delivery.priority = cf_notification_client::Priority::Normal;
+    assert_eq!(
+        validate(&normal, None).unwrap_err(),
+        EnvelopeError::PriorityMismatch
+    );
+    assert!(!conforms(&normal));
+    // The other notices name their subject.
+    for spec in partner.iter().filter(|s| s.number != 52) {
+        let mut no_subject = build(spec, &key);
+        no_subject.subject = None;
+        assert!(!conforms(&no_subject), "{}", spec.event_type);
+    }
+    // The invitation carries a token, the others never do.
+    let b = |t: &str| {
+        EnvelopeBuilder::new(
+            Producer::DeveloperPlatform,
+            t,
+            "2026-12-04T12:00:00Z",
+            route(),
+        )
+        .unwrap()
+        .recipient(format!("meeting-email-principal:{U}"))
+        .subject(Uuid::parse_str(U).unwrap(), None)
+        .dedupe_key("d")
+    };
+    let welcome_with_token = b("developer-platform.partner.welcome")
+        .data("accountId", U)
+        .secret(
+            SealedPlaintext::default()
+                .with_address("ada@example.com")
+                .with_token("tok_0123456789abcdefghij"),
+        )
+        .build_sealed(&key);
+    assert_eq!(
+        welcome_with_token.unwrap_err(),
+        EnvelopeError::SealedNotAllowed
+    );
+    let invitation_without_token = b("developer-platform.partner.invitation.email-requested")
+        .data("invitationId", U)
+        .data("organizationId", U)
+        .data("role", "DEVELOPER")
+        .data("expiresAt", "2026-12-11T12:00:00Z")
+        .secret(SealedPlaintext::default().with_address("ada@example.com"))
+        .build_sealed(&key);
+    assert_eq!(
+        invitation_without_token.unwrap_err(),
+        EnvelopeError::SealedRequired("token")
+    );
+    // The new sign-in may seal the client label; the network is not part of it.
+    let sign_in = |p: SealedPlaintext| {
+        b("developer-platform.partner.new-sign-in")
+            .data("sessionId", U)
+            .data("signedInAt", "2026-12-04T12:00:00Z")
+            .secret(p)
+            .build_sealed(&key)
+    };
+    let address = || SealedPlaintext::default().with_address("ada@example.com");
+    assert!(sign_in(address()).is_ok());
+    let mut with_client = address();
+    with_client.request_client = Some("Chrome on macOS".into());
+    assert!(sign_in(with_client).is_ok());
+    let mut with_network = address();
+    with_network.request_network = Some("102.89.x.x".into());
+    assert_eq!(
+        sign_in(with_network).unwrap_err(),
+        EnvelopeError::SealedNotAllowed
+    );
 }

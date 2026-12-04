@@ -271,22 +271,6 @@ export const callingResourceRoutes: Record<string, CallingResourceDefinition> = 
     listPath: "/v1/enterprise/audit",
     docsHref: callingDocs,
   },
-  "developers/webhooks": {
-    title: "Developer webhooks",
-    description: "Manage scoped webhook subscriptions and inspect delivery attempts. Signing secrets are never displayed by this screen.",
-    listPath: "/v1/webhooks",
-    detailPath: "/v1/webhooks/{id}",
-    detailHref: "/calling/developers/webhooks",
-    idKey: "webhookId",
-    createPath: "/v1/webhooks",
-    updateMethod: "PATCH",
-    deletePath: "/v1/webhooks/{id}",
-    actions: [
-      { label: "List deliveries", method: "GET", pathSuffix: "/deliveries" },
-      { label: "Replay delivery", method: "POST", pathTemplate: "/v1/webhook-deliveries/{targetId}/replay", targetIdLabel: "Delivery ID" },
-    ],
-    docsHref: callingDocs,
-  },
 };
 
 export const callingEnterpriseLinks = [

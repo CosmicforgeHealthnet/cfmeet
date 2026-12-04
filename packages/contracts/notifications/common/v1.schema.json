@@ -20,7 +20,7 @@
         "HIGH",
         "NORMAL"
       ],
-      "description": "Envelope priority. CRITICAL only for account.* types from cfmeet.meeting-service."
+      "description": "Envelope priority. CRITICAL only for account.* types from cfmeet.meeting-service and developer-platform.partner.sign-in-code.requested from cfmeet.developer-platform (event contract 1.12.0)."
     },
     "Channel": {
       "type": "string",
@@ -134,6 +134,14 @@
         "messaging.community.join_requested",
         "messaging.community.request_approved",
         "messaging.channel.post_published",
+        "developer-platform.partner.sign-in-code.requested",
+        "developer-platform.partner.invitation.email-requested",
+        "developer-platform.partner.new-sign-in",
+        "developer-platform.partner.welcome",
+        "developer-platform.partner.alert.fired",
+        "developer-platform.partner.weekly-digest",
+        "developer-platform.partner.ticket.replied",
+        "developer-platform.partner.go-live.decided",
         "notifications.cancel"
       ]
     },

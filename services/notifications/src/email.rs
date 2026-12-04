@@ -58,6 +58,12 @@ pub const FINAL_STATUSES: &[&str] = &[
 const LEASE_SECS: i64 = 120;
 const BACKOFF_BASE_SECS: i64 = 5;
 const BACKOFF_CAP_SECS: i64 = 15 * 60;
+/// CRITICAL ledger categories sent without an Account lease by design: operations
+/// acceptance mail, and the Partner Portal sign-in code (ADR 0075: the Developer Platform
+/// has no legacy path to fence against, so its decisions have no lease).
+pub const LEASE_FREE_CRITICAL_CATEGORIES: &[&str] =
+    &["OPERATIONS_ACCEPTANCE", "DEVELOPER_PLATFORM_AUTH"];
+
 /// CRITICAL lease length requested from Account (X6) and the provider deadline inside it.
 pub const CRITICAL_LEASE_SECS: u32 = 30;
 const CRITICAL_SEND_TIMEOUT: StdDuration = StdDuration::from_secs(20);
@@ -963,7 +969,7 @@ impl EmailWorker {
                 }
             } else if self.lane == "CRITICAL"
                 && job.route_decision_id.is_none()
-                && job.category != "OPERATIONS_ACCEPTANCE"
+                && !LEASE_FREE_CRITICAL_CATEGORIES.contains(&job.category.as_str())
             {
                 // A CRITICAL message without a decision would be a send without a lease.
                 self.metrics

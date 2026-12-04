@@ -22,6 +22,9 @@ fn in_schema(kind: In) -> Value {
         In::NullableStr(min, max) => {
             json!({"type": ["string", "null"], "minLength": min, "maxLength": max})
         }
+        In::Text(min, max) => {
+            json!({"type": "string", "minLength": min, "maxLength": max, "description": "Text; line breaks and tabs allowed, no other control characters."})
+        }
         In::UuidList(max) => {
             json!({"type": "array", "maxItems": max, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}})
         }
