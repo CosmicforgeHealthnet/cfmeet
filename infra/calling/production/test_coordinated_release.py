@@ -623,8 +623,10 @@ class SafeDefaultsAndRouting(unittest.TestCase):
         families = {'/'.join(r['pattern'].split('/')[:3]) for r in manifest['routes']
                     if r['upstream'] == 'cfmeet.developer-platform'}
         # The Developer Platform families the CF Meet Platform activations add to the edge
-        # (/v1/users; /v1/oauth and /v1/app-directory) are routed only by those operations.
-        later = set(cr.platform_ops.USERS_EDGE) | set(cr.integrate_ops.OAUTH_EDGE + cr.integrate_ops.DIRECTORY_EDGE)
+        # (/v1/users; /v1/oauth and /v1/app-directory; the Partner Portal families) are routed
+        # only by those operations.
+        later = set(cr.platform_ops.USERS_EDGE) | set(cr.integrate_ops.OAUTH_EDGE + cr.integrate_ops.DIRECTORY_EDGE) \
+            | set(cr.partner_ops.PARTNER_EDGE)
         self.assertEqual(set(cr.GATEWAY_PREFIXES), families - later)
         self.assertFalse(set(cr.GATEWAY_PREFIXES) & later)
         others = [r for r in manifest['routes'] if r['upstream'] != 'cfmeet.developer-platform'
@@ -638,6 +640,24 @@ class SafeDefaultsAndRouting(unittest.TestCase):
         self.assertEqual(len(locations), 2 * len(cr.GATEWAY_PREFIXES))
         self.assertTrue(all(x.rstrip('/') in cr.GATEWAY_PREFIXES for x in locations))
         self.assertIn('proxy_pass http://127.0.0.1:%d;' % cr.GATEWAY_RELAY_PORT, snippet)
+        # Every gateway location overwrites X-Real-IP (the gateway's client address header):
+        # the server-level header of the site is not inherited by a location of its own.
+        blocks = [b for b in re.findall(r'location (?:=|\^~) \S+ \{([^}]*)\}', cr.gateway_snippet(docs=True))
+                  if 'proxy_pass' in b]
+        self.assertEqual(len(blocks), 2 * len(cr.GATEWAY_PREFIXES) + len(cr.DOCS_EXACT) + 1)
+        for block in blocks:
+            self.assertEqual(block.count('proxy_set_header X-Real-IP $remote_addr;'), 1, block)
+
+    def test_partner_families_reach_the_edge_only_after_their_activation(self):
+        with isolated_work() as work:
+            self.assertFalse(set(cr.partner_ops.PARTNER_EDGE) & set(cr.edge_prefixes()))
+            (work / 'journal.json').write_text(json.dumps([dict(
+                id='x:1', operation=cr.partner_ops.PORTAL, sha=SHA, status='done', components=[])]))
+            self.assertEqual(cr.edge_prefixes()[-len(cr.partner_ops.PARTNER_EDGE):], cr.partner_ops.PARTNER_EDGE)
+            snippet = cr.gateway_snippet(cr.edge_prefixes())
+            for prefix in cr.partner_ops.PARTNER_EDGE:
+                self.assertIn('location = %s {' % prefix, snippet)
+                self.assertIn('location ^~ %s/ {' % prefix, snippet)
 
     def test_gateway_routing_refuses_to_shadow_existing_routes(self):
         self.assertEqual(cr.route_collisions(['location /v1/calls { }', 'location = /v1/projectsx { }']), [])
