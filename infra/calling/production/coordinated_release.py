@@ -27,7 +27,8 @@ Operations
   activate-* / org-cutover-*   separately approved activation steps (see ACTIVATIONS; social-channels-*
                                copies the retired Meeting Service channels into Messaging, ADR 0069); the CF Meet
                                Platform "Build" phases live in platform_operations.py, the CF Meet
-                               Apps ("Integrate") phases in integrate_operations.py.
+                               Apps ("Integrate") phases in integrate_operations.py, the Partner
+                               Portal steps (ADR 0075) in partner_operations.py.
   platform-acceptance          two fresh developer workspaces through the public API (cleaned up):
                                every recorded platform phase, cross-tenant refusals, flag-off checks.
 
@@ -62,6 +63,7 @@ import notification_operations as notif_ops
 import key_rotation
 import platform_operations as platform_ops
 import integrate_operations as integrate_ops
+import partner_operations as partner_ops
 import meeting_recording_operations
 import send_policy_operations
 import kt_witness_operations
@@ -441,7 +443,7 @@ FLAGS = (
     'EMAIL_PROVIDER', 'EMAIL_FROM_ADDRESS', 'EMAIL_VERIFICATION_REQUIRED', 'EMAIL_VERIFICATION_ENFORCE_FROM',
     'EMAIL_VERIFICATION_GRACE_UNTIL', 'FEATURE_MEETING_V2_ENABLED', 'FEATURE_RTC_PROVIDER_CONTROL_V2',
     'CONFERENCE_EMPTY_TIMEOUT_SECS', 'FEATURE_RECORDING_V2_ENABLED',
-) + platform_ops.FLAGS + integrate_ops.FLAGS + tuple(sorted(p.SAFE_ENV))
+) + platform_ops.FLAGS + integrate_ops.FLAGS + partner_ops.FLAGS + tuple(sorted(p.SAFE_ENV))
 SECRET_HINT = re.compile(r'(SECRET|PASSWORD|TOKEN|KEY|PEPPER|DATABASE_URL|REDIS_URL|CREDENTIAL|DSN)', re.I)
 
 
@@ -845,7 +847,8 @@ GRANTS = (
     # HQ admin bridge (ADR 0068), phase A2.0: the Organizations operator reads. Every owner
     # receives the bridge's grants through its own trust bundle; later phases add one row per
     # owner and permission here (ADMIN_BRIDGE_GRANTS), never a wildcard.
-) + ADMIN_BRIDGE_GRANTS + PLAN_ENFORCEMENT_GRANTS + notif_ops.GRANTS + platform_ops.GRANTS + integrate_ops.GRANTS
+) + ADMIN_BRIDGE_GRANTS + PLAN_ENFORCEMENT_GRANTS + notif_ops.GRANTS + platform_ops.GRANTS + integrate_ops.GRANTS \
+  + partner_ops.GRANTS
 
 
 def validate_grants(registry_, grants=GRANTS):
@@ -1679,6 +1682,9 @@ def safe_defaults():
     # CF Meet Apps flags: off until their activation is recorded (integrate_operations).
     for name, flags in integrate_ops.safe_default_rules(done).items():
         rules.setdefault(name, {}).update(flags)
+    # Partner Portal switches and settings (ADR 0075): off until their activation is recorded.
+    for name, flags in partner_ops.safe_default_rules(done).items():
+        rules.setdefault(name, {}).update(flags)
     return rules
 
 
@@ -1719,9 +1725,11 @@ def safe_default_violations(envs):
         violations.append('messaging MESSAGING_E2EE_PRODUCTION_RELEASE_FILE')
     # A4: the Developer Platform delivers owner invitations whenever it holds the Notification
     # Service's sealing key (with CF_NOTIFICATIONS_BASE_URL): only after the activation that
-    # gives it the key (owner invitations, or partner push, which seals push secrets to it).
+    # gives it the key (owner invitations, partner push, which seals push secrets to it, or the
+    # Partner Portal, which seals partner emails to it).
     developer = envs.get('developer-platform') or {}
-    if (developer.get('CF_NOTIFICATIONS_SEALING_KEY') or '').strip()             and not (done(OWNER_INVITATIONS_OPERATION) or done(platform_ops.PUSH)):
+    if (developer.get('CF_NOTIFICATIONS_SEALING_KEY') or '').strip() \
+            and not (done(OWNER_INVITATIONS_OPERATION) or done(platform_ops.PUSH) or done(partner_ops.PORTAL)):
         violations.append('developer-platform CF_NOTIFICATIONS_SEALING_KEY')
     meeting = envs.get('meeting-service')
     if meeting and meeting.get('NOTIFICATIONS_EMAIL_ENABLED') == 'true' and not mail_available(meeting):
@@ -2004,6 +2012,9 @@ def rollback(sha, run_id):
     if entry['operation'] in integrate_ops.EDGE:
         # CF Meet Apps prefixes (/v1/oauth, /v1/app-directory) leave the edge before their containers.
         integrate_ops.undo_edge(sys.modules[__name__], entry)
+    if entry['operation'] in partner_ops.EDGE:
+        # Partner Portal prefixes (ADR 0075) leave the edge before their containers.
+        partner_ops.undo_edge(sys.modules[__name__], entry)
     if entry['operation'] == 'activate-admin-bridge-hq':
         remove_admin_bridge_hq_relay()  # HQ's way in closes before the bridge goes dark
     if entry.get('edge'):
@@ -3295,7 +3306,7 @@ def activate_gateway_families(sha, run_id, confirm):
 
     def post():
         GATEWAY_SNIPPET.write_text(gateway_snippet(GATEWAY_PREFIXES + FAMILY_PREFIXES + platform_ops.edge_prefixes(done)
-                                                   + integrate_ops.edge_prefixes(done),
+                                                   + integrate_ops.edge_prefixes(done) + partner_ops.edge_prefixes(done),
                                                    docs=done('activate-gateway-docs')))
         try:
             p.reload_host_nginx()
@@ -3388,8 +3399,8 @@ DOCS_PREFIX = '/openapi'
 
 def gateway_snippet(prefixes=GATEWAY_PREFIXES, docs=False):
     common = ('    proxy_pass http://127.0.0.1:%d;\n    proxy_http_version 1.1;\n    proxy_set_header Host $host;\n'
-              '    proxy_set_header X-Forwarded-Proto https;\n    client_max_body_size 1m;\n    proxy_read_timeout 60s;\n'
-              % GATEWAY_RELAY_PORT)
+              '    proxy_set_header X-Forwarded-Proto https;\n    %s\n    client_max_body_size 1m;\n'
+              '    proxy_read_timeout 60s;\n' % (GATEWAY_RELAY_PORT, CLIENT_ADDRESS_LINE))
     scope = 'Developer Platform families' if tuple(prefixes) == GATEWAY_PREFIXES else 'customer API families'
     out = ['# CF Meet API Gateway: public %s only (coordinated release).' % scope,
            '# Never /internal, operator or provider-callback paths; existing routes are unchanged.']
@@ -3411,7 +3422,7 @@ def gateway_snippet(prefixes=GATEWAY_PREFIXES, docs=False):
 def edge_prefixes():
     """The /v1 families the edge currently routes to the gateway (journal-derived)."""
     return GATEWAY_PREFIXES + (FAMILY_PREFIXES if done('activate-gateway-families') else ()) \
-        + platform_ops.edge_prefixes(done) + integrate_ops.edge_prefixes(done)
+        + platform_ops.edge_prefixes(done) + integrate_ops.edge_prefixes(done) + partner_ops.edge_prefixes(done)
 
 
 def route_collisions(texts, prefixes=GATEWAY_PREFIXES):
@@ -4074,6 +4085,9 @@ ACTIVATIONS = {
     # CF Meet Apps I1-I7 (ADR 0064 / 0065): app registration and reviewers, OAuth, delegated
     # access, workspace installs, install events, the directory and in-meeting apps.
     **{op: (integrate_ops.REQUIRES[op], _platform(step)) for op, step in integrate_ops.ACTIVATIONS.items()},
+    # CF Meet Partner Portal (ADR 0075): the portal itself (pepper, sealing key, request-log grant,
+    # flags, partner edge), then the owner steps HQ-only decisions and legacy sign-in off.
+    **{op: (partner_ops.REQUIRES[op], _platform(step)) for op, step in partner_ops.ACTIVATIONS.items()},
 }
 OPERATIONS = ('inspect', 'backup', 'provision', 'release', 'verify', 'rollback', 'certify') + tuple(ACTIVATIONS) \
     + ('developer-acceptance', 'organization-acceptance', 'diagnose', 'email-acceptance', 'developer-access-review',
