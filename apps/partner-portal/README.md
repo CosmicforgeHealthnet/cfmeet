@@ -69,3 +69,11 @@ Both are inlined at build time: change them, then redeploy.
 * Invitation tokens are read once from the URL fragment and stripped immediately.
 * Strict CSP with a per-request nonce (`src/proxy.ts`), no third-party scripts, fonts or
   frames; HSTS, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `noindex`.
+
+### Vercel build skipping
+
+`vercel.json`'s `ignoreCommand` builds `main` when anything under `apps/partner-portal/`
+changed since the project's last **successful** deployment (`VERCEL_GIT_PREVIOUS_SHA`), and
+always builds when there is no successful deployment yet (first deploy) or that commit is not
+in Vercel's shallow clone. Unrelated repository changes are skipped; other branches are not
+built (same as `apps/web`).
