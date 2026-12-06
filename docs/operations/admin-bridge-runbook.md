@@ -179,6 +179,13 @@ Rollback: run `rollback` on that operation. It restores writes off and the previ
 
 ## 5. Keys: rotation and revocation
 
+**Automated:** once `install-bridge-credential-rotation` is done, the CF Meet agent `cfmeet-bridge-credentials` and HQ's agent rotate these through the shared spool:
+- HQ's client certificate, HMAC key and staff key;
+- the bridge server certificate;
+- the issuing intermediate CA.
+
+The access-policy key rotates through the controlled operation `rotate-admin-bridge-policy-key`. See [admin-bridge-credential-rotation.md](admin-bridge-credential-rotation.md) (contract: [admin-bridge-credential-rotation-protocol.md](admin-bridge-credential-rotation-protocol.md)). The manual steps below remain the fallback.
+
 - **HQ keys** (client certificate, HMAC key, staff-token key):
   1. Enrol the new key alongside the old one (different id).
   2. HQ switches.

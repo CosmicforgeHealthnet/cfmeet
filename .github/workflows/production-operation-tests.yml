@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "infra/calling/production/**"
+      - "infra/admin-bridge-credentials/**"
       - "infra/deployment/backup/**"
       - ".github/workflows/cfmeet-coordinated-release.yml"
       - ".github/workflows/production-operation-tests.yml"
@@ -12,6 +13,7 @@ on:
     branches: [main, staging]
     paths:
       - "infra/calling/production/**"
+      - "infra/admin-bridge-credentials/**"
       - "infra/deployment/backup/**"
       - ".github/workflows/cfmeet-coordinated-release.yml"
       - ".github/workflows/production-operation-tests.yml"
@@ -35,4 +37,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Test production operations without production credentials
-        run: python3 -m unittest discover -s infra/calling/production -p 'test_*.py' -v
+        run: |
+          python3 -m unittest discover -s infra/calling/production -p 'test_*.py' -v
+          python3 -m unittest discover -s infra/admin-bridge-credentials -p 'test_*.py' -v

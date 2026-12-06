@@ -6,6 +6,9 @@ name: CF Meet TLS certificate monitor
 # Warn at 45/30 days, alert at 14/7 days, expiry, an invalid lineage or a proxy not
 # presenting the managed certificate. A delivery test posts unconditionally and the
 # comment is read back before delivery is reported.
+# Also the admin bridge credential rotation (HQ <-> CF Meet, protocol v1): both agents' status
+# files on the VPS; warn at 90/60 days, alert at 30/7 days, FAILED, an agent alert or a stale
+# status (docs/operations/admin-bridge-credential-rotation.md). The TLS checks are unchanged.
 on:
   schedule:
     - cron: '23 4 * * *'
@@ -58,6 +61,25 @@ jobs:
           tail -n 1 monitor.out > status.json
           python3 -c 'import json; json.load(open("status.json"))' || echo '{}' > status.json
           cat status.json
+      - name: Read the admin bridge credential rotation status (both agents)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -uo pipefail
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" python3 - > bridge.json <<'PY' || echo '{"cfmeet":{"unreadable":true}}' > bridge.json
+          import json, os
+          out = {}
+          for side in ('cfmeet', 'hq'):
+              path = '/var/lib/cfmeet-bridge-rotation/status/%s.json' % side
+              try:
+                  out[side] = json.load(open(path)) if os.path.exists(path) else None
+              except Exception:
+                  out[side] = {'unreadable': True}
+          print(json.dumps(out))
+          PY
+          python3 -c 'import json; json.load(open("bridge.json"))' || echo '{"cfmeet":{"unreadable":true}}' > bridge.json
+          cat bridge.json
       - name: Check the public certificate from outside
         run: |
           set -uo pipefail
@@ -76,4 +98,4 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           DELIVERY_TEST: ${{ inputs.delivery_test && 'true' || 'false' }}
           OPERATOR_LOGIN: ${{ github.repository_owner }}
-        run: python3 infra/calling/production/certificate_notify.py status.json external.json
+        run: python3 infra/calling/production/certificate_notify.py status.json external.json bridge.json
