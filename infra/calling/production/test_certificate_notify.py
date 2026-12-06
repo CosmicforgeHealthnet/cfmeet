@@ -60,5 +60,66 @@ class Notify(unittest.TestCase):
             self.assertNotIn(word, body)
 
 
+def bridge_doc(side, days, state='OK', checked='2099-01-01T00:00:00Z', alerts=()):
+    return {'v': 1, 'side': side, 'checked_at': checked, 'last_rotation': None, 'alerts': list(alerts),
+            'credentials': [{'name': 'server-cert' if side == 'cfmeet' else 'client-cert', 'key_id': 'c' * 64,
+                             'not_after': '2027-01-01T00:00:00Z', 'days_left': days,
+                             'next_rotation_due': '2026-10-01T00:00:00Z', 'state': state},
+                            {'name': 'policy-key', 'key_id': 'cfmeet-policy-2026-11', 'not_after': None,
+                             'days_left': None, 'next_rotation_due': None, 'state': 'OK'}]}
+
+
+class AdminBridgeCredentials(unittest.TestCase):
+    """The rotation agents' status files: warn at 90/60, alert at 30/7, FAILED, stale."""
+    TLS_OK = dict(OK, status='OK', band=None)
+
+    def test_without_the_bridge_argument_nothing_changes(self):
+        self.assertEqual(n.state_key(OK, PUBLIC), n.state_key(OK, PUBLIC, None))
+        self.assertEqual(n.state_key(OK, PUBLIC), n.state_key(OK, PUBLIC, {}))
+        self.assertEqual(n.comment_body(OK, PUBLIC, 'r', 'run'), n.comment_body(OK, PUBLIC, 'r', 'run', None))
+        self.assertNotIn('Admin bridge', n.comment_body(OK, PUBLIC, 'r', 'run'))
+
+    def test_bands_and_failures(self):
+        expected = {120: 'OK', 90: 'WARN', 61: 'WARN', 60: 'WARN', 31: 'WARN', 30: 'ALERT', 8: 'ALERT', 7: 'ALERT', 0: 'ALERT'}
+        for days, level in expected.items():
+            bridge = {'cfmeet': bridge_doc('cfmeet', days), 'hq': bridge_doc('hq', 200)}
+            self.assertEqual(n.bridge_summary(bridge)[0], level, days)
+            self.assertEqual(n.effective_status(self.TLS_OK, PUBLIC, bridge), level, days)
+        failed = {'cfmeet': bridge_doc('cfmeet', 200), 'hq': bridge_doc('hq', 200, state='FAILED')}
+        self.assertEqual(n.effective_status(self.TLS_OK, PUBLIC, failed), 'ALERT')
+        stale = {'cfmeet': bridge_doc('cfmeet', 200, checked='2020-01-01T00:00:00Z'), 'hq': None}
+        self.assertEqual(n.bridge_summary(stale)[0], 'ALERT')
+        self.assertEqual(n.bridge_summary({'cfmeet': {'unreadable': True}, 'hq': None})[0], 'ALERT')
+        self.assertEqual(n.bridge_summary({'cfmeet': None, 'hq': None})[0], 'OK', 'not installed is not an alert')
+        alert = {'cfmeet': bridge_doc('cfmeet', 200, alerts=['intermediate-ca: create the next intermediate']), 'hq': None}
+        self.assertEqual(n.bridge_summary(alert)[0], 'WARN')
+        # The TLS status still wins when it is worse.
+        self.assertEqual(n.effective_status(dict(OK, status='ALERT'), PUBLIC, failed), 'ALERT')
+
+    def test_alerts_post_daily_and_band_changes_post_once(self):
+        gh = FakeGitHub()
+        warn = {'cfmeet': bridge_doc('cfmeet', 80), 'hq': bridge_doc('hq', 200)}
+        r = n.notify(gh, self.TLS_OK, PUBLIC, False, 'run', 'owner', warn)
+        self.assertEqual((r['posted'], r['delivered'], r['status']), (True, True, 'WARN'))
+        self.assertIn('Admin bridge credentials', gh.created['body'])
+        self.assertIn('| cfmeet | server-cert |', gh.created['body'])
+        self.assertFalse(n.notify(gh, self.TLS_OK, PUBLIC, False, 'run', 'owner', warn)['posted'])
+        nearer = {'cfmeet': bridge_doc('cfmeet', 59), 'hq': bridge_doc('hq', 200)}
+        self.assertTrue(n.notify(gh, self.TLS_OK, PUBLIC, False, 'run', 'owner', nearer)['posted'])
+        failed = {'cfmeet': bridge_doc('cfmeet', 200, state='FAILED'), 'hq': None}
+        for _ in range(2):
+            r = n.notify(gh, self.TLS_OK, PUBLIC, False, 'run', 'owner', failed)
+            self.assertEqual((r['posted'], r['status']), (True, 'ALERT'))
+        self.assertIn('admin-bridge-credential-rotation.md', gh.created['body'])
+        for word in ('PRIVATE KEY', 'BEGIN CERTIFICATE'):
+            self.assertNotIn(word, gh.created['body'])
+
+    def test_the_workflow_reads_both_status_files_and_passes_them_on(self):
+        from pathlib import Path
+        workflow = (Path(__file__).resolve().parents[3] / '.github/workflows/cfmeet-certificate-monitor.yml').read_text()
+        self.assertIn('/var/lib/cfmeet-bridge-rotation/status/', workflow)
+        self.assertIn('certificate_notify.py status.json external.json bridge.json', workflow)
+
+
 if __name__ == '__main__':
     unittest.main()

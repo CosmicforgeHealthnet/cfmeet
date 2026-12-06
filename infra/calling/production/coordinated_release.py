@@ -69,6 +69,7 @@ import send_policy_operations
 import kt_witness_operations
 import audit_operations
 import provider_operations
+import bridge_credential_operations as bridge_rotation
 
 WORK = p.ROOT / 'coordinated'
 BACKUPS = p.ROOT / 'backups'
@@ -1984,7 +1985,8 @@ def rollback(sha, run_id):
     candidates = [e for e in journal if e['status'] in ('done', 'failed')
                   and (e['components'] or e.get('routing') or e.get('edge') or e.get('notificationRouting')
                        or e.get('notificationFence') or e.get('preferenceAuthority')
-                       or e.get('edgeLimits') or e.get('platformEdge') or e.get('databaseCapacity') or e.get('serviceLogs'))]
+                       or e.get('edgeLimits') or e.get('platformEdge') or e.get('databaseCapacity') or e.get('serviceLogs')
+                       or e.get('bridgeRotation'))]
     if not candidates:
         raise RuntimeError('Nothing to roll back')
     entry = candidates[-1]
@@ -2000,6 +2002,9 @@ def rollback(sha, run_id):
             notif_ops.rollback_floor(sys.modules[__name__], component['service'], p.inspect(previous)['Image'])
     if entry.get('serviceLogs'):
         audit_operations.restore_service_logs(entry['serviceLogs'])
+    if entry.get('bridgeRotation'):
+        # The credential rotation agent's previous files and unit states (spool, CA and audit kept).
+        bridge_rotation.undo(entry['bridgeRotation'])
     if entry.get('routing'):
         undo_gateway_routing(entry['routing'])
     if entry['operation'] == 'activate-gateway-families' and GATEWAY_SNIPPET.exists():
@@ -4089,9 +4094,15 @@ ACTIVATIONS = {
     # flags, partner edge), then the owner steps HQ-only decisions and legacy sign-in off.
     **{op: (partner_ops.REQUIRES[op], _platform(step)) for op, step in partner_ops.ACTIVATIONS.items()},
 }
+# HQ admin bridge credential rotation (protocol v1, bridge_credential_operations.py): install the
+# CF Meet agent (after activate-admin-bridge-hq and the one-time init-intermediate) and the
+# controlled policy-key rotation (confirm=policy-key-rotated). Journaled; `rollback` undoes them.
+BRIDGE_ROTATION = {op: (bridge_rotation.REQUIRES[op], _platform(step)) for op, step in (
+    (bridge_rotation.INSTALL_OPERATION, bridge_rotation.install),
+    (bridge_rotation.POLICY_OPERATION, bridge_rotation.rotate_policy_key))}
 OPERATIONS = ('inspect', 'backup', 'provision', 'release', 'verify', 'rollback', 'certify') + tuple(ACTIVATIONS) \
     + ('developer-acceptance', 'organization-acceptance', 'diagnose', 'email-acceptance', 'developer-access-review',
-       'notifications-acceptance', 'deploy-monitoring', platform_ops.ACCEPTANCE)
+       'notifications-acceptance', 'deploy-monitoring', platform_ops.ACCEPTANCE) + tuple(BRIDGE_ROTATION)
 # The HTTPS receiver of the acceptance webhook: a public endpoint answering 204 to any POST.
 # (api.cfmeet.com itself resolves to the private TLS proxy on cfmeet-core-private, which the
 # worker's STRICT endpoint policy refuses as a private address.)
@@ -4196,7 +4207,7 @@ def run(operation, sha, run_id, confirm=''):
         if any(v != 'PASS' for v in checks.values()):
             raise RuntimeError('Developer acceptance failed')
     else:
-        requires, step = ACTIVATIONS[operation]
+        requires, step = ACTIVATIONS[operation] if operation in ACTIVATIONS else BRIDGE_ROTATION[operation]
         missing = [' or '.join(r) if isinstance(r, tuple) else r for r in requires
                    if not (any(done(x) for x in r) if isinstance(r, tuple) else done(r))]
         if missing:
