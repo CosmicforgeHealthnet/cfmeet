@@ -153,6 +153,17 @@ Run each tool as `admin-bridge-admin` from the image (`/app/admin-bridge-admin`)
    - HQ's `bridge.capabilities.read` returns the same `openapi_sha256` as HQ's pin.
    - `admin-bridge-admin verify-audit-chain` exits 0.
 
+### Load a newer policy during read-only operation
+
+After storing a newer policy signed by the active key and updating `enable.json`, run
+`activate-admin-bridge-hq-policy` with `confirm=hq-policy-read-only` through the coordinated
+release workflow. The operation checks HQ enrolment and requires the staged revision to be
+the newest stored revision. It updates only the bridge's pinned revision, checks readiness,
+and automatically restores the previous container on failure. The relay and the publisher
+configuration stay in place. Use this operation to load feed and rotation probe grants
+before HQ command activation. When S6 is approved, stage a further signed revision to
+satisfy the command activation's newer-revision gate.
+
 ## 3.1 Commands for HQ (HQ stage S6)
 
 Do this only with the owner's go-ahead and an agreed release window; owner gate G1 already allows HQ to modify. Each command family additionally needs its module switch (§2.1) and its permissions in the policy.
