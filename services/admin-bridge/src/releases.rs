@@ -66,6 +66,7 @@ pub const RELEASE_OPERATIONS: &[&str] = &[
     "activate-production-access-review",
     "activate-admin-bridge",
     "activate-admin-bridge-hq",
+    "activate-admin-bridge-hq-policy",
     "activate-admin-bridge-notifications",
     "activate-admin-bridge-partners",
     "activate-admin-bridge-communications",
