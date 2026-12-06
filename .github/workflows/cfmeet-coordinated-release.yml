@@ -537,6 +537,10 @@ jobs:
           rm -rf infra/calling/production/admin-bridge-credentials
           mkdir infra/calling/production/admin-bridge-credentials
           cp infra/admin-bridge-credentials/cfmeet_bridge_credentials.py infra/calling/production/admin-bridge-credentials/
+          # The HQ access policy revision builder (runbook §3.1; the operator runs it, output signed offline).
+          rm -rf infra/calling/production/admin-bridge-policy
+          mkdir infra/calling/production/admin-bridge-policy
+          cp infra/admin-bridge-policy/build_policy_revision.py infra/calling/production/admin-bridge-policy/
           ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "umask 077; mkdir -p '$remote'"
           tar -C infra/calling/production -cf - . | ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "tar -C '$remote' -xf -"
           ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" \
