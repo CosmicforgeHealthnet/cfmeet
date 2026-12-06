@@ -1122,7 +1122,7 @@ class AdminBridgeHqCommands(unittest.TestCase):
                       'policies': {'1': 'cfmeet-policy-1', '2': 'cfmeet-policy-1'}}
         self.ledger = 't'
 
-    def run_it(self, confirm=None, ready=None):
+    def run_it(self, confirm=None, ready=None, *, read_only=False):
         applied = []
 
         def apply(op, sha, run, changes, post=None, **kw):
@@ -1138,8 +1138,35 @@ class AdminBridgeHqCommands(unittest.TestCase):
                 patch.object(cr, 'apply_activation', apply), \
                 patch.object(cr, 'admin_bridge_ready_document',
                              lambda: ready or {'enabled': True, 'policy_revision': 2}):
-            cr.activate_admin_bridge_hq_commands('a' * 40, '1', confirm or cr.ADMIN_BRIDGE_COMMANDS_CONFIRM)
+            if read_only:
+                cr.activate_admin_bridge_hq_policy('a' * 40, '1', confirm or cr.ADMIN_BRIDGE_HQ_POLICY_CONFIRM)
+            else:
+                cr.activate_admin_bridge_hq_commands('a' * 40, '1', confirm or cr.ADMIN_BRIDGE_COMMANDS_CONFIRM)
         return applied
+
+    def test_read_only_activation_changes_only_the_policy_revision(self):
+        self.env['ADMIN_BRIDGE_WRITES_ENABLED'] = 'false'
+        self.ledger = 'f'
+        self.assertEqual(self.run_it(read_only=True), [('activate-admin-bridge-hq-policy', [(
+            'admin-bridge', {'ADMIN_BRIDGE_POLICY_REVISION': '2'})])])
+
+    def test_read_only_activation_requires_writes_off_and_current_signing_key(self):
+        self.env['ADMIN_BRIDGE_WRITES_ENABLED'] = 'true'
+        with self.assertRaisesRegex(RuntimeError, 'enabled and read-only'):
+            self.run_it(read_only=True)
+        self.env['ADMIN_BRIDGE_WRITES_ENABLED'] = 'false'
+        self.env['ADMIN_BRIDGE_POLICY_KEY_ID'] = 'another-key'
+        with self.assertRaisesRegex(RuntimeError, 'signing key differs'):
+            self.run_it(read_only=True)
+
+    def test_read_only_activation_refuses_missing_revision_and_checks_readiness(self):
+        self.env['ADMIN_BRIDGE_WRITES_ENABLED'] = 'false'
+        self.state['policies'].pop('2')
+        with self.assertRaisesRegex(RuntimeError, 'policy-put'):
+            self.run_it(read_only=True)
+        self.state['policies']['2'] = 'cfmeet-policy-1'
+        with self.assertRaisesRegex(RuntimeError, 'policy revision 2'):
+            self.run_it(read_only=True, ready={'enabled': True, 'policy_revision': 1})
 
     def test_it_turns_writes_on_at_the_newer_revision_only(self):
         applied = self.run_it()

@@ -2478,6 +2478,50 @@ def activate_admin_bridge_hq(sha, run_id, confirm):
         post=admitted)
 
 
+ADMIN_BRIDGE_HQ_POLICY_OPERATION = 'activate-admin-bridge-hq-policy'
+ADMIN_BRIDGE_HQ_POLICY_CONFIRM = 'hq-policy-read-only'
+
+
+def require_new_admin_bridge_policy(record, running):
+    revision = record['policy_revision']
+    current = int(running.get('ADMIN_BRIDGE_POLICY_REVISION') or 0)
+    if revision <= current:
+        raise RuntimeError('enable.json policy_revision %d is not newer than the running revision %d: '
+                           'put the new signed policy first' % (revision, current))
+    if record['policy_key_id'] != running.get('ADMIN_BRIDGE_POLICY_KEY_ID') \
+            or record['policy_public_key_hex'] != running.get('ADMIN_BRIDGE_POLICY_PUBLIC_KEY_HEX'):
+        raise RuntimeError('The policy signing key differs from the running one: rotate it separately')
+    return revision, current
+
+
+def activate_admin_bridge_hq_policy(sha, run_id, confirm):
+    """Load a newer signed policy on the already active read-only bridge."""
+    if confirm != ADMIN_BRIDGE_HQ_POLICY_CONFIRM:
+        raise RuntimeError('%s needs confirm=%s' % (ADMIN_BRIDGE_HQ_POLICY_OPERATION, ADMIN_BRIDGE_HQ_POLICY_CONFIRM))
+    has_signing_identity('admin-bridge')
+    running = env_of('admin-bridge')
+    if running.get('ADMIN_BRIDGE_ENABLED') != 'true' or running.get('ADMIN_BRIDGE_WRITES_ENABLED') != 'false':
+        raise RuntimeError('HQ policy activation requires the running bridge to be enabled and read-only')
+    record = json.loads((ADMIN_BRIDGE_ROOT / 'enable.json').read_text())
+    admin_bridge_enable_settings(record)
+    revision, current = require_new_admin_bridge_policy(record, running)
+    digests = admin_bridge_material()
+    db = SERVICES['admin-bridge']['db']
+    state = json.loads(release.db_sql(db, ADMIN_BRIDGE_ENROLMENT_SQL))
+    problems = admin_bridge_enrolment_problems(state, digests, revision, record['policy_key_id'])
+    if problems:
+        raise RuntimeError('HQ is not ready for the staged policy: ' + '; '.join(problems))
+
+    def verify():
+        ready = admin_bridge_ready_document()
+        if ready.get('enabled') is not True or ready.get('policy_revision') != revision:
+            raise RuntimeError('The bridge did not come up on policy revision %d' % revision)
+
+    emit('adminBridgeHqPolicy', {'policyRevision': revision, 'previousRevision': current})
+    apply_activation(ADMIN_BRIDGE_HQ_POLICY_OPERATION, sha, run_id, [
+        ('admin-bridge', {'ADMIN_BRIDGE_POLICY_REVISION': str(revision)})], post=verify)
+
+
 # HQ stage S6 (owner gate G1, 2026-11-20: HQ may read and modify): commands on. The policy
 # signer first stores a NEW signed revision that adds the command permissions (policy-put,
 # offline signature) and the operator updates enable.json's policy_revision to it.
@@ -2500,14 +2544,7 @@ def activate_admin_bridge_hq_commands(sha, run_id, confirm):
         raise RuntimeError('The bridge is not enabled for HQ: run activate-admin-bridge-hq first')
     record = json.loads((ADMIN_BRIDGE_ROOT / 'enable.json').read_text())
     admin_bridge_enable_settings(record)  # the same validation as at enablement
-    revision = record['policy_revision']
-    current = int(running.get('ADMIN_BRIDGE_POLICY_REVISION') or 0)
-    if revision <= current:
-        raise RuntimeError('enable.json policy_revision %d is not newer than the running revision %d: '
-                           'put the signed revision that adds the command permissions first' % (revision, current))
-    if record['policy_key_id'] != running.get('ADMIN_BRIDGE_POLICY_KEY_ID') \
-            or record['policy_public_key_hex'] != running.get('ADMIN_BRIDGE_POLICY_PUBLIC_KEY_HEX'):
-        raise RuntimeError('The policy signing key differs from the running one: rotate it separately')
+    revision, current = require_new_admin_bridge_policy(record, running)
     db = SERVICES['admin-bridge']['db']
     if release.db_sql(db, ADMIN_BRIDGE_LEDGER_SQL).strip() != 't':
         raise RuntimeError('The operations ledger (admin_operations) is missing: release the A3 bridge first')
@@ -3997,6 +4034,7 @@ ACTIVATIONS = {
     'activate-admin-bridge': ((), activate_admin_bridge),
     # Runbook §3: switched on for HQ, read-only, with the tunnel-only relay (confirm=hq-enrolled-read-only).
     'activate-admin-bridge-hq': (('activate-admin-bridge',), activate_admin_bridge_hq),
+    ADMIN_BRIDGE_HQ_POLICY_OPERATION: (('activate-admin-bridge-hq',), activate_admin_bridge_hq_policy),
     # The other owner families (grants, owner URL, modules), each after activate-admin-bridge.
     **{op: (('activate-admin-bridge',), activate_admin_bridge_owner(op)) for op in ADMIN_BRIDGE_OWNERS},
     # HQ stage S6: commands on at a newer signed policy (confirm=hq-commands-two-person).
