@@ -24,9 +24,8 @@ pub const WORKFLOW_FILE: &str = "cfmeet-coordinated-release.yml";
 pub const WORKFLOW_REF: &str = "main";
 pub const DEFAULT_API_URL: &str = "https://api.github.com";
 
-/// The release workflow's `operation` options, in the workflow's order. Kept in sync with
-/// `.github/workflows/cfmeet-coordinated-release.yml` by a test that reads that file (the
-/// container build context does not carry `.github/`, so it is not read at build time).
+/// Release workflow operations eligible for dispatch through the bridge, in workflow order.
+/// The integration test checks the catalog against the workflow and its operator-only options.
 pub const RELEASE_OPERATIONS: &[&str] = &[
     "inspect",
     "backup",
@@ -66,7 +65,6 @@ pub const RELEASE_OPERATIONS: &[&str] = &[
     "activate-production-access-review",
     "activate-admin-bridge",
     "activate-admin-bridge-hq",
-    "activate-admin-bridge-hq-policy",
     "activate-admin-bridge-notifications",
     "activate-admin-bridge-partners",
     "activate-admin-bridge-communications",

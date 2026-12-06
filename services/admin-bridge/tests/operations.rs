@@ -436,7 +436,7 @@ async fn release_history_is_the_workflow_runs_without_logs() {
     assert_eq!(code(&v), "QUERY_INVALID");
 }
 
-/// The bridge's list of release operations is the workflow's `options:` list, in order.
+/// The bridge exposes the workflow catalog except for operations dispatched by GitHub operators.
 #[test]
 fn release_operations_are_the_workflow_options() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -453,5 +453,23 @@ fn release_operations_are_the_workflow_options() {
         .split(',')
         .map(str::trim)
         .collect();
-    assert_eq!(options, RELEASE_OPERATIONS);
+    let operator_only = [
+        "activate-admin-bridge-hq-policy",
+        "activate-partner-portal",
+        "activate-partner-decisions-via-hq",
+        "activate-partner-legacy-login-off",
+        "install-bridge-credential-rotation",
+        "rotate-admin-bridge-policy-key",
+    ];
+    for operation in operator_only {
+        assert!(
+            options.contains(&operation),
+            "missing operator option {operation}"
+        );
+    }
+    let bridge_operations: Vec<_> = options
+        .into_iter()
+        .filter(|operation| !operator_only.contains(operation))
+        .collect();
+    assert_eq!(bridge_operations, RELEASE_OPERATIONS);
 }
