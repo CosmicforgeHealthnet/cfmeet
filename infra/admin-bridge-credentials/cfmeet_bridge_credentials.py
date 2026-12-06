@@ -526,6 +526,9 @@ class Agent:
             d = self.cfg.spool / sub
             if not d.is_dir():
                 d.mkdir(parents=True, mode=0o700)
+            if d != self.cfg.status_dir:
+                os.chmod(d, 0o700)  # mkdir's mode is masked by umask and skipped for existing dirs
+        os.chmod(self.cfg.spool, 0o700)
         os.chmod(self.cfg.status_dir, 0o755)  # Changes 2: HQ's cfmeet-admin (uid 10003) reads status/*.json
         for d in (self.cfg.state, self.cfg.state / 'flows', self.cfg.state / 'tmp', self.cfg.log):
             d.mkdir(parents=True, exist_ok=True, mode=0o700)
