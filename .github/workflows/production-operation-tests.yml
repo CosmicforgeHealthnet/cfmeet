@@ -6,6 +6,7 @@ on:
     paths:
       - "infra/calling/production/**"
       - "infra/admin-bridge-credentials/**"
+      - "infra/admin-bridge-policy/**"
       - "infra/deployment/backup/**"
       - ".github/workflows/cfmeet-coordinated-release.yml"
       - ".github/workflows/production-operation-tests.yml"
@@ -14,6 +15,7 @@ on:
     paths:
       - "infra/calling/production/**"
       - "infra/admin-bridge-credentials/**"
+      - "infra/admin-bridge-policy/**"
       - "infra/deployment/backup/**"
       - ".github/workflows/cfmeet-coordinated-release.yml"
       - ".github/workflows/production-operation-tests.yml"
@@ -40,3 +42,4 @@ jobs:
         run: |
           python3 -m unittest discover -s infra/calling/production -p 'test_*.py' -v
           python3 -m unittest discover -s infra/admin-bridge-credentials -p 'test_*.py' -v
+          python3 -m unittest discover -s infra/admin-bridge-policy -p 'test_*.py' -v

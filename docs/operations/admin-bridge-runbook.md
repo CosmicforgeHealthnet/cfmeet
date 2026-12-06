@@ -157,7 +157,7 @@ Run each tool as `admin-bridge-admin` from the image (`/app/admin-bridge-admin`)
 
 Do this only with the owner's go-ahead and an agreed release window; owner gate G1 already allows HQ to modify. Each command family additionally needs its module switch (§2.1) and its permissions in the policy.
 
-1. Create the new access policy. Run `policy-ceiling --revision N+1 > policy.json`, then cut it down to the reads plus the command permissions of the families being switched on.
+1. Create the new access policy. Run `policy-ceiling --revision N+1 > ceiling.json`, then build it from the stored revision N with `python3 infra/admin-bridge-policy/build_policy_revision.py --ceiling ceiling.json --base policy-N.json --revision N+1 --issued-at <UTC now> --out policy.json`. The builder keeps every grant of revision N and adds only, each within the ceiling: HQ's event feed (`cfmeet.source_sync`: `hq.events.read`, `hq.events.ack`), HQ's rotation probe reads (`cfmeet.viewer`: `bridge.health.read`, `bridge.capabilities.read`), and the command permissions of the families being switched on (default: `verification.`, `partners.`, `messaging.channel`). It refuses anything outside the ceiling and lists what it added.
 2. Sign it and store it: `policy-sign` (**offline**), then `policy-put --revision N+1 …`. The bridge refuses any policy outside the ceiling.
 3. Set `policy_revision` to N+1 in `/opt/cfmeet-core/admin-bridge/enable.json`.
 4. Run `activate-admin-bridge-hq-commands` (`confirm=hq-commands-two-person`). It refuses, changing nothing, unless all of these hold:
