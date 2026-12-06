@@ -91,5 +91,17 @@ class Build(unittest.TestCase):
         self.assertNotEqual(again.returncode, 0, "never overwrites an existing output")
 
 
+class Shipping(unittest.TestCase):
+    def test_every_coordinated_release_ships_the_builder_and_ci_runs_these_tests(self):
+        repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with open(os.path.join(repo, ".github/workflows/cfmeet-coordinated-release.yml"), encoding="utf-8") as f:
+            workflow = f.read()
+        self.assertIn("cp infra/admin-bridge-policy/build_policy_revision.py infra/calling/production/admin-bridge-policy/", workflow)
+        with open(os.path.join(repo, ".github/workflows/production-operation-tests.yml"), encoding="utf-8") as f:
+            tests = f.read()
+        self.assertIn("discover -s infra/admin-bridge-policy -p 'test_*.py'", tests)
+        self.assertIn('"infra/admin-bridge-policy/**"', tests)
+
+
 if __name__ == "__main__":
     unittest.main()
