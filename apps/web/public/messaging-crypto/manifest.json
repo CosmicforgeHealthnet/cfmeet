@@ -3,9 +3,9 @@
   "description": "CF Meet Messaging browser crypto core (packages/messaging-crypto/wasm). Rebuild and verify with scripts/messaging/build-web-crypto.sh --check.",
   "toolchain": "rustc 1.97.0, wasm-bindgen 0.2.129",
   "files": {
-    "crypto-worker.47d6d1e5c9ba0ae5.js": {
+    "crypto-worker.53fec336de73933f.js": {
       "role": "worker",
-      "integrity": "sha384-+TJz5MSzXy0hW9uZZT6UTPCYp5KotsliYU7XZI7lsNqJRxIqSoTixNGY85DA3Xdd",
+      "integrity": "sha384-JVf1Z52eRepu6Xp/zoX+VfNmBkhXy/KgQosoRiOpb73hR6DxTa1Fr8O0SAZuRnMT",
       "bytes": 37991
     },
     "cf-messaging-crypto.10a025959e37d129.js": {
@@ -13,10 +13,10 @@
       "integrity": "sha384-tnHTA73oMyPPm+MIHAtHxFTBVWP/jG8KBa2j9G1ZxJn0MSzFZlxTgiHsv65C1QYE",
       "bytes": 51318
     },
-    "cf-messaging-crypto.f9fb5bc10d6c0562.wasm": {
+    "cf-messaging-crypto.9d4dbf90fc4a4584.wasm": {
       "role": "wasm",
-      "integrity": "sha384-NL4FMCkJx8QSRpTdlT8BJ77qdhi+uyFk3hnPgV8XnQlGpM6hdEmZtG6DVE7oB1Zx",
-      "bytes": 1463505
+      "integrity": "sha384-ZRI88WV1jUNqAoP5KGvFFVJBPr2AM2Npt7PA46qA4XRhdOrzBfcRxUcbAlxeucsY",
+      "bytes": 1464587
     }
   }
 }
