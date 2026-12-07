@@ -770,6 +770,18 @@ class AdminBridge(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'signing identity'):
                 cr.activate_admin_bridge('a' * 40, '1', '')
 
+    def test_source_audit_inspection_emits_only_the_checked_result(self):
+        target = 'cfmeet-admin-bridge'
+        good = cr.subprocess.CompletedProcess([], 0, '{"audit_chain":"INTACT","entries":12}', '')
+        with patch.object(cr.subprocess, 'run', return_value=good) as run:
+            self.assertEqual(cr.admin_bridge_audit_status(target), {'result': 'PASS', 'entries': 12})
+            self.assertEqual(run.call_args.args[0],
+                             ['docker', 'exec', target, '/app/admin-bridge-admin', 'verify-audit-chain'])
+        bad = cr.subprocess.CompletedProcess([], 1, '', 'embedded details are never emitted')
+        with patch.object(cr.subprocess, 'run', return_value=bad):
+            self.assertEqual(cr.admin_bridge_audit_status(target),
+                             {'result': 'FAIL', 'reason': 'AUDIT_CHECK_FAILED'})
+
     def test_runtime_role_is_narrowed_to_db_roles_sql_after_every_migration(self):
         sql = cr.admin_bridge_grants_sql()
         self.assertIn('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM admin_bridge;', sql)
