@@ -1156,6 +1156,23 @@ def summarize(c):
                 ports=h.get('PortBindings') or {}, environmentNames=sorted(env), flags=safe_flags(env))
 
 
+def admin_bridge_audit_status(container):
+    """Report only the append-only audit chain outcome and verified entry count."""
+    try:
+        proc = subprocess.run(
+            ['docker', 'exec', container, '/app/admin-bridge-admin', 'verify-audit-chain'],
+            capture_output=True, text=True, timeout=30, check=False)
+        if proc.returncode:
+            return dict(result='FAIL', reason='AUDIT_CHECK_FAILED')
+        report = json.loads(proc.stdout)
+        entries = report.get('entries') if isinstance(report, dict) else None
+        if type(entries) is int and entries >= 0 and report.get('audit_chain') == 'INTACT':
+            return dict(result='PASS', entries=entries)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return dict(result='FAIL', reason='AUDIT_CHECK_UNAVAILABLE')
+    return dict(result='FAIL', reason='AUDIT_RESULT_INVALID')
+
+
 def inspect(sha, run_id):
     names = container_names()
     emit('resources', dict(memAvailableMiB=mem_available_mib(), diskFreeGiB=round(disk_free_bytes('/') / 2**30, 1)))
@@ -1168,6 +1185,9 @@ def inspect(sha, run_id):
     emit('memoryUsage', [line for line in stats.splitlines() if line.split(' ')[0] in cfmeet_containers(names)])
     emit('notDeployed', [n for n in ORDER if SERVICES[n]['container'] not in names])
     emit('scanGatewayDeployed', 'cosmicforge-scan-gateway' in names)
+    bridge = SERVICES['admin-bridge']['container']
+    if bridge in names:
+        emit('adminBridgeAuditChain', admin_bridge_audit_status(bridge))
     for db in core_databases():
         emit('migrations', {'database': db, 'histories': history_state(lambda q, d=db: release.db_sql(d, q))})
     if MEETING in names:
