@@ -91,8 +91,9 @@ GRANT SELECT, INSERT ON
     TO admin_bridge_runtime;
 GRANT UPDATE (revoked_at) ON admin_remote_principals TO admin_bridge_runtime;
 GRANT UPDATE ON admin_rate_limits, admin_dataset_days, admin_projections, admin_operations,
-    admin_privacy_requests, admin_privacy_request_services, admin_hq_consumer_cursors,
+    admin_privacy_requests, admin_privacy_request_services,
     admin_activation_requests TO admin_bridge_runtime;
+GRANT UPDATE (acknowledged_sequence, updated_at) ON admin_hq_consumer_cursors TO admin_bridge_runtime;
 GRANT DELETE ON admin_security_claims, admin_rate_limits TO admin_bridge_runtime;
 -- Identity columns (audit sequence, revocation id).
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO admin_bridge_runtime;
@@ -110,7 +111,8 @@ BEGIN
                 AND table_name IN ('admin_audit_entries', 'admin_revocations', 'admin_policy_revisions',
                                    'admin_event_inbox', 'admin_hq_outbox'))
             OR (privilege_type = 'DELETE' AND table_name IN ('admin_operations', 'admin_privacy_requests',
-                'admin_privacy_request_services', 'admin_hq_consumer_cursors', 'admin_activation_requests')));
+                'admin_privacy_request_services', 'admin_activation_requests'))
+            OR (privilege_type IN ('UPDATE', 'DELETE') AND table_name = 'admin_hq_consumer_cursors'));
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'admin_bridge_runtime has forbidden privileges: %', bad;
     END IF;

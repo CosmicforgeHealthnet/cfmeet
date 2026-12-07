@@ -1031,6 +1031,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE {migrator} IN SCHEMA public REVOKE ALL ON SEQU
 ALTER DEFAULT PRIVILEGES FOR ROLE {migrator} IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM {runtime};
 GRANT SELECT, INSERT ON admin_remote_principals, admin_security_claims, admin_revocations, admin_rate_limits,
     admin_policy_revisions, admin_audit_entries, admin_dataset_days, admin_projections TO {runtime};
+-- A7: the source publisher appends events and HQ advances its own cursor.
+GRANT SELECT, INSERT ON admin_event_inbox, admin_hq_outbox, admin_hq_consumer_cursors TO {runtime};
+GRANT UPDATE (acknowledged_sequence, updated_at) ON admin_hq_consumer_cursors TO {runtime};
 GRANT UPDATE (revoked_at) ON admin_remote_principals TO {runtime};
 GRANT UPDATE ON admin_rate_limits, admin_dataset_days, admin_projections TO {runtime};
 GRANT DELETE ON admin_security_claims, admin_rate_limits TO {runtime};
@@ -1052,8 +1055,10 @@ BEGIN
      WHERE grantee = '{runtime}'
        AND (privilege_type IN ('TRUNCATE', 'REFERENCES', 'TRIGGER')
             OR (privilege_type IN ('UPDATE', 'DELETE')
-                AND table_name IN ('admin_audit_entries', 'admin_revocations', 'admin_policy_revisions'))
-            OR (privilege_type = 'DELETE' AND table_name = 'admin_operations'));
+                AND table_name IN ('admin_audit_entries', 'admin_revocations', 'admin_policy_revisions',
+                                   'admin_event_inbox', 'admin_hq_outbox'))
+            OR (privilege_type = 'DELETE' AND table_name = 'admin_operations')
+            OR (privilege_type IN ('UPDATE', 'DELETE') AND table_name = 'admin_hq_consumer_cursors'));
     IF bad IS NOT NULL THEN
         RAISE EXCEPTION 'admin bridge runtime role has forbidden privileges: %', bad;
     END IF;
