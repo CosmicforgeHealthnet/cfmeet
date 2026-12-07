@@ -196,6 +196,29 @@ jobs:
           echo "runtime role is least-privilege"
 
 
+      - name: Coordinated release event feed grants rehearsal
+        run: |
+          set -euo pipefail
+          db=cfmeet_admin_bridge
+          psql -h 127.0.0.1 -U postgres -d "$db" -X -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE admin_bridge LOGIN PASSWORD 'runtime'; GRANT CONNECT ON DATABASE cfmeet_admin_bridge TO admin_bridge;"
+          python3 -c 'import sys; sys.path.insert(0, "../../infra/calling/production"); import coordinated_release as release; print(release.admin_bridge_grants_sql())' |
+            psql -h 127.0.0.1 -U postgres -d "$db" -X -v ON_ERROR_STOP=1
+          rt() { PGPASSWORD=runtime psql -h 127.0.0.1 -U admin_bridge -d "$db" -X -v ON_ERROR_STOP=1 -Atc "$1"; }
+          must_fail() { if rt "$1" >/dev/null 2>&1; then echo "::error::unexpected runtime write access"; exit 1; fi; }
+          test "$(rt 'SELECT count(*) FROM admin_hq_outbox')" = "1"
+          rt "INSERT INTO admin_event_inbox (producer, event_id, event_type, disposition, received_at) VALUES ('developer-platform', 'd4e911da-9219-4408-9268-6f43fde5623c', 'verification.case.changed.v1', 'APPENDED', now())"
+          rt "INSERT INTO admin_hq_outbox (producer, event_id, event_type, subject_kind, subject_id, state, version, occurred_at, appended_at) VALUES ('developer-platform', 'd4e911da-9219-4408-9268-6f43fde5623c', 'verification.case.changed.v1', 'verification_case', 'case-2', 'APPROVED', 1, now(), now())"
+          test "$(rt 'SELECT count(*) FROM admin_hq_outbox')" = "2"
+          rt "INSERT INTO admin_hq_consumer_cursors (consumer, acknowledged_sequence, updated_at) VALUES ('release-role-worker', 0, now())"
+          rt "UPDATE admin_hq_consumer_cursors SET acknowledged_sequence = 1, updated_at = now() WHERE consumer = 'release-role-worker'"
+          test "$(rt "SELECT acknowledged_sequence FROM admin_hq_consumer_cursors WHERE consumer = 'release-role-worker'")" = "1"
+          must_fail "UPDATE admin_hq_outbox SET state = 'REJECTED'"
+          must_fail "DELETE FROM admin_event_inbox"
+          must_fail "UPDATE admin_hq_consumer_cursors SET consumer = 'another-worker'"
+          must_fail "UPDATE admin_hq_consumer_cursors SET acknowledged_sequence = 0 WHERE consumer = 'release-role-worker'"
+          must_fail "DELETE FROM admin_hq_consumer_cursors"
+
   docker:
     name: Docker image (repository-root context; never pushed or deployed)
     runs-on: ubuntu-latest
