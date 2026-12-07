@@ -781,6 +781,14 @@ class AdminBridge(unittest.TestCase):
                 if table in line:
                     self.assertTrue(line.startswith('GRANT SELECT, INSERT ON'), line)
         self.assertFalse(any('TRUNCATE' in l for l in grants))
+        self.assertIn('GRANT SELECT, INSERT ON admin_event_inbox, admin_hq_outbox, '
+                      'admin_hq_consumer_cursors TO admin_bridge;', grants)
+        self.assertIn('GRANT UPDATE (acknowledged_sequence, updated_at) ON admin_hq_consumer_cursors '
+                      'TO admin_bridge;', grants)
+        for line in grants:
+            if 'admin_event_inbox' in line or 'admin_hq_outbox' in line:
+                self.assertTrue(line.startswith('GRANT SELECT, INSERT ON'), line)
+        self.assertIn("AND table_name = 'admin_hq_consumer_cursors'", sql)
         # The A3.0 ledger, granted only once its migration exists, and never deletable.
         self.assertIn("IF to_regclass('public.admin_operations') IS NOT NULL THEN", sql)
         self.assertIn("EXECUTE 'GRANT SELECT, INSERT, UPDATE ON admin_operations TO admin_bridge'", sql)
