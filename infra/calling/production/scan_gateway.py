@@ -21,7 +21,9 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import production as p
@@ -47,6 +49,8 @@ BACKEND_CONCURRENCY = 2              # of the engine's MaxThreads 8
 # CI_MAX_SIGNATURE_AGE_HOURS=168 only so builds tolerate upstream stalls.
 MAX_SIGNATURE_AGE_HOURS = 72
 GATEWAY_MEMORY_MIB = 64
+GATEWAY_DEPLOY_RESERVE_MIB = 512      # temporary deployment work, including the 256 MiB acceptance probe
+MEDIA_RESERVE_MIB = 512
 ENGINE_HEADROOM_MIB = 512            # spare inside the engine's own cgroup limit
 CLIENTS = [{'issuer': 'cfmeet.messaging', 'product': 'cfmeet', 'maxBytes': STREAM_MAX_BYTES,
             'maxConcurrent': BACKEND_CONCURRENCY, 'maxPerMinute': 120}]
@@ -340,6 +344,59 @@ def host_memory():
             'loadavg': Path('/proc/loadavg').read_text().split()[:3]}
 
 
+def require_deployment_headroom(host):
+    required = GATEWAY_MEMORY_MIB + GATEWAY_DEPLOY_RESERVE_MIB + MEDIA_RESERVE_MIB
+    available = host['memAvailableMib']
+    if available < required:
+        raise RuntimeError(f'Insufficient host memory for scan gateway: {available} MiB available, {required} MiB required')
+    return required
+
+
+@contextmanager
+def measure_deployment_memory(before):
+    """Track host pressure through setup, startup and live acceptance."""
+    stopped = threading.Event()
+    report = {
+        'sampleCount': 1,
+        'minAvailableMib': before['memAvailableMib'],
+        'peakSwapUsedMib': before['swapUsedMib'],
+        'readFailed': False,
+    }
+
+    def sample():
+        try:
+            host = host_memory()
+        except (OSError, ValueError, KeyError):
+            report['readFailed'] = True
+            return
+        report['sampleCount'] += 1
+        report['minAvailableMib'] = min(report['minAvailableMib'], host['memAvailableMib'])
+        report['peakSwapUsedMib'] = max(report['peakSwapUsedMib'], host['swapUsedMib'])
+
+    def sample_until_stopped():
+        while not stopped.wait(0.25):
+            sample()
+
+    monitor = threading.Thread(target=sample_until_stopped, daemon=True)
+    monitor.start()
+    try:
+        yield report
+    finally:
+        stopped.set()
+        monitor.join()
+        sample()
+        report['peakDrawMib'] = before['memAvailableMib'] - report['minAvailableMib']
+
+
+def verify_deployment_memory(report):
+    if report['readFailed']:
+        raise RuntimeError('Scan gateway deployment memory sample unavailable')
+    if report['minAvailableMib'] < MEDIA_RESERVE_MIB:
+        raise RuntimeError('Scan gateway deployment crossed the host media reserve')
+    if report['peakDrawMib'] > GATEWAY_MEMORY_MIB + GATEWAY_DEPLOY_RESERVE_MIB:
+        raise RuntimeError('Scan gateway deployment exceeded its measured memory budget')
+
+
 def verify(run_id, image=None):
     image = image or p.inspect(GATEWAY)['Config']['Image']
     engine_before = cgroup_of(p.inspect(ENGINE)['Id'])
@@ -357,6 +414,7 @@ def verify(run_id, image=None):
         'hostBefore': host_before, 'hostAfter': host_memory(),
         'gateway': {'memoryCurrentMib': gateway_after['memory.current'], 'memoryPeakMib': gateway_after['memory.peak'],
                     'memoryLimitMib': gateway_after['memory.max'],
+                    'oomKills': gateway_after['oom_kill'],
                     'cpuSecondsDuringProbe': round(gateway_after['cpu_usage_s'] - gateway_before['cpu_usage_s'], 2)},
         'engine': {'memoryBeforeMib': engine_before['memory.current'], 'memoryAfterMib': engine_after['memory.current'],
                    'memoryPeakMib': engine_after['memory.peak'], 'memoryLimitMib': engine_after['memory.max'],
@@ -374,6 +432,7 @@ def verify(run_id, image=None):
     p.write_private(WORK / ('verify-' + run_id + '.json'), json.dumps(receipt, sort_keys=True))
     print(json.dumps({'scanGateway': receipt}, sort_keys=True))
     assert ok, 'Scan gateway acceptance failed'
+    assert gateway_after['oom_kill'] == 0, 'Scan gateway has OOM kill events'
     assert engine_health == 'healthy' and engine_after['oom_kill'] == engine_before['oom_kill'], 'Engine owner affected'
     assert not receipt['gatewayPublishedPorts'], 'Gateway must stay private'
     p.regression()
@@ -388,39 +447,47 @@ def configure(sha, run_id):
     assert labels.get('org.opencontainers.image.revision') == sha, 'Gateway image revision mismatch'
     engine = check_engine()
     host = host_memory()
-    assert host['memAvailableMib'] >= GATEWAY_MEMORY_MIB + 512 + 3072, 'Insufficient host memory for gateway and release margin'
-    print(json.dumps({'scanGatewayPreconditions': {'engine': engine, 'host': host}}, sort_keys=True), flush=True)
-    keys = verdict_key(image)
-    key, kid = messaging_signer()
-    jwk = release.public_key(key, kid)
-    release.save(WORK / 'trust.json', json.dumps(bundle(jwk)), False)
-    release.save(WORK / 'clients.json', json.dumps(registry()), False)
+    required_mib = require_deployment_headroom(host)
+    print(json.dumps({'scanGatewayPreconditions': {'engine': engine, 'host': host,
+        'requiredAvailableMib': required_mib, 'deploymentReserveMib': GATEWAY_DEPLOY_RESERVE_MIB,
+        'mediaReserveMib': MEDIA_RESERVE_MIB}}, sort_keys=True), flush=True)
     engine_was_attached = BACKEND_NET in (p.inspect(ENGINE)['NetworkSettings'].get('Networks') or {})
-    route_existed = TLS_MARKER in (p.ROOT / 'tls-proxy' / 'nginx.conf').read_text()
-    members = connect_engine(run_id)
+    original_route = (p.ROOT / 'tls-proxy' / 'nginx.conf').read_text()
     previous = GATEWAY + '-rollback-' + run_id
     existed = GATEWAY in names()
-    if existed:
-        p.run('docker', 'rename', GATEWAY, previous)
-        p.run('docker', 'stop', '--time', '10', previous)
+    previous_renamed = candidate_started = route_added = False
     try:
-        p.run(*run_args(GATEWAY, image, WORK))
-        p.run('docker', 'network', 'connect', BACKEND_NET, GATEWAY)
-        p.run('docker', 'start', GATEWAY)
-        ready = wait_ready(GATEWAY)
-        route_added = apply_tls(tls_route)
-        receipt = verify(run_id, image)
+        with measure_deployment_memory(host) as pressure:
+            keys = verdict_key(image)
+            key, kid = messaging_signer()
+            jwk = release.public_key(key, kid)
+            release.save(WORK / 'trust.json', json.dumps(bundle(jwk)), False)
+            release.save(WORK / 'clients.json', json.dumps(registry()), False)
+            members = connect_engine(run_id)
+            if existed:
+                p.run('docker', 'rename', GATEWAY, previous)
+                previous_renamed = True
+                p.run('docker', 'stop', '--time', '10', previous)
+            candidate_started = True
+            p.run(*run_args(GATEWAY, image, WORK))
+            p.run('docker', 'network', 'connect', BACKEND_NET, GATEWAY)
+            p.run('docker', 'start', GATEWAY)
+            ready = wait_ready(GATEWAY)
+            route_added = apply_tls(tls_route)
+            receipt = verify(run_id, image)
+        print(json.dumps({'scanGatewayDeploymentMemory': pressure}, sort_keys=True), flush=True)
+        verify_deployment_memory(pressure)
     except Exception:
-        if GATEWAY in names():
+        if candidate_started and GATEWAY in names():
             subprocess.run(['docker', 'stop', '--time', '10', GATEWAY], capture_output=True)
             subprocess.run(['docker', 'rename', GATEWAY, GATEWAY + '-failed-' + run_id], capture_output=True)
-        if existed:
+        if previous_renamed:
             p.run('docker', 'rename', previous, GATEWAY)
             p.run('docker', 'start', GATEWAY)
-        else:
+        if route_added:
+            apply_tls(lambda _: original_route)
+        if not existed:
             # First deployment failed: leave nothing behind (route, engine attachment).
-            if not route_existed:
-                apply_tls(remove_tls_route)
             if not engine_was_attached and BACKEND_NET in (p.inspect(ENGINE)['NetworkSettings'].get('Networks') or {}):
                 subprocess.run(['docker', 'network', 'disconnect', BACKEND_NET, ENGINE], capture_output=True)
         raise
