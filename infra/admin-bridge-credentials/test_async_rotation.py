@@ -38,7 +38,7 @@ class AsyncAgents(unittest.TestCase):
         p.spool_secrets = str(self.source.cfg.secrets)
         p.status_dir = str(self.source.cfg.status_dir)
         cert_path = os.path.join(p.secrets_dir, "bridge-ca.pem")
-        hq.wr(cert_path, self.source.root_pem.read_bytes())
+        self.world.agent().atomic_write(cert_path, self.source.root_pem.read_bytes(), (0, hq.A.SECRET_GID, 0o440))
         hq.wr(p.env_file, hq.ENV_TEMPLATE.format(pins=self.source.legacy_fp).encode(), 0o600)
         self.probe_count = 0
 
