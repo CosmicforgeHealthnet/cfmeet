@@ -710,18 +710,6 @@ impl Journey {
         if self.declare(&mut a_web3).await?["trust"] != "TRUSTED" {
             bail!("a freshly signed-in browser was not trusted (ADR 0067: no verification step)");
         }
-        self.api
-            .ok(
-                Method::POST,
-                &format!("/api/v2/me/devices/{}/revoke", a_web3.device.unwrap()),
-                Some(&a_web3.access),
-                Some(json!({})),
-                &[200],
-                "self revoke",
-            )
-            .await?;
-        self.pass("browser_trusted_by_sign_in_removes_itself");
-
         // ---- E2EE devices, one per sign-in; contacts; a DIRECT PRIVATE_E2EE conversation.
         let mut m_web1 = self.enroll(&a_web1, 0).await?;
         let mut m_web2 = self.enroll(&a_web2, 1).await?;
@@ -838,7 +826,36 @@ impl Journey {
 
         // ---- Mobile replacement: approved by a web device, old phone revoked everywhere.
         let mut a_mobile2 = self.sign_in(&a, "mobile-b", "MOBILE", "IOS").await?;
-        self.declare(&mut a_mobile2).await?;
+        if self.declare(&mut a_mobile2).await?["state"] != "REPLACEMENT_PENDING" {
+            bail!("the replacement phone was not held for approval");
+        }
+        // Revocation also ends undeclared sign-ins. Declare the replacement first
+        // so the pre-opened acceptance session is bound to the pending phone.
+        self.api
+            .ok(
+                Method::POST,
+                &format!("/api/v2/me/devices/{}/revoke", a_web3.device.unwrap()),
+                Some(&a_web3.access),
+                Some(json!({})),
+                &[200],
+                "self revoke",
+            )
+            .await?;
+        if self
+            .api
+            .call(
+                Method::GET,
+                "/api/v2/messaging/me",
+                Some(&a_web3.access),
+                None,
+            )
+            .await?
+            .status
+            != 401
+        {
+            bail!("the self-revoked browser kept authority");
+        }
+        self.pass("browser_trusted_by_sign_in_removes_itself");
         let replaced = self.link(&a_mobile2, &a_web2).await?;
         if replaced["replacedDeviceId"] != json!(a_mobile.device.unwrap()) {
             bail!("the new phone did not replace the previous primary mobile");
