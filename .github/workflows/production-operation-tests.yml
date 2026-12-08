@@ -35,10 +35,19 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the matching HQ credential agent
+        uses: actions/checkout@v4
+        with:
+          repository: CosmicforgeHealthnet/centralize-admin
+          ref: 56f55f79f6f9bf2d9827c7660330514135b71d23
+          path: .hq-agent-test
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Test production operations without production credentials
+        env:
+          HQ_BRIDGE_CREDENTIALS_CHECKOUT: ${{ github.workspace }}/.hq-agent-test
         run: |
           python3 -m unittest discover -s infra/calling/production -p 'test_*.py' -v
           python3 -m unittest discover -s infra/admin-bridge-credentials -p 'test_*.py' -v

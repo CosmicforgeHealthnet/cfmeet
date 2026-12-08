@@ -296,6 +296,11 @@ class Lifecycle(unittest.TestCase):
     def run_agent(self):
         return self.cli('run')['run']
 
+    def answer_verification(self):
+        self.run_agent()
+        self.hq.step()
+        return self.run_agent()
+
     def init(self):
         return self.cli('init-intermediate', '--root-key', str(self.root_key), '--root-cert', str(self.root_pem))
 
@@ -334,7 +339,7 @@ class Lifecycle(unittest.TestCase):
         """Runs until the pending server rotation is swapped and verified."""
         self.run_agent()      # sends server-pin.add (if due)
         self.hq.step()        # HQ adds the pin
-        self.run_agent()      # swap, restart, verify.request; HQ answers while the agent polls
+        self.answer_verification()   # CF sends, HQ independently answers, a new CF pass collects
 
     def no_secret_anywhere(self):
         texts = [self.out.getvalue(), self.err.getvalue(), (self.tmp / 'log' / 'audit.jsonl').read_text()]
@@ -381,7 +386,7 @@ class Lifecycle(unittest.TestCase):
         self.hq.step()
         self.assertEqual(self.hq.types(), ['server-pin.add'])
         self.assertEqual(self.bridge.restarts, 0, 'nothing is swapped before HQ pinned the new leaf')
-        self.run_agent()
+        self.answer_verification()
         self.assertEqual(self.hq.types(), ['server-pin.add', 'verify.request'])
         self.assertEqual(self.bridge.restarts, 1)
         blocks = self.server_blocks()
@@ -425,7 +430,7 @@ class Lifecycle(unittest.TestCase):
         self.hq.verify = 'failed'
         self.complete_server_rotation()
         self.hq.step()
-        self.assertEqual(self.hq.types()[-1], 'server-cert.rolled-back')
+        self.assertIn('server-cert.rolled-back', self.hq.types())
         self.assertEqual({n: (self.tmp / 'bridge' / 'tls' / n).read_bytes() for n in cbc.TLS_FILES}, before)
         self.assertEqual(self.bridge.restarts, 2, 'restart with the new files, restart with the old')
         self.assertEqual(self.flows('server-cert')[0]['state'], 'rolled-back')
@@ -438,7 +443,7 @@ class Lifecycle(unittest.TestCase):
         self.hq.verify = 'ok'
         self.assertEqual(self.cli('rotate-now', '--kind', 'server-cert')['rotate-now']['started'], ['server-cert'])
         self.hq.step()
-        self.run_agent()
+        self.answer_verification()
         self.assertEqual(self.flows('server-cert')[-1]['state'], 'swapped')
         self.assertEqual(self.cred('server-cert')['state'], 'ROTATING', 'the failure is cleared by the success')
         self.no_secret_anywhere()
@@ -449,9 +454,18 @@ class Lifecycle(unittest.TestCase):
         self.hq.verify = None
         start = self.clock.now()
         self.complete_server_rotation()
-        self.assertGreaterEqual(self.clock.now() - start, dt.timedelta(seconds=600))
+        flow = self.flows('server-cert')[0]
+        self.assertEqual(flow['state'], 'verifying')
+        self.assertEqual(self.clock.now(), start, 'a pending verification holds no lock while waiting for HQ')
+        self.clock.advance(minutes=10, seconds=1)
+        self.hq.write('verify.ok', flow['verify_id'])
+        self.run_agent()
         self.assertEqual((self.tmp / 'bridge' / 'tls' / 'server.crt').read_bytes(), before)
         self.assertEqual(self.flows('server-cert')[0]['state'], 'rolled-back')
+        self.hq.step()
+        self.run_agent()
+        self.assertEqual(self.hq.pins, {self.legacy_fp})
+        self.assertEqual(self.flows('server-cert')[0]['cleanup_result'], 'removed')
 
     def test_a_bridge_that_does_not_come_back_is_rolled_back(self):
         self.init()
@@ -471,7 +485,7 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual((self.tmp / 'bridge' / 'tls' / 'server.key').read_bytes(), before)
         self.assertEqual(len(calls), 2)
         self.hq.step()
-        self.assertEqual(self.hq.types()[-1], 'server-cert.rolled-back')
+        self.assertIn('server-cert.rolled-back', self.hq.types())
         self.assertNotIn('verify.request', self.hq.types())
         self.assert_sealed()
 
@@ -716,12 +730,12 @@ class Lifecycle(unittest.TestCase):
         self.hq.step()
         self.assertEqual(self.hq.received[-1]['type'], 'ca-bundle.add')
         self.assertEqual(len(cbc.cert_blocks(self.hq.received[-1]['ca_bundle_pem'].encode())), 3)
-        result = self.run_agent()       # client CA += new, restart, verify, promote, then flow 4 starts
+        result = self.answer_verification()  # verify the client CA addition, promote, then start flow 4
         self.assertEqual(result['started'], ['server-cert'])
         self.assertEqual((self.tmp / 'ca' / 'intermediate.pem').read_bytes(), new_inter)
         self.assertEqual((self.tmp / 'ca' / 'intermediate-prev.pem').read_bytes(), old_inter)
         self.hq.step()
-        self.run_agent()               # server swapped to a leaf from the new intermediate
+        self.answer_verification()      # server swapped to a leaf from the new intermediate
         self.assertEqual(self.server_blocks()[1], cbc.cert_blocks(new_inter)[0])
         self.clock.advance(days=2)
         self.run_agent()
@@ -735,7 +749,9 @@ class Lifecycle(unittest.TestCase):
         self.run_agent()
         self.hq.step()
         self.assertIn('ca-bundle.remove', self.hq.types())
-        self.run_agent()
+        self.answer_verification()
+        requests = [m for m in self.hq.received if m['type'] == 'verify.request' and m['ref_type'] == 'ca-bundle']
+        self.assertEqual(len({m['id'] for m in requests}), 2)
         ca_files = cbc.cert_blocks((self.tmp / 'bridge' / 'tls' / 'hq-client-ca.pem').read_bytes())
         self.assertNotIn(cbc.fingerprint(old_inter), {cbc.fingerprint(b) for b in ca_files})
         self.assertFalse((self.tmp / 'ca' / 'intermediate-prev.key').exists())
