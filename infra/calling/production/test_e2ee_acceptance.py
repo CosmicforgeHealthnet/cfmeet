@@ -9,6 +9,17 @@ import e2ee_acceptance as e
 
 
 class E2eeAcceptance(unittest.TestCase):
+    def test_fixture_sign_ins_cover_both_offline_recipient_browsers(self):
+        a = {'email': 'a@example.invalid', 'refreshToken': 'a-first'}
+        b = {'email': 'b@example.invalid', 'refreshToken': 'b-first'}
+        with patch('app_acceptance.accounts', return_value=[a, b]) as accounts, \
+                patch('app_acceptance.refresh_token_for', side_effect=['a2', 'a3', 'a4', 'a5', 'b2', 'b3']) as fresh:
+            sessions = e.fixture_sessions('run')
+        accounts.assert_called_once_with('e2ee-run', count=2, keep_sessions=True)
+        self.assertEqual([x.args[0] for x in fresh.call_args_list], [a] * 4 + [b] * 2)
+        self.assertEqual([s['refreshTokens'] for s in sessions],
+                         [['a-first', 'a2', 'a3', 'a4', 'a5'], ['b-first', 'b2', 'b3']])
+
     def test_report_line_is_parsed_and_absence_fails(self):
         out = 'PASS x\nE2EE_ACCEPTANCE_REPORT {"verdict":"PASS","checks":{"a":"PASS"}}\n'
         self.assertEqual(e.parse_report(out)['verdict'], 'PASS')

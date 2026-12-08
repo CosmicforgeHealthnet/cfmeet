@@ -50,8 +50,22 @@ def plaintext_sql(conversation, phrases):
             % (conversation, conversation, checks, conversation))
 
 
-def execute(sha, run_id):
+def fixture_sessions(run_id):
     import app_acceptance
+
+    # The Rust journey uses five sign-ins for A and three browsers for B.
+    # Use the session from account creation to stay within the sign-in code limit.
+    fixtures = app_acceptance.accounts('e2ee-' + run_id, count=2, keep_sessions=True)
+    accounts = []
+    for account, devices in zip(fixtures, (5, 3), strict=True):
+        tokens = [account['refreshToken']] + [
+            app_acceptance.refresh_token_for(account) for _ in range(devices - 1)
+        ]
+        accounts.append({'email': account['email'], 'refreshTokens': tokens})
+    return accounts
+
+
+def execute(sha, run_id):
     import communications_release as release
     import coordinated_release as cr
     env = p.env_of(p.inspect('cfmeet-messaging'))
@@ -63,15 +77,8 @@ def execute(sha, run_id):
     assert BINARY.is_file(), 'The workflow did not provide the acceptance client'
     folder = p.ROOT / 'messaging' / ('e2ee-acceptance-' + run_id)
     folder.mkdir(mode=0o700, parents=True, exist_ok=False)
-    # Passwordless sign-in: every device of the journey signs in separately and the client
-    # cannot reach Redis, so each account gets the refresh tokens of sessions opened here
-    # (account A: five devices; B: one), right before the run (the device-declaration
-    # window counts from sign-in). Codes are limited to five per address per 15 minutes:
-    # the first session comes from the account's creation.
-    accounts = []
-    for a, devices in zip(app_acceptance.accounts('e2ee-' + run_id, count=2, keep_sessions=True), (5, 1)):
-        tokens = [a['refreshToken']] + [app_acceptance.refresh_token_for(a) for _ in range(devices - 1)]
-        accounts.append({'email': a['email'], 'refreshTokens': tokens})
+    # Open sessions just before the run because the declaration window counts from sign-in.
+    accounts = fixture_sessions(run_id)
     p.write_private(folder / 'accounts.private.json', json.dumps(accounts))
     os.chown(folder, 10001, 10001)
     os.chown(folder / 'accounts.private.json', 10001, 10001)
