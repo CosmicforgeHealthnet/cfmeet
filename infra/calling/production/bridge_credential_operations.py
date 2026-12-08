@@ -70,6 +70,10 @@ def load_tool():
     return module
 
 
+def trigger_units():
+    return (UNIT + '.timer', UNIT + '.path', UNIT + '-poll.timer')
+
+
 def unit_files():
     tool = INSTALL_DIR / TOOL
     service = (MARKER + '\n[Unit]\nDescription=CF Meet admin bridge credential rotation (HQ protocol v1)\n'
@@ -81,7 +85,11 @@ def unit_files():
              'OnCalendar=daily\nRandomizedDelaySec=1h\nPersistent=true\n[Install]\nWantedBy=timers.target\n')
     path = (MARKER + '\n[Unit]\nDescription=Run the CF Meet admin bridge credential rotation when HQ writes\n'
             '[Path]\nPathChanged=%s\nUnit=%s.service\n[Install]\nWantedBy=paths.target\n' % (SPOOL / 'hq-to-cfmeet', UNIT))
-    return {SYSTEMD / (UNIT + '.service'): service, SYSTEMD / (UNIT + '.timer'): timer, SYSTEMD / (UNIT + '.path'): path}
+    poll = (MARKER + '\n[Unit]\nDescription=Reconcile the credential spool if a path wakeup is missed\n'
+            '[Timer]\nOnBootSec=45s\nOnUnitInactiveSec=45s\nAccuracySec=1s\nUnit=%s.service\n'
+            '[Install]\nWantedBy=timers.target\n' % UNIT)
+    return {SYSTEMD / (UNIT + '.service'): service, SYSTEMD / (UNIT + '.timer'): timer,
+            SYSTEMD / (UNIT + '.path'): path, SYSTEMD / (UNIT + '-poll.timer'): poll}
 
 
 def owned_paths():
@@ -125,7 +133,7 @@ def install(cr, sha, run_id, confirm):
         if path.exists() and MARKER not in path.read_text():
             raise RuntimeError('Refusing to replace an unowned systemd unit %s' % path.name)
     record = {'files': {str(path): path.read_text() if path.exists() else None for path in files},
-              'enabled': {u: systemctl('is-enabled', u)[1] == 'enabled' for u in (UNIT + '.timer', UNIT + '.path')},
+              'enabled': {u: systemctl('is-enabled', u)[1] == 'enabled' for u in trigger_units()},
               'createdDirs': [str(d) for d in owned_dirs() if not d.exists()]}
     entry = cr.begin(INSTALL_OPERATION, sha, run_id)
     entry['bridgeRotation'] = record
@@ -147,8 +155,7 @@ def install(cr, sha, run_id, confirm):
             pass
         p.run('systemctl', 'daemon-reload')
         checked = dry_run()
-        p.run('systemctl', 'enable', '--now', UNIT + '.timer')
-        p.run('systemctl', 'enable', '--now', UNIT + '.path')
+        p.run('systemctl', 'enable', '--now', *trigger_units())
     except Exception:
         undo(record)
         entry['status'] = 'failed'
@@ -157,7 +164,7 @@ def install(cr, sha, run_id, confirm):
     entry['status'] = 'done'
     cr.commit(entry)
     cr.emit('bridgeCredentialRotation', {'installed': str(INSTALL_DIR / TOOL), 'timer': UNIT + '.timer',
-                                         'pathUnit': UNIT + '.path', 'spool': str(SPOOL),
+                                         'pathUnit': UNIT + '.path', 'pollTimer': UNIT + '-poll.timer', 'spool': str(SPOOL),
                                          'serverRotationDue': checked.get('run', {}).get('serverRotationDue'),
                                          'inbox': checked.get('run', {}).get('inbox')})
 
@@ -166,13 +173,14 @@ def undo(record):
     """Restores the previous agent and unit files and unit states. Never touches the spool's
     messages, the agent's state, the audit log or the CA: only directories this install
     created and that are still empty are removed."""
-    if set(record.get('files', {})) != owned_paths():
+    paths = set(record.get('files', {}))
+    if paths not in (owned_paths(), owned_paths() - {str(SYSTEMD / (UNIT + '-poll.timer'))}):
         raise RuntimeError('Refusing an unexpected credential rotation rollback path')
     allowed = {str(d) for d in owned_dirs()}
     if any(d not in allowed for d in record.get('createdDirs', ())):
         raise RuntimeError('Refusing an unexpected credential rotation rollback directory')
-    for unit in (UNIT + '.path', UNIT + '.timer'):
-        if not record['enabled'].get(unit):
+    for unit in trigger_units():
+        if unit in record['enabled'] and not record['enabled'][unit]:
             systemctl('disable', '--now', unit)
     for name, text in record['files'].items():
         path = Path(name)
@@ -180,6 +188,8 @@ def undo(record):
             path.unlink(missing_ok=True)
         else:
             p.write_private(path, text)
+            if path == INSTALL_DIR / TOOL:
+                os.chmod(path, 0o700)
     systemctl('daemon-reload')
     for name in sorted(record.get('createdDirs', ()), key=len, reverse=True):
         try:

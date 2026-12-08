@@ -113,6 +113,9 @@ class Install(unittest.TestCase):
             self.assertIn('ReadWritePaths=%s' % (root / 'etc-cfmeet-bridge-ca'), service)
             for line in ('OnCalendar=daily', 'RandomizedDelaySec=1h', 'Persistent=true'):
                 self.assertIn(line, timer)
+            fallback = (root / 'systemd' / 'cfmeet-bridge-credentials-poll.timer').read_text()
+            for line in ('OnBootSec=45s', 'OnUnitInactiveSec=45s', 'AccuracySec=1s'):
+                self.assertIn(line, fallback)
             self.assertIn('PathChanged=%s' % (root / 'spool' / 'hq-to-cfmeet'), path)
             for sub in bro.SPOOL_DIRS:
                 d = root / 'spool' / sub
@@ -122,8 +125,8 @@ class Install(unittest.TestCase):
             self.assertTrue((root / 'log' / 'audit.jsonl').exists())
             order = [c for c in rec.calls if c[0] in ('systemctl', 'dry-run') and c[1:2] != ('is-enabled',)]
             self.assertEqual(order, [('systemctl', 'daemon-reload'), ('dry-run',),
-                                     ('systemctl', 'enable', '--now', 'cfmeet-bridge-credentials.timer'),
-                                     ('systemctl', 'enable', '--now', 'cfmeet-bridge-credentials.path')])
+                                     ('systemctl', 'enable', '--now', 'cfmeet-bridge-credentials.timer',
+                                      'cfmeet-bridge-credentials.path', 'cfmeet-bridge-credentials-poll.timer')])
             (entry,) = cr.load_journal()
             self.assertEqual((entry['operation'], entry['status']), ('install-bridge-credential-rotation', 'done'))
             self.assertEqual(set(entry['bridgeRotation']['files']), bro.owned_paths())

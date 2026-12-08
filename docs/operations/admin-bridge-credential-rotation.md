@@ -76,9 +76,9 @@ Prerequisites:
    No confirmation is needed. The operation refuses unless `activate-admin-bridge-hq` is recorded and `/etc/cfmeet-bridge-ca/{intermediate.key,intermediate.pem,root.pem}` exist. It then:
    1. Copies the agent to `/opt/cfmeet-core/admin-bridge-credentials/`.
    2. Creates the spool `/var/lib/cfmeet-bridge-rotation/` (root 0700, with `hq-to-cfmeet/`, `cfmeet-to-hq/`, their `processed/` and `rejected/`, and `secrets/`; `status/` is 0755 and the status files 0644, so HQ's cfmeet-admin can read them). It also creates `/var/lib/cfmeet-bridge-credentials/` (state) and `/var/log/cfmeet-bridge-credentials/audit.jsonl` (append-only via `chattr +a` where supported).
-   3. Writes three units: `cfmeet-bridge-credentials.service` (oneshot), `.timer` (daily, `RandomizedDelaySec=1h`, `Persistent=true`) and `.path` (runs the agent when HQ writes to `hq-to-cfmeet/`).
+   3. Writes four units: `cfmeet-bridge-credentials.service` (oneshot), `.timer` (daily, `RandomizedDelaySec=1h`, `Persistent=true`) and `.path` (runs the agent when HQ writes to `hq-to-cfmeet/`), plus `cfmeet-bridge-credentials-poll.timer` (45-second fallback).
    4. Runs `run --dry-run`, which checks the CA chain, the key/certificate match, the seal, that the bridge is enabled, and the spool.
-   5. Only then enables the timer and the path unit.
+   5. Only then enables both timers and the path unit.
 
    Any failure restores the previous files and states. `rollback` right after does the same; the spool, state, audit log and CA are kept.
 
@@ -86,9 +86,9 @@ Prerequisites:
 
 ## 4. Schedules and timers
 
-- **Agent runs:** daily at a random time within an hour, at boot if a run was missed, and within seconds of any HQ write (path unit).
-  - Each run takes a `flock`. A second run exits 0, and the running one rescans the inbox before it ends.
-- **Verification:** after a swap, HQ has **10 minutes** to answer `verify.request`. Otherwise the agent rolls back.
+- **Agent runs:** daily at a random time within an hour, at boot if a run was missed, when an inbound message changes the inbox directory, and every 45 seconds when idle. HQ uses the same schedule for the other inbox.
+  - Each run takes its own side's `flock`. The path service watches changes rather than directory contents, so a deferred message does not keep triggering it. The fallback handles boot, missed notifications and outstanding deadlines.
+- **Verification:** after a swap, HQ has **10 minutes** to answer `verify.request`. The CF Meet agent records this deadline and releases its lock between passes. Each phase has a separate verification ID. Retries reuse that ID, and HQ can resend its recorded reply without running the probe twice. A late reply cannot confirm a swap. On timeout, CF Meet restores the previous TLS files and asks HQ to remove only the failed candidate pin after checking the restored certificate. The rollback and cleanup each leave an audit entry.
 - **Overlap:** old principals, the old server pin and the old intermediate are retired no earlier than 24 h after the new one is confirmed.
 - **Timeouts:** the side that started a flow aborts it after 7 days without an answer.
   - HQ has 7 days to answer a CF Meet request; after that the flow expires (FAILED) and the unread request is withdrawn. Automatic retries wait 3 days.

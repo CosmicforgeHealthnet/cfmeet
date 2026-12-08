@@ -91,6 +91,8 @@ BACKUP_EVERY = dt.timedelta(hours=20)
 VERIFY_TIMEOUT = 600          # seconds HQ has to answer a verify.request
 READY_ATTEMPTS = 30           # x 3 s after a bridge restart
 POLL_SECONDS = 5
+DELIVERY_RETRIES = (0, 30, 90, 210)
+CLEANUP_RETRIES = (0, 60, 300, 1800, 7200)
 SERVER_DAYS = CLIENT_DAYS = 365
 INTERMEDIATE_DAYS = 1095
 HMAC_PERIOD, STAFF_PERIOD = dt.timedelta(days=90), dt.timedelta(days=180)
@@ -837,14 +839,21 @@ class Agent:
 
     def process_inbox(self):
         handled = 0
+        retry_later = set()
         for _ in range(50):
-            batch = self.inbox()
+            batch = [(path, msg) for path, msg in self.inbox() if path not in retry_later]
             if not batch:
                 break
+            progressed = False
             for path, msg in batch:
                 if path.exists():
-                    self.dispatch(path, msg)
-                    handled += 1
+                    if self.dispatch(path, msg) is False:
+                        retry_later.add(path)
+                    else:
+                        handled += 1
+                        progressed = True
+            if not progressed:
+                break
         return handled
 
     def seen(self, msg, mark=False):
@@ -863,7 +872,13 @@ class Agent:
         if self.seen(msg):
             self.ignore(msg, 'duplicate (id, type)')
             return self.archive(path)
-        self.seen(msg, mark=True)
+        # Rotation replies are replay-safe through their durable phase. On a
+        # crash or I/O error, leave the input queued until that phase advances.
+        durable = msg['type'] in ('server-pin.added', 'server-pin.failed', 'server-pin.removed',
+                                  'ca-bundle.added', 'ca-bundle.failed', 'ca-bundle.removed',
+                                  'verify.ok', 'verify.failed')
+        if not durable:
+            self.seen(msg, mark=True)
         try:
             name = self.HANDLERS.get(msg['type'])
             if name is None:
@@ -872,9 +887,13 @@ class Agent:
                 getattr(self, name)(msg)
         except Exception as e:
             self.audit('error', id=msg['id'], type=msg['type'], reason=describe(e))
-        finally:
-            if path.exists():
-                self.archive(path)
+            if durable:
+                return False
+        if durable:
+            self.seen(msg, mark=True)
+        if path.exists():
+            self.archive(path)
+        return True
 
     def await_verify(self, flow_id, deadline):
         """True (verify.ok), False (verify.failed) or None (no answer by the deadline)."""
@@ -1145,8 +1164,8 @@ class Agent:
             raise
         self.set_flow(f, 'pin-requested', new_fingerprint=leaf_facts['fingerprint'],
                       new_not_after=rfc3339(leaf_facts['not_after']), issuer_fp=inter['fingerprint'])
-        self.send('server-pin.add', flow_id, fingerprint_sha256=leaf_facts['fingerprint'],
-                  ca_bundle_pem=self.ca_bundle().decode('ascii'))
+        self.deliver(f, 'pin', 'server-pin.add', flow_id, f['updated_at'], DELIVERY_RETRIES,
+                     fingerprint_sha256=leaf_facts['fingerprint'], ca_bundle_pem=self.ca_bundle().decode('ascii'))
         return f
 
     def on_server_pin_added(self, msg):
@@ -1158,6 +1177,7 @@ class Agent:
         self.save_previous(f)
         files = {'server.crt': (new / 'server.crt').read_bytes(), 'server.key': (new / 'server.key').read_bytes(),
                  'hq-client-ca.pem': self.client_ca(add=[self.root_block()] + ([inter['block']] if inter else []))}
+        self.set_flow(f, 'installing-server')
         try:
             self.tls_install(files)
             self.bounce()
@@ -1166,6 +1186,7 @@ class Agent:
         self._verify(f, 'swap')
 
     def _rollback_server(self, f, reason):
+        self.set_flow(f, 'restoring-server', reason=scrub(reason))
         try:
             self.restore_tls(self.previous(f), reason)
         except RotationError as e:
@@ -1176,8 +1197,39 @@ class Agent:
         shutil.rmtree(self.flow_dir(f) / 'new', ignore_errors=True)
         self.fail('server-cert', f['id'], reason)
         self.send('server-cert.rolled-back', f['id'])
+        self.reconcile_server_pin(f)
+
+    def cleanup_id(self, f):
+        return str(uuid.uuid5(uuid.UUID(f['id']), 'server-pin.rollback-cleanup'))
+
+    def cleanup_flow(self, msg):
+        return next((f for f in self.state['flows'].values()
+                     if f['type'] == 'server-cert' and f['state'] == 'rolled-back'
+                     and self.cleanup_id(f) == msg['id']), None)
+
+    def reconcile_server_pin(self, f):
+        if f.get('cleanup_result') or not f.get('old_fingerprint') or not f.get('new_fingerprint'):
+            return
+        _, live = self.server_chain()
+        if not live or live['fingerprint'] != f['old_fingerprint'] or live['fingerprint'] == f['new_fingerprint']:
+            return
+        started = f.get('cleanup_started')
+        if not started:
+            started = f['cleanup_started'] = rfc3339(self.now())
+            self.save_state()
+        fid = self.cleanup_id(f)
+        if not self.deliver(f, 'cleanup', 'server-pin.remove', fid, started, CLEANUP_RETRIES,
+                            fingerprint_sha256=f['new_fingerprint']):
+            if self.now() - parse_time(started) > dt.timedelta(hours=3):
+                f['cleanup_result'] = 'unconfirmed'
+                self.fail('server-cert', f['id'], 'rollback pin removal unconfirmed; verify trust pins on HQ')
 
     def on_server_pin_failed(self, msg):
+        cleanup = self.cleanup_flow(msg)
+        if cleanup:
+            cleanup['cleanup_result'] = 'refused'
+            return self.fail('server-cert', cleanup['id'], 'rollback pin not removed: %s' %
+                             scrub(msg.get('reason') or 'no reason'))
         f = self.flow(msg['id'])
         if f and f['type'] == 'server-cert' and f['state'] == 'remove-requested':
             # e.g. LAST_PIN_REFUSED (Changes 8): the new certificate serves; HQ keeps the old pin.
@@ -1193,6 +1245,11 @@ class Agent:
         self.fail('server-cert', f['id'], reason)
 
     def on_server_pin_removed(self, msg):
+        cleanup = self.cleanup_flow(msg)
+        if cleanup:
+            cleanup['cleanup_result'] = 'removed'
+            self.save_state()
+            return self.audit('rollback-pin-removed', id=cleanup['id'])
         f = self.flow(msg['id'])
         if not f or f['type'] != 'server-cert' or f['state'] != 'remove-requested':
             return self.ignore(msg, 'no pin removal is pending for this id')
@@ -1202,24 +1259,49 @@ class Agent:
 
     # --- verification (flows 4 and 5) --------------------------------------------------------
 
+    def deliver(self, f, slot, kind, message_id, started, schedule, **fields):
+        attempts = f.get(slot + '_attempts', 0)
+        if attempts >= len(schedule):
+            return False
+        if self.now() < parse_time(started) + dt.timedelta(seconds=schedule[attempts]):
+            return True
+        if not self.pending_out(message_id, kind):
+            self.send(kind, message_id, **fields)
+        f[slot + '_attempts'] = attempts + 1
+        self.save_state()
+        return True
+
     def _verify(self, f, phase):
-        deadline = self.now() + dt.timedelta(seconds=self.cfg.verify_timeout)
-        self.set_flow(f, 'verifying', phase=phase, verify_deadline=rfc3339(deadline))
-        self.send('verify.request', f['id'], ref_type=f['type'])
-        self.finish_verify(f, self.await_verify(f['id'], deadline))
+        now = self.now()
+        deadline = now + dt.timedelta(seconds=self.cfg.verify_timeout)
+        ref = str(uuid.uuid5(uuid.UUID(f['id']), 'verify:' + phase))
+        self.set_flow(f, 'verifying', phase=phase, verify_id=ref, verify_started=rfc3339(now),
+                      verify_deadline=rfc3339(deadline), verify_attempts=0)
+        self.resume_verification(f)
+
+    def resume_verification(self, f):
+        if self.now() >= parse_time(f['verify_deadline']):
+            return self.finish_verify(f, None)
+        self.deliver(f, 'verify', 'verify.request', f.get('verify_id', f['id']),
+                     f.get('verify_started', f['updated_at']), DELIVERY_RETRIES, ref_type=f['type'])
 
     def on_verify(self, msg):
-        f = self.flow(msg['id'])
-        if not f or f['state'] != 'verifying':
+        f = next((candidate for candidate in self.state['flows'].values()
+                  if candidate['state'] == 'verifying'
+                  and candidate.get('verify_id', candidate['id']) == msg['id']), None)
+        if not f:
             return self.ignore(msg, 'no verification is pending for this id')
+        created = parse_time(msg['created_at'])
+        if not parse_time(f.get('verify_started', f['updated_at'])) <= created <= parse_time(f['verify_deadline']):
+            return self.ignore(msg, 'verification answer outside the current phase deadline')
         self.finish_verify(f, msg['type'] == 'verify.ok')
 
     def finish_verify(self, f, ok):
         why = 'verify.failed' if ok is False else 'no verify answer within %d s' % self.cfg.verify_timeout
         if f['type'] == 'server-cert':
             if ok:
-                shutil.rmtree(self.flow_dir(f) / 'new', ignore_errors=True)
                 self.set_flow(f, 'swapped', swapped_at=rfc3339(self.now()), retire_at=rfc3339(self.now() + OVERLAP))
+                shutil.rmtree(self.flow_dir(f) / 'new', ignore_errors=True)
                 self.succeeded('server-cert', f['id'], 'swapped')
             else:
                 self._rollback_server(f, why)
@@ -1232,16 +1314,7 @@ class Agent:
                 self.set_flow(f, 'done')
                 self.succeeded('intermediate-ca', f['id'], 'old intermediate removed')
             else:
-                try:
-                    self.restore_tls(self.previous(f), why)
-                except RotationError as e:
-                    self.set_flow(f, 'failed', reason=str(e))
-                    self.fail('intermediate-ca', f['id'], str(e))
-                    raise
-                self.set_flow(f, 'rolled-back', reason=why, rolled_back_phase=f['phase'])
-                if f['phase'] == 'add':
-                    shutil.rmtree(self.flow_dir(f), ignore_errors=True)
-                self.fail('intermediate-ca', f['id'], why)
+                self.rollback_ca(f, why)
 
     # --- flow 5 (intermediate CA rotation) ----------------------------------------------------
 
@@ -1264,13 +1337,7 @@ class Agent:
         if not nxt or nxt['fingerprint'] != f['next_fp']:
             self.set_flow(f, 'failed', reason='the staged next intermediate changed')
             return self.fail('intermediate-ca', f['id'], 'the staged next intermediate changed')
-        self.save_previous(f, ('hq-client-ca.pem',))
-        try:
-            self.change_tls({'hq-client-ca.pem': self.client_ca(add=[self.root_block(), nxt['block']])})
-        except Exception as e:
-            self.set_flow(f, 'rolled-back', reason=describe(e), rolled_back_phase='add')
-            return self.fail('intermediate-ca', f['id'], describe(e))
-        self._verify(f, 'add')
+        self.install_ca_bundle(f, 'add', self.client_ca(add=[self.root_block(), nxt['block']]))
 
     def on_ca_bundle_failed(self, msg):
         f = self.flow(msg['id'])
@@ -1309,13 +1376,29 @@ class Agent:
         f = self.flow(msg['id'])
         if not f or f['type'] != 'ca-bundle' or f['state'] != 'remove-requested':
             return self.ignore(msg, 'no CA bundle removal is pending for this id')
+        self.install_ca_bundle(f, 'remove', self.client_ca(drop=[f['old_fp']] if f.get('old_fp') else []))
+
+    def install_ca_bundle(self, f, phase, data):
         self.save_previous(f, ('hq-client-ca.pem',))
+        self.set_flow(f, 'installing-ca', phase=phase)
         try:
-            self.change_tls({'hq-client-ca.pem': self.client_ca(drop=[f['old_fp']] if f.get('old_fp') else [])})
+            self.tls_install({'hq-client-ca.pem': data})
+            self.bounce()
         except Exception as e:
-            self.set_flow(f, 'rolled-back', reason=describe(e), rolled_back_phase='remove')
-            return self.fail('intermediate-ca', f['id'], describe(e))
-        self._verify(f, 'remove')
+            return self.rollback_ca(f, describe(e))
+        self._verify(f, phase)
+
+    def rollback_ca(self, f, reason):
+        self.set_flow(f, 'restoring-ca', reason=reason)
+        try:
+            self.restore_tls(self.previous(f), reason)
+        except RotationError as e:
+            self.set_flow(f, 'failed', reason=str(e))
+            return self.fail('intermediate-ca', f['id'], str(e))
+        self.set_flow(f, 'rolled-back', reason=reason, rolled_back_phase=f['phase'])
+        if f['phase'] == 'add':
+            shutil.rmtree(self.flow_dir(f), ignore_errors=True)
+        self.fail('intermediate-ca', f['id'], reason)
 
     # --- scheduled work -----------------------------------------------------------------------
 
@@ -1326,8 +1409,17 @@ class Agent:
             try:
                 stale = now - parse_time(f['updated_at']) > RESPONSE_TIMEOUT
                 if state == 'verifying':
-                    # An interrupted run: wait out the rest of the deadline (scans once if past it).
-                    self.finish_verify(f, self.await_verify(f['id'], parse_time(f['verify_deadline'])))
+                    self.resume_verification(f)
+                elif state in ('installing-server', 'restoring-server'):
+                    self._rollback_server(f, f.get('reason') if state == 'restoring-server' else 'interrupted server swap')
+                elif state in ('installing-ca', 'restoring-ca'):
+                    self.rollback_ca(f, f.get('reason') if state == 'restoring-ca' else 'interrupted CA bundle swap')
+                elif state == 'rolled-back' and kind == 'server-cert':
+                    self.reconcile_server_pin(f)
+                elif state == 'pin-requested' and not stale:
+                    self.deliver(f, 'pin', 'server-pin.add', f['id'], f['updated_at'], DELIVERY_RETRIES,
+                                 fingerprint_sha256=f['new_fingerprint'],
+                                 ca_bundle_pem=self.ca_bundle().decode('ascii'))
                 elif state == 'committed' and now >= parse_time(f['retire_at']):
                     self.retire(f)
                 elif state == 'aborting':
@@ -1377,7 +1469,8 @@ class Agent:
                 raise RotationError('a CA rotation is already in progress')
             self.start_ca_rotation()
             started.append('ca')
-        adding = any(f['state'] in ('bundle-requested', 'verifying') for f in self.active('ca-bundle'))
+        adding = any(f['state'] in ('bundle-requested', 'installing-ca', 'restoring-ca', 'verifying')
+                     for f in self.active('ca-bundle'))
         if force == 'server-cert':
             if self.active('server-cert'):
                 raise RotationError('a server certificate rotation is already in progress')
