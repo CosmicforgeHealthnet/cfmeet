@@ -1,8 +1,11 @@
 """The shared scan gateway deployment: engine admission, private routing, hardening."""
 import datetime
 import json
+import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, call, patch
 
 import scan_gateway as g
 
@@ -68,6 +71,60 @@ class EngineAdmission(unittest.TestCase):
 
 
 NGINX = 'events {}\nhttp {\n  server { listen 8443 ssl; server_name api.cfmeet.com; }\n}\n'
+
+
+class DeploymentMemory(unittest.TestCase):
+    def test_gateway_only_admission_keeps_media_reserve_and_gateway_limit(self):
+        self.assertEqual(g.require_deployment_headroom({'memAvailableMib': 3376, 'swapUsedMib': 2194}), 1088)
+        self.assertEqual(g.require_deployment_headroom({'memAvailableMib': 1088}), 1088)
+        with self.assertRaisesRegex(RuntimeError, '1087 MiB available, 1088 MiB required'):
+            g.require_deployment_headroom({'memAvailableMib': 1087})
+
+    def test_memory_receipt_records_draw_and_enforces_both_bounds(self):
+        with patch.object(g, 'host_memory', return_value={'memAvailableMib': 512, 'swapUsedMib': 2195}):
+            with g.measure_deployment_memory({'memAvailableMib': 1088, 'swapUsedMib': 2194}) as report:
+                pass
+        self.assertGreaterEqual(report['sampleCount'], 2)
+        self.assertEqual((report['minAvailableMib'], report['peakDrawMib'], report['peakSwapUsedMib']),
+                         (512, 576, 2195))
+        g.verify_deployment_memory(report)
+        for field, value, reason in [('minAvailableMib', 511, 'media reserve'),
+                                     ('peakDrawMib', 577, 'memory budget'),
+                                     ('readFailed', True, 'sample unavailable')]:
+            with self.assertRaisesRegex(RuntimeError, reason):
+                g.verify_deployment_memory(dict(report, **{field: value}))
+
+    def test_excess_measured_draw_restores_previous_gateway_and_route(self):
+        pressure = {'minAvailableMib': 2000, 'peakDrawMib': 700, 'readFailed': False}
+        run = Mock(side_effect=lambda *args: '[{"Config":{"Labels":{"org.opencontainers.image.revision":"sha"}}}]'
+                   if args[:3] == ('docker', 'image', 'inspect') else '')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            route = root / 'tls-proxy' / 'nginx.conf'
+            route.parent.mkdir()
+            route.write_text(NGINX)
+            with patch.multiple(g.p, ROOT=root, identity=Mock(), run=run,
+                                inspect=Mock(return_value={'NetworkSettings': {'Networks': {g.BACKEND_NET: {}}}})), \
+                    patch.multiple(g, WORK=root / 'scan-gateway', names=Mock(return_value=[g.GATEWAY]),
+                                   check_engine=Mock(return_value={}),
+                                   host_memory=Mock(return_value={'memAvailableMib': 2700, 'swapUsedMib': 2194}),
+                                   measure_deployment_memory=Mock(return_value=nullcontext(pressure)),
+                                   verdict_key=Mock(), messaging_signer=Mock(return_value=(root / 'key', 'kid')),
+                                   connect_engine=Mock(), wait_ready=Mock(), apply_tls=Mock(return_value=True),
+                                   verify=Mock(return_value={})), \
+                    patch.multiple(g.release, public_key=Mock(return_value={}), save=Mock()), \
+                    patch.object(g.subprocess, 'run') as rollback, patch('builtins.print'):
+                with self.assertRaisesRegex(RuntimeError, 'memory budget'):
+                    g.configure('sha', 'run')
+                self.assertEqual(g.apply_tls.call_args.args[0]('changed'), NGINX)
+        rollback.assert_has_calls([
+            call(['docker', 'stop', '--time', '10', g.GATEWAY], capture_output=True),
+            call(['docker', 'rename', g.GATEWAY, g.GATEWAY + '-failed-run'], capture_output=True),
+        ])
+        run.assert_has_calls([
+            call('docker', 'rename', g.GATEWAY + '-rollback-run', g.GATEWAY),
+            call('docker', 'start', g.GATEWAY),
+        ])
 
 
 class PrivateRoute(unittest.TestCase):

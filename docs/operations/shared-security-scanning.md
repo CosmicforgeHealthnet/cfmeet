@@ -76,6 +76,21 @@ Messaging release (`communications-stage`, `communications-release`) → `messag
 `messaging-configure` refuses `gateway` mode if the running Messaging binary did not log
 that it configured the gateway scanner (an older image cannot pretend).
 
+The shared gateway requires **1,088 MiB** of host `MemAvailable` before configuration.
+That covers its 64 MiB container limit, a 512 MiB gateway deployment reserve
+(including the acceptance probe's 256 MiB limit), and the 512 MiB media reserve.
+The existing ClamAV cgroup headroom check is separate. This budget applies only
+to `scan-gateway-configure`, including when the coordinated release calls it.
+
+The workflow samples available memory and swap every 250 ms from gateway setup
+through live acceptance. Its `scanGatewayDeploymentMemory` record reports sample
+count, minimum available memory, peak draw from the starting host measurement,
+and peak swap use. Configuration rolls back if samples cannot be read, available
+memory drops below the media reserve, or host draw exceeds 576 MiB (the gateway
+limit and deployment reserve combined). Host-wide draw includes concurrent
+activity. The separate verification receipt records the gateway and engine
+cgroup peaks, health, scan results, and OOM checks.
+
 ## Failure behaviour
 
 | Event | Result |
