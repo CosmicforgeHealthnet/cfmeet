@@ -752,7 +752,60 @@ def conference_evidence(conference_id):
             emit('conferenceCredentialRequests', {'source': path.name, 'available': False})
 
 
+def recording_egress(item, recording_id):
+    outputs = [*(item.get('file_results') or []), item.get('file') or {},
+               (item.get('track') or {}).get('file') or {},
+               *((item.get('room_composite') or {}).get('file_outputs') or [])]
+    suffix = '/' + recording_id.hex + '.ogg'
+    if not any(str(o.get('filename') or o.get('filepath') or '').endswith(suffix) for o in outputs):
+        return None
+    error = str(item.get('error', '')).lower()
+    patterns = {
+        'storage': r's3|upload|putobject|bucket',
+        'participant': r'participant|track not found|track.*timeout',
+        'websocket': r'websocket|could not establish pc connection|connect.*room',
+        'deadline': r'timed out|timeout|deadline',
+        'auth': r'unauthorized|forbidden|permission denied',
+        'pipeline': r'gstreamer|no data|pipeline',
+    }
+    status = str(item.get('status', ''))
+    classes = [name for name, pattern in patterns.items() if re.search(pattern, error)]
+    return {'status': status if re.fullmatch(r'EGRESS_[A-Z_]{1,32}|[0-9]', status) else 'unknown',
+            'errorClasses': classes, 'otherError': bool(error and not classes)}
+
+
+def recording_evidence(recording_id):
+    import live_certification
+    import production as p
+
+    recording_id = uuid.UUID(recording_id)
+    container = 'cfmeet-calling'
+    config = p.env_of(p.inspect(container))
+    columns = 'call_id, state, capture_source, stop_reason, failure_code, started_at, stopped_at, failed_at'
+    sql = f"SELECT row_to_json(r) FROM (SELECT {columns} FROM call_recordings WHERE id = '{recording_id}'::uuid) r"
+    record = live_certification.service_sql(container, config['DATABASE_URL'], sql)
+    if not record.strip():
+        emit('callingRecording', {'found': False})
+        return
+    row = json.loads(record)
+    call = uuid.UUID(row.pop('call_id'))
+    for field in ('state', 'capture_source', 'stop_reason', 'failure_code'):
+        value = row[field]
+        if value is not None and not re.fullmatch(r'[A-Z][A-Z_0-9]{0,63}', value):
+            row[field] = 'REDACTED'
+    emit('callingRecording', {'recordingId': str(recording_id), **row})
+
+    import livekit_webhook
+    key, secret = livekit_webhook.calling_key()
+    response = p.lk_request('Egress/ListEgress', {'room_name': 'cfc-' + call.hex}, key, secret, {'roomRecord': True})
+    summaries = [recording_egress(item, recording_id) for item in (response.get('items') or [])]
+    emit('callingRecordingEgress', {'egress': [value for value in summaries if value is not None]})
+
+
 def run(conference_id=None):
+    if conference_id and conference_id.startswith('recording:'):
+        recording_evidence(conference_id.removeprefix('recording:'))
+        return
     public_ip = socket.gethostbyname('api.cfmeet.com')
     if conference_id:
         conference_evidence(conference_id)

@@ -1,10 +1,19 @@
 import unittest
+import uuid
 import media_diagnostics as d
 
 SECRET_JWT='eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzZXNzaW9uIn0.c2lnbmF0dXJlLXZhbHVlLXNlY3JldA'
 
 
 class Redaction(unittest.TestCase):
+    def test_scoped_recording_egress_exports_status_and_error_classes_only(self):
+        recording = uuid.uuid4()
+        item = {'status': 'EGRESS_FAILED', 'error': 'S3 upload returned forbidden: ' + SECRET_JWT,
+                'file_results': [{'filename': 'private-staging/' + recording.hex + '.ogg'}]}
+        self.assertEqual(d.recording_egress(item, recording),
+                         {'status': 'EGRESS_FAILED', 'errorClasses': ['storage', 'auth'], 'otherError': False})
+        self.assertIsNone(d.recording_egress(item, uuid.uuid4()))
+
     def assertClean(self,text):
         for fragment in (SECRET_JWT,'access_token','203.0.113.7','9f1b2c3d-1111-4222-8333-444455556666',
                          'PA_abcDEF123','wss://','s3cr3t-value-that-is-long-enough'):
