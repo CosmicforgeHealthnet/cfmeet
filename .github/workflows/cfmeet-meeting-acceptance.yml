@@ -86,7 +86,7 @@ jobs:
           remote="/opt/cfmeet-core/production-releases/$GITHUB_SHA"
           ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "umask 077; mkdir -p '$remote'"
           tar -C infra/calling/production -cf - . | ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "tar -C '$remote' -xf -"
-          python3 -m pip install --disable-pip-version-check livekit==1.1.20
+          python3 -m pip install --disable-pip-version-check livekit==1.1.20 livekit-protocol==2.1.0 websockets==15.0.1
           ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "cd '$remote' && python3 meeting_acceptance.py '$GITHUB_RUN_ID' external-context" > "$work/context.private.json"
           CFMEET_MEETING_RESULT="$work" python3 infra/calling/production/meeting_acceptance_client.py > "$work/execution.private.log" 2>&1 || true
           python3 infra/calling/production/meeting_acceptance.py "$GITHUB_RUN_ID" external-report "$work/report.json" | tee meeting-acceptance.log
