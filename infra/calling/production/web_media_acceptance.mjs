@@ -9,7 +9,24 @@ const [host, guest] = JSON.parse(readFileSync(process.env.PROD_ACCOUNTS, "utf8")
 const evidence = { origin: web, checks: {} };
 const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
 
-async function openProfile(fixture) {
+let phase = "initialization";
+
+const pathways = [
+  ["session", /^\/api\/session(?:\/refresh)?$/],
+  ["account", /^\/api\/v1\/(?:auth|users)\//],
+  ["entitlements", /capabilit|entitlement/],
+  ["meetings", /\/api\/v2\/(?:meeting-spaces|conferences)/],
+  ["contacts", /\/api\/v2\/communications/],
+  ["calling", /\/api\/calling|\/v1\/calling/],
+];
+
+function category(url) {
+  const parsed = new URL(url);
+  if (!['www.cfmeet.com', 'cfmeet.com', 'api.cfmeet.com'].includes(parsed.hostname)) return null;
+  return pathways.find(([, path]) => path.test(parsed.pathname))?.[0] ?? null;
+}
+
+async function openProfile(fixture, label) {
   const context = await browser.newContext({ permissions: ["camera", "microphone"] });
   await context.addInitScript(() => {
     window.acceptancePeerConnections = [];
@@ -22,17 +39,35 @@ async function openProfile(fixture) {
     });
   });
   const page = await context.newPage();
+  page.on("response", (response) => {
+    const type = category(response.url());
+    if (!type || (type !== "session" && response.status() < 400)) return;
+    const key = `${label}:${type}:${response.status()}`;
+    const responses = (evidence.responses ??= {});
+    responses[key] = (responses[key] ?? 0) + 1;
+  });
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const text = message.text();
+    const kind = /content security policy/i.test(text) ? "CSP"
+      : /cross.origin|cors/i.test(text) ? "CORS"
+      : /net::ERR_/.test(text) ? "network" : null;
+    if (kind) (evidence.console ??= {})[`${label}:${kind}`] = true;
+  });
   page.setDefaultTimeout(40_000);
   await page.goto(web, { waitUntil: "domcontentloaded" });
-  const status = await page.evaluate(async (token) => {
+  const status = await page.evaluate(async ({ token, user }) => {
     const response = await fetch("/api/session", {
       method: "POST",
       headers: { "content-type": "application/json", "x-cf-session": "1" },
       body: JSON.stringify({ refresh_token: token, remember: false }),
     });
+    // The normal sign-in stores this server-issued profile alongside the session cookie.
+    if (response.ok && user?.id) localStorage.setItem("cosmic_user_info", JSON.stringify(user));
     return response.status;
-  }, fixture.refreshToken);
+  }, { token: fixture.refreshToken, user: fixture.user });
   assert.equal(status, 200, "browser session could not be established");
+  assert.ok(fixture.user?.id, "controlled sign-in profile missing");
   return page;
 }
 
@@ -64,7 +99,8 @@ async function check(name, run) {
     return true;
   } catch (error) {
     evidence.checks[name] = error?.name === "TimeoutError" ? "TIMEOUT" : "FAIL";
-    console.log(`${evidence.checks[name]} ${name}`);
+    console.log(`${evidence.checks[name]} ${name} (${phase})`);
+    (evidence.failureStages ??= {})[name] = phase;
     process.exitCode = 1;
     return false;
   }
@@ -89,24 +125,33 @@ async function endCall() {
 
 try {
   if (await check("two production browser sessions", async () => {
-    [a, b] = await Promise.all([openProfile(host), openProfile(guest)]);
+    [a, b] = await Promise.all([openProfile(host, "host"), openProfile(guest, "guest")]);
   })) {
     try {
       const joined = await check("Meeting created and both browsers joined", async () => {
+        phase = "open Meetings dashboard";
         await a.goto(`${web}/dashboard/meetings`, { waitUntil: "domcontentloaded" });
+        phase = "New meeting button";
         await button(a, "New meeting").click();
+        phase = "wait for conference route";
         await a.waitForURL(/\/conferences\/[0-9a-f-]{36}$/);
+        phase = "host pre-join";
         await b.goto(a.url(), { waitUntil: "domcontentloaded" });
         await button(a, "Join now").click();
+        phase = "guest pre-join";
         await button(b, "Join now").click();
+        phase = "live room controls";
         await Promise.all([button(a, "Leave call").waitFor(), button(b, "Leave call").waitFor()]);
       });
       if (joined && await check("Meeting bidirectional browser audio and decoded video", async () => {
+        phase = "Meeting receiving tracks";
         await Promise.all([media(a, true), media(b, true)]);
       })) {
         await check("Meeting guest reload and media rejoin", async () => {
+          phase = "Meeting guest reload";
           await b.reload({ waitUntil: "domcontentloaded" });
           await button(b, "Join now").click();
+          phase = "Meeting guest receiving tracks after reload";
           await media(b, true);
         });
       }
@@ -118,16 +163,20 @@ try {
       const kind = video ? "Video" : "Voice";
       try {
         const accepted = await check(`${kind} call rang and was accepted in the browser`, async () => {
+          phase = "open Contacts and Calls dashboards";
           await Promise.all([
             a.goto(`${web}/dashboard/contacts`, { waitUntil: "domcontentloaded" }),
             b.goto(`${web}/dashboard/calls`, { waitUntil: "domcontentloaded" }),
           ]);
           const label = host.labels[guest.cfMeetId];
           assert.ok(label, "controlled calling contact missing");
+          phase = `${kind} call contact button`;
           await a.getByRole("link", { name: `${video ? "Video call" : "Call"} ${label}`, exact: true }).click();
+          phase = `${kind} incoming call accept`;
           await button(b, "Accept").click();
         });
         if (accepted) await check(`${kind} call bidirectional browser ${video ? "audio and decoded video" : "audio"}`, async () => {
+          phase = `${kind} call receiving tracks`;
           await Promise.all([media(a, video), media(b, video)]);
         });
       } finally {
@@ -136,6 +185,11 @@ try {
     }
   }
 } finally {
+  evidence.pages = [a, b].filter(Boolean).map((page) => {
+    const path = new URL(page.url()).pathname;
+    return ["/login", "/dashboard/meetings", "/dashboard/contacts", "/dashboard/calls"].includes(path)
+      ? path : path.startsWith("/conferences/") ? "/conferences/{id}" : "other";
+  });
   await browser.close();
   writeFileSync(process.env.PROD_EVIDENCE, JSON.stringify(evidence, null, 2));
 }
