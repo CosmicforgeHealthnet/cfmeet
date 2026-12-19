@@ -46,7 +46,7 @@ def public_report(report):
     """Report fields safe to print: check results and non-secret ids only."""
     return {'runId': report.get('runId'), 'verdict': verdict(report), 'checks': report.get('checks') or {},
             'details': {k: v for k, v in (report.get('details') or {}).items()
-                        if k in ('meetingSpaceId', 'conferenceId', 'participantIds')}}
+                        if k in ('meetingSpaceId', 'conferenceId', 'participantIds', 'ice')}}
 
 
 def probe_image(source):
@@ -60,13 +60,17 @@ def probe_image(source):
     return tag
 
 
-def run(run_id):
-    if not re.fullmatch(r'[0-9]{1,20}', run_id):
-        raise ValueError('run id must be the numeric workflow run id')
+def existing_accounts():
     accounts_file = p.SECRETS / ACCOUNTS
     if not accounts_file.exists():
         raise RuntimeError('Controlled acceptance account missing; refusing to register a new one')
-    accounts = json.loads(accounts_file.read_text())
+    return json.loads(accounts_file.read_text())
+
+
+def run(run_id):
+    if not re.fullmatch(r'[0-9]{1,20}', run_id):
+        raise ValueError('run id must be the numeric workflow run id')
+    accounts = existing_accounts()
     root = p.ROOT / 'production-evidence' / ('meeting-' + run_id)
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
     os.chown(root, UID, UID)
@@ -112,4 +116,22 @@ def run(run_id):
 
 
 if __name__ == '__main__':
-    run(sys.argv[1])
+    run_id = sys.argv[1]
+    if not re.fullmatch(r'[0-9]{1,20}', run_id):
+        raise SystemExit('Invalid workflow run ID')
+    if sys.argv[2:] == ['external-context']:
+        # A fresh session for the controlled acceptance account. The workflow directs
+        # stdout to a private, disposable file and never uploads it.
+        print(json.dumps(context(run_id, existing_accounts())))
+    elif len(sys.argv) == 4 and sys.argv[2] == 'external-report':
+        path = Path(sys.argv[3])
+        report = json.loads(path.read_text()) if path.exists() else {
+            'runId': run_id, 'checks': {'external client produced a report': 'FAIL'}}
+        result = public_report(report)
+        print(json.dumps(result, indent=2))
+        if result['verdict'] != 'PASS':
+            raise SystemExit('MEETING_ACCEPTANCE_FAILED')
+    elif len(sys.argv) == 2:
+        run(run_id)
+    else:
+        raise SystemExit('Invalid acceptance operation')

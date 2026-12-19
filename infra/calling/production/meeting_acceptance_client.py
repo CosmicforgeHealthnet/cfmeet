@@ -12,12 +12,14 @@ ends the conference and archives the space.
 import asyncio
 import base64
 import json
+import math
+import os
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-RESULT = Path('/result')
+RESULT = Path(os.environ.get('CFMEET_MEETING_RESULT', '/result'))
 SAME_NAME = 'Acceptance Alex'
 
 
@@ -145,6 +147,21 @@ class Journey:
     def base_path(self):
         return '/api/v2/conferences/%s' % self.cid
 
+    def credentials(self):
+        path = self.base_path() + '/media-credential'
+        own = {'participantSessionId': self.a['session']}
+        _, refreshed = self.guest_a.call('POST', path, own)
+        credential = refreshed['rtc']['credential']
+        self.check('credential: refreshing an active session preserves participant and media identities',
+                   token_participant_id(credential) == self.a['pid']
+                   and claims(credential)['sub'] == claims(self.a['credential'])['sub'])
+        _, foreign = self.guest_b.call('POST', path, own, expected=(404,))
+        self.check('credential: another guest cannot refresh this session',
+                   foreign.get('error', {}).get('code') == 'PARTICIPANT_NOT_FOUND')
+        _, anonymous = Api(self.base).call('POST', path, own, expected=(401,))
+        self.check('credential: refresh requires authentication',
+                   anonymous.get('error', {}).get('code') == 'AUTHENTICATION_REQUIRED')
+
     # -- LiveKit identity --------------------------------------------------------------
     def tokens(self):
         self.me = self.join(api=self.host)
@@ -165,11 +182,14 @@ class Journey:
         self.check('identity: no account data in RTC metadata', '@' not in host_meta and len(host_meta) < 80)
         self.details.update(participantIds={'host': self.me['pid'], 'guestA': self.a['pid'], 'guestB': self.b['pid']})
 
-    async def connect(self, joined):
+    async def connect(self, joined, label):
         from livekit import rtc
         room = rtc.Room()
-        await asyncio.wait_for(room.connect(joined['url'], joined['credential'], rtc.RoomOptions(auto_subscribe=True)), 25)
         self.rooms.append(room)
+        try:
+            await asyncio.wait_for(room.connect(joined['url'], joined['credential'], rtc.RoomOptions(auto_subscribe=True)), 25)
+        except Exception as error:
+            raise Failed('connect %s: %s' % (label, type(error).__name__)) from error
         return room
 
     async def wait_remote(self, room, count, timeout=20):
@@ -185,9 +205,9 @@ class Journey:
         return {p.identity: (remote_participant_id(p), p.name) for p in room.remote_participants.values()}
 
     async def media(self):
-        self.host_room = await self.connect(self.me)
-        self.room_a = await self.connect(self.a)
-        self.room_b = await self.connect(self.b)
+        self.host_room = await self.connect(self.me, 'host')
+        self.room_a = await self.connect(self.a, 'first guest')
+        self.room_b = await self.connect(self.b, 'second guest')
         await self.wait_remote(self.host_room, 2)
         tiles = self.tiles(self.host_room)
         ia, ib = claims(self.a['credential'])['sub'], claims(self.b['credential'])['sub']
@@ -198,7 +218,18 @@ class Journey:
                    self.tiles(self.room_a).get(ib, (None,))[0] == self.b['pid']
                    and self.me['pid'] in {v[0] for v in self.tiles(self.room_a).values()})
         self.tile_b = tiles.get(ib, (None,))[0]
-        await asyncio.sleep(0)
+        try:
+            await verify_frames(self.host_room, self.room_a)
+            await verify_frames(self.room_a, self.host_room)
+        except Exception as error:
+            raise Failed('bidirectional audio, camera and screen frames: ' + type(error).__name__) from error
+        self.check('livekit: host and first guest each receive audio, camera and screen frames', True)
+        try:
+            reports = await asyncio.wait_for(asyncio.gather(
+                self.host_room.get_rtc_stats(), self.room_a.get_rtc_stats()), 5)
+            self.details['ice'] = [ice_summary(report) for report in reports]
+        except Exception as error:
+            self.details['ice'] = {'unavailable': type(error).__name__}
 
     def targeting(self):
         bp = self.base_path()
@@ -219,7 +250,7 @@ class Journey:
         self.check('reconnect: new session, same participantId in the new credential',
                    again['pid'] == self.b['pid'] and again['session'] != self.b['session']
                    and token_participant_id(again['credential']) == self.b['pid'])
-        await self.connect(again)
+        await self.connect(again, 'rejoining guest')
         identity = claims(again['credential'])['sub']
         end = time.monotonic() + 20
         while time.monotonic() < end and identity not in self.tiles(self.host_room):
@@ -310,6 +341,98 @@ class Journey:
                 self.check('cleanup: meeting space archived: ' + type(error).__name__, False)
 
 
+def ice_summary(report):
+    """Selected candidate types, protocol and RTT only. Exclude all addresses and IDs."""
+    from livekit.rtc._proto.stats_pb2 import IceCandidateType
+
+    def paths(stats):
+        selected = {stat.transport.transport.selected_candidate_pair_id for stat in stats
+                    if stat.HasField('transport')}
+        candidates = {entry.rtc.id: entry.candidate for stat in stats
+                      for side in ('local_candidate', 'remote_candidate') if stat.HasField(side)
+                      for entry in (getattr(stat, side),)}
+        result = []
+        for stat in stats:
+            if not stat.HasField('candidate_pair') or stat.candidate_pair.rtc.id not in selected:
+                continue
+            pair = stat.candidate_pair.candidate_pair
+            local = candidates.get(pair.local_candidate_id)
+            remote = candidates.get(pair.remote_candidate_id)
+            result.append({
+                'protocol': local.protocol if local and local.protocol in ('udp', 'tcp') else 'unknown',
+                'localType': IceCandidateType.Name(local.candidate_type) if local else 'unknown',
+                'remoteType': IceCandidateType.Name(remote.candidate_type) if remote else 'unknown',
+                'rttMs': round(pair.current_round_trip_time * 1000, 1),
+            })
+        return result
+
+    return {'publisher': paths(report.publisher_stats), 'subscriber': paths(report.subscriber_stats)}
+
+
+async def verify_frames(publisher, subscriber):
+    """Publish synthetic tracks and require decoded frames from that publisher."""
+    from livekit import rtc
+
+    identity = publisher.local_participant.identity
+    microphone = rtc.TrackSource.SOURCE_MICROPHONE
+    camera = rtc.TrackSource.SOURCE_CAMERA
+    screen = rtc.TrackSource.SOURCE_SCREENSHARE
+    audio_source = rtc.AudioSource(48000, 1)
+    camera_source = rtc.VideoSource(160, 90)
+    screen_source = rtc.VideoSource(160, 90)
+    tracks = {
+        microphone: rtc.LocalAudioTrack.create_audio_track('acceptance-mic', audio_source),
+        camera: rtc.LocalVideoTrack.create_video_track('acceptance-camera', camera_source),
+        screen: rtc.LocalVideoTrack.create_video_track('acceptance-screen', screen_source),
+    }
+    streams = {}
+
+    def subscribed(track, publication, participant):
+        source = publication.source
+        if participant.identity != identity or source not in tracks or source in streams:
+            return
+        stream_type = rtc.AudioStream if source == microphone else rtc.VideoStream
+        streams[source] = stream_type(track, capacity=2)
+
+    subscriber.on('track_subscribed', subscribed)
+    published = []
+    try:
+        for source, track in tracks.items():
+            publication = await asyncio.wait_for(publisher.local_participant.publish_track(
+                track, rtc.TrackPublishOptions(source=source)), 10)
+            published.append(publication.sid)
+        async with asyncio.timeout(12):
+            while streams.keys() != tracks.keys():
+                await asyncio.sleep(.05)
+            audio = rtc.AudioFrame.create(48000, 1, 480)
+            for sample in range(480):
+                audio.data[sample] = int(6000 * math.sin(2 * math.pi * 400 * sample / 48000))
+            pixels = bytes((48, 96, 192, 255)) * (160 * 90)
+            video = rtc.VideoFrame(160, 90, rtc.VideoBufferType.RGBA, pixels)
+
+            async def feed_frames():
+                while True:
+                    await audio_source.capture_frame(audio)
+                    camera_source.capture_frame(video)
+                    screen_source.capture_frame(video)
+                    await asyncio.sleep(.01)
+
+            feeder = asyncio.create_task(feed_frames())
+            try:
+                await asyncio.gather(*(anext(stream) for stream in streams.values()))
+            finally:
+                feeder.cancel()
+                await asyncio.gather(feeder, return_exceptions=True)
+    finally:
+        subscriber.off('track_subscribed', subscribed)
+        for stream in streams.values():
+            await stream.aclose()
+        for sid in published:
+            await asyncio.wait_for(publisher.local_participant.unpublish_track(sid), 5)
+        for source in (audio_source, camera_source, screen_source):
+            await source.aclose()
+
+
 async def main():
     context = json.loads((RESULT / 'context.private.json').read_text())
     journey = Journey(context)
@@ -317,6 +440,8 @@ async def main():
         journey.step('setup', journey.setup)
         if journey.checks and all(v == 'PASS' for v in journey.checks.values()):
             journey.step('identity tokens', journey.tokens)
+            if hasattr(journey, 'guest_b'):
+                journey.step('media credentials', journey.credentials)
             try:
                 await journey.media()
                 journey.step('targeting', journey.targeting)
