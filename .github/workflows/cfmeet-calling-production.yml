@@ -16,6 +16,10 @@ on:
         description: 'Optional conference UUID for redacted media-diagnose evidence'
         type: string
         required: false
+      recording_id:
+        description: 'Optional Calling recording UUID for redacted media-diagnose evidence'
+        type: string
+        required: false
 
 permissions: { contents: read, packages: read }
 concurrency:
@@ -134,6 +138,7 @@ jobs:
           OPERATION: ${{ inputs.operation }}
           IMAGE_SHA: ${{ inputs.image_sha || github.sha }}
           DIAGNOSTIC_CONFERENCE_ID: ${{ inputs.conference_id }}
+          DIAGNOSTIC_RECORDING_ID: ${{ inputs.recording_id }}
         run: |
           set -euo pipefail
           if [[ "$OPERATION" == communications-inspect || "$OPERATION" == communications-stage || "$OPERATION" == media-diagnose || "$OPERATION" == resource-inventory || "$OPERATION" == resource-scanners || "$OPERATION" == private-tls-inspect || "$OPERATION" == storage-routes-inspect ]]; then
@@ -145,11 +150,16 @@ jobs:
           [[ "$GITHUB_RUN_ID" =~ ^[0-9]{1,20}$ ]]
           [[ "$IMAGE_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$OPERATION" =~ ^[a-z][a-z-]{1,79}$ ]]
-          conference_args=
+          diagnostic_args=
           if [[ -n "$DIAGNOSTIC_CONFERENCE_ID" ]]; then
             [[ "$OPERATION" == media-diagnose ]]
             [[ "$DIAGNOSTIC_CONFERENCE_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]
-            conference_args=" '$DIAGNOSTIC_CONFERENCE_ID'"
+            diagnostic_args=" '$DIAGNOSTIC_CONFERENCE_ID'"
+          fi
+          if [[ -n "$DIAGNOSTIC_RECORDING_ID" ]]; then
+            [[ "$OPERATION" == media-diagnose && -z "$DIAGNOSTIC_CONFERENCE_ID" ]]
+            [[ "$DIAGNOSTIC_RECORDING_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]
+            diagnostic_args=" 'recording:$DIAGNOSTIC_RECORDING_ID'"
           fi
           remote="/opt/cfmeet-core/production-releases/$GITHUB_SHA"
           cp services/calling/tests/rtc/rtc_client.py infra/calling/production/rtc_client.py
@@ -159,7 +169,7 @@ jobs:
             python3 -m pip install --disable-pip-version-check livekit==1.1.20 livekit-protocol==2.1.0 websockets==15.0.1
             python3 infra/calling/production/livekit_upgrade_client.py "$VPS_USER@$VPS_HOST" "$remote" "$GITHUB_SHA" "$GITHUB_RUN_ID" | tee production-result.log
           else
-            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 "$VPS_USER@$VPS_HOST" "python3 -u '$remote/production.py' '$OPERATION' '$IMAGE_SHA' '$GITHUB_RUN_ID'$conference_args" | tee production-result.log
+            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 "$VPS_USER@$VPS_HOST" "python3 -u '$remote/production.py' '$OPERATION' '$IMAGE_SHA' '$GITHUB_RUN_ID'$diagnostic_args" | tee production-result.log
           fi
       - name: Real-website Messaging journey (www.cfmeet.com, real sign-in, Chromium)
         if: inputs.operation == 'messaging-web-verify'
