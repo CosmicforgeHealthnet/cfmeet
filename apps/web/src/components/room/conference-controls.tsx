@@ -60,7 +60,7 @@ export default function ConferenceControls({ id, role, sessionId, initialMediaCo
   };
   // Breakout enter/leave/move: the server switched our media room; fetch a credential for it.
   const refreshRef = useRef(refresh);
-  refreshRef.current = refresh;
+  useEffect(() => { refreshRef.current = refresh; });
   const switching = useRef(false);
   useEffect(() => {
     const onMove = (event: Event) => {
