@@ -826,6 +826,9 @@ if __name__ == '__main__':
         if operation.startswith('scan-gateway-'):
             import scan_gateway
             scan_gateway.run(operation, sha, run_id)
+        elif operation == 'rtc-web-verify':
+            import web_journey
+            web_journey.prepare(run_id)
         elif operation.startswith('messaging-'):
             import messaging_release
             messaging_release.run(operation, sha, run_id)

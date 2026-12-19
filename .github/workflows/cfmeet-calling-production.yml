@@ -5,7 +5,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [media-diagnose, livekit-upgrade, livekit-upgrade-external, livekit-upgrade-external-private, livekit-upgrade-rollback, livekit-webhook-inspect, livekit-webhook, livekit-webhook-rollback, resource-inventory, resource-scanners, scan-gateway-configure, scan-gateway-verify, scan-gateway-disable, resource-recover, messaging-inspect, messaging-configure, messaging-ingress, messaging-verify, messaging-encrypted-verify, messaging-web-verify, communications-inspect, communications-stage, communications-release, communications-verify, communications-rollback, private-tls-inspect, private-tls-durable, private-tls-rollback, storage-routes-inspect, storage-routes, storage-routes-rollback, inspect, compatibility, release-backend, test-enterprise, test-recording, test-voicemail, encrypt-storage, complete-safe-infrastructure, provision, harden-egress, storage-ingress, configure-capture, verify, activate, rollback]
+        options: [media-diagnose, livekit-upgrade, livekit-upgrade-external, livekit-upgrade-external-private, livekit-upgrade-rollback, livekit-webhook-inspect, livekit-webhook, livekit-webhook-rollback, resource-inventory, resource-scanners, scan-gateway-configure, scan-gateway-verify, scan-gateway-disable, resource-recover, messaging-inspect, messaging-configure, messaging-ingress, messaging-verify, messaging-encrypted-verify, messaging-web-verify, rtc-web-verify, communications-inspect, communications-stage, communications-release, communications-verify, communications-rollback, private-tls-inspect, private-tls-durable, private-tls-rollback, storage-routes-inspect, storage-routes, storage-routes-rollback, inspect, compatibility, release-backend, test-enterprise, test-recording, test-voicemail, encrypt-storage, complete-safe-infrastructure, provision, harden-egress, storage-ingress, configure-capture, verify, activate, rollback]
         default: inspect
         required: true
       image_sha:
@@ -171,9 +171,10 @@ jobs:
           else
             ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 "$VPS_USER@$VPS_HOST" "python3 -u '$remote/production.py' '$OPERATION' '$IMAGE_SHA' '$GITHUB_RUN_ID'$diagnostic_args" | tee production-result.log
           fi
-      - name: Real-website Messaging journey (www.cfmeet.com, real sign-in, Chromium)
-        if: inputs.operation == 'messaging-web-verify'
+      - name: Run production Chromium acceptance
+        if: inputs.operation == 'messaging-web-verify' || inputs.operation == 'rtc-web-verify'
         env:
+          OPERATION: ${{ inputs.operation }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
@@ -189,8 +190,12 @@ jobs:
           cd apps/web
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
-          PROD_WEB_URL=https://www.cfmeet.com PROD_ACCOUNTS="$accounts" PROD_EVIDENCE="$GITHUB_WORKSPACE/web-journey-evidence.json" \
+          export PROD_WEB_URL=https://www.cfmeet.com PROD_ACCOUNTS="$accounts" PROD_EVIDENCE="$GITHUB_WORKSPACE/web-journey-evidence.json"
+          if [[ "$OPERATION" == rtc-web-verify ]]; then
+            node "$GITHUB_WORKSPACE/infra/calling/production/web_media_acceptance.mjs"
+          else
             node --test --test-reporter=spec tests/messaging-production.browser.mjs
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
