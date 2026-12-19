@@ -16,7 +16,12 @@ const pathways = [
   ["account", /^\/api\/v1\/(?:auth|users)\//],
   ["entitlements", /capabilit|entitlement/],
   ["meetings", /\/api\/v2\/(?:meeting-spaces|conferences)/],
+  ["contact-call-launch", /^\/api\/v2\/communications\/contacts\/[^/]+\/calls$/],
+  ["hub-call-history", /^\/api\/v2\/communications\/calls\/history$/],
   ["contacts", /\/api\/v2\/communications/],
+  ["calling-identity", /\/v1\/calling\/(?:identity|me)$/],
+  ["calling-endpoints", /\/v1\/calling\/endpoints$/],
+  ["signaling-credentials", /\/v1\/calling\/signaling-credentials$/],
   ["calling", /\/api\/calling|\/v1\/calling/],
 ];
 
@@ -42,7 +47,7 @@ async function openProfile(fixture, label) {
   page.on("response", (response) => {
     const type = category(response.url());
     if (!type || (type !== "session" && response.status() < 400)) return;
-    const key = `${label}:${type}:${response.status()}`;
+    const key = `${label}:${type}:${response.request().method()}:${response.status()}`;
     const responses = (evidence.responses ??= {});
     responses[key] = (responses[key] ?? 0) + 1;
   });
@@ -166,12 +171,30 @@ try {
           phase = "open Contacts and Calls dashboards";
           await Promise.all([
             a.goto(`${web}/dashboard/contacts`, { waitUntil: "domcontentloaded" }),
-            b.goto(`${web}/dashboard/calls`, { waitUntil: "domcontentloaded" }),
+            b.goto(`${web}/calling`, { waitUntil: "domcontentloaded" }),
           ]);
+          phase = `${kind} callee Calls workspace`;
+          await b.getByRole("heading", { name: "Calls", exact: true }).waitFor();
           const label = host.labels[guest.cfMeetId];
           assert.ok(label, "controlled calling contact missing");
           phase = `${kind} call contact button`;
-          await a.getByRole("link", { name: `${video ? "Video call" : "Call"} ${label}`, exact: true }).click();
+          const launch = a.waitForResponse((response) =>
+            category(response.url()) === "contact-call-launch" &&
+            response.request().method() === "POST",
+          );
+          const [response] = await Promise.all([
+            launch,
+            a.getByRole("link", { name: `${video ? "Video call" : "Call"} ${label}`, exact: true }).click(),
+          ]);
+          phase = `${kind} contact call launch response`;
+          const attempt = { status: response.status() };
+          (evidence.callLaunch ??= {})[kind] = attempt;
+          if (!response.ok()) {
+            const body = await response.json().catch(() => null);
+            const code = body?.error?.code;
+            if (typeof code === "string" && /^[A-Z][A-Z_0-9]{0,63}$/.test(code)) attempt.error = code;
+          }
+          assert.ok(response.ok(), "contact call launch failed");
           phase = `${kind} incoming call accept`;
           await button(b, "Accept").click();
         });
@@ -187,7 +210,8 @@ try {
 } finally {
   evidence.pages = [a, b].filter(Boolean).map((page) => {
     const path = new URL(page.url()).pathname;
-    return ["/login", "/dashboard/meetings", "/dashboard/contacts", "/dashboard/calls"].includes(path)
+    if (path === "/calling" || path.startsWith("/calling/")) return "/calling";
+    return ["/login", "/dashboard/meetings", "/dashboard/contacts"].includes(path)
       ? path : path.startsWith("/conferences/") ? "/conferences/{id}" : "other";
   });
   await browser.close();
