@@ -12,6 +12,10 @@ on:
         description: 'Existing immutable image source SHA; service code must match this workflow revision'
         type: string
         required: false
+      conference_id:
+        description: 'Optional conference UUID for redacted media-diagnose evidence'
+        type: string
+        required: false
 
 permissions: { contents: read, packages: read }
 concurrency:
@@ -129,6 +133,7 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           OPERATION: ${{ inputs.operation }}
           IMAGE_SHA: ${{ inputs.image_sha || github.sha }}
+          DIAGNOSTIC_CONFERENCE_ID: ${{ inputs.conference_id }}
         run: |
           set -euo pipefail
           if [[ "$OPERATION" == communications-inspect || "$OPERATION" == communications-stage || "$OPERATION" == media-diagnose || "$OPERATION" == resource-inventory || "$OPERATION" == resource-scanners || "$OPERATION" == private-tls-inspect || "$OPERATION" == storage-routes-inspect ]]; then
@@ -139,11 +144,17 @@ jobs:
           [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$IMAGE_SHA" =~ ^[a-f0-9]{40}$ ]]
           [[ "$OPERATION" =~ ^[a-z][a-z-]{1,79}$ ]]
+          conference_args=
+          if [[ -n "$DIAGNOSTIC_CONFERENCE_ID" ]]; then
+            [[ "$OPERATION" == media-diagnose ]]
+            [[ "$DIAGNOSTIC_CONFERENCE_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]
+            conference_args=" '$DIAGNOSTIC_CONFERENCE_ID'"
+          fi
           remote="/opt/cfmeet-core/production-releases/$GITHUB_SHA"
           cp services/calling/tests/rtc/rtc_client.py infra/calling/production/rtc_client.py
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 "$VPS_USER@$VPS_HOST" "umask 077; mkdir -p '$remote'"
           tar -C infra/calling/production -cf - . | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 "$VPS_USER@$VPS_HOST" "tar -C '$remote' -xf -"
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 "$VPS_USER@$VPS_HOST" "python3 -u '$remote/production.py' '$OPERATION' '$IMAGE_SHA' '$GITHUB_RUN_ID'" | tee production-result.log
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 "$VPS_USER@$VPS_HOST" "python3 -u '$remote/production.py' '$OPERATION' '$IMAGE_SHA' '$GITHUB_RUN_ID'$conference_args" | tee production-result.log
       - name: Real-website Messaging journey (www.cfmeet.com, real sign-in, Chromium)
         if: inputs.operation == 'messaging-web-verify'
         env:
