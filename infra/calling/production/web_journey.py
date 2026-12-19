@@ -48,11 +48,13 @@ def accounts_file(run_id):
     return p.SECRETS / ('cfmeet-web-journey-' + run_id + '.json')
 
 
-def prepare(run_id):
+def prepare(run_id, include_user=False):
     import app_acceptance
     people = app_acceptance.accounts('web-journey-' + run_id, count=3)
     for person in people:
         login = app_acceptance.sign_in(person)
+        if include_user:
+            person['user'] = login['user']
         person['token'] = login['access_token']
         person['cfMeetId'] = hub(person['token'], '/me')['cfMeetId']
     a, b, c = people
@@ -77,7 +79,8 @@ def prepare(run_id):
             pass
     for person in people:
         person['refreshToken'] = app_acceptance.refresh_token_for(person)
-    fixtures = [{k: person[k] for k in ('email', 'refreshToken', 'cfMeetId', 'labels')} for person in people]
+    keys = ('email', 'refreshToken', 'cfMeetId', 'labels') + (('user',) if include_user else ())
+    fixtures = [{k: person[k] for k in keys} for person in people]
     p.write_private(accounts_file(run_id), json.dumps(fixtures))
     print(json.dumps({'webJourneyFixtures': {'accounts': 3, 'emailVerified': True,
                                              'contactConnections': ['A-B', 'A-C'],

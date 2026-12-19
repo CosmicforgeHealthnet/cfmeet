@@ -828,7 +828,7 @@ if __name__ == '__main__':
             scan_gateway.run(operation, sha, run_id)
         elif operation == 'rtc-web-verify':
             import web_journey
-            web_journey.prepare(run_id)
+            web_journey.prepare(run_id, include_user=True)
         elif operation.startswith('messaging-'):
             import messaging_release
             messaging_release.run(operation, sha, run_id)

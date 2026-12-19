@@ -56,15 +56,18 @@ async function openProfile(fixture, label) {
   });
   page.setDefaultTimeout(40_000);
   await page.goto(web, { waitUntil: "domcontentloaded" });
-  const status = await page.evaluate(async (token) => {
+  const status = await page.evaluate(async ({ token, user }) => {
     const response = await fetch("/api/session", {
       method: "POST",
       headers: { "content-type": "application/json", "x-cf-session": "1" },
       body: JSON.stringify({ refresh_token: token, remember: false }),
     });
+    // The normal sign-in stores this server-issued profile alongside the session cookie.
+    if (response.ok && user?.id) localStorage.setItem("cosmic_user_info", JSON.stringify(user));
     return response.status;
-  }, fixture.refreshToken);
+  }, { token: fixture.refreshToken, user: fixture.user });
   assert.equal(status, 200, "browser session could not be established");
+  assert.ok(fixture.user?.id, "controlled sign-in profile missing");
   return page;
 }
 
