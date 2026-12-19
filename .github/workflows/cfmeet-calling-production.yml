@@ -5,7 +5,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [media-diagnose, livekit-upgrade, livekit-upgrade-external, livekit-upgrade-rollback, livekit-webhook-inspect, livekit-webhook, livekit-webhook-rollback, resource-inventory, resource-scanners, scan-gateway-configure, scan-gateway-verify, scan-gateway-disable, resource-recover, messaging-inspect, messaging-configure, messaging-ingress, messaging-verify, messaging-encrypted-verify, messaging-web-verify, communications-inspect, communications-stage, communications-release, communications-verify, communications-rollback, private-tls-inspect, private-tls-durable, private-tls-rollback, storage-routes-inspect, storage-routes, storage-routes-rollback, inspect, compatibility, release-backend, test-enterprise, test-recording, test-voicemail, encrypt-storage, complete-safe-infrastructure, provision, harden-egress, storage-ingress, configure-capture, verify, activate, rollback]
+        options: [media-diagnose, livekit-upgrade, livekit-upgrade-external, livekit-upgrade-external-private, livekit-upgrade-rollback, livekit-webhook-inspect, livekit-webhook, livekit-webhook-rollback, resource-inventory, resource-scanners, scan-gateway-configure, scan-gateway-verify, scan-gateway-disable, resource-recover, messaging-inspect, messaging-configure, messaging-ingress, messaging-verify, messaging-encrypted-verify, messaging-web-verify, communications-inspect, communications-stage, communications-release, communications-verify, communications-rollback, private-tls-inspect, private-tls-durable, private-tls-rollback, storage-routes-inspect, storage-routes, storage-routes-rollback, inspect, compatibility, release-backend, test-enterprise, test-recording, test-voicemail, encrypt-storage, complete-safe-infrastructure, provision, harden-egress, storage-ingress, configure-capture, verify, activate, rollback]
         default: inspect
         required: true
       image_sha:
@@ -165,9 +165,9 @@ jobs:
           cp services/calling/tests/rtc/rtc_client.py infra/calling/production/rtc_client.py
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 "$VPS_USER@$VPS_HOST" "umask 077; mkdir -p '$remote'"
           tar -C infra/calling/production -cf - . | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 "$VPS_USER@$VPS_HOST" "tar -C '$remote' -xf -"
-          if [[ "$OPERATION" == livekit-upgrade-external ]]; then
+          if [[ "$OPERATION" == livekit-upgrade-external || "$OPERATION" == livekit-upgrade-external-private ]]; then
             python3 -m pip install --disable-pip-version-check livekit==1.1.20 livekit-protocol==2.1.0 websockets==15.0.1
-            python3 infra/calling/production/livekit_upgrade_client.py "$VPS_USER@$VPS_HOST" "$remote" "$GITHUB_SHA" "$GITHUB_RUN_ID" | tee production-result.log
+            python3 infra/calling/production/livekit_upgrade_client.py "$VPS_USER@$VPS_HOST" "$remote" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$OPERATION" | tee production-result.log
           else
             ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12 "$VPS_USER@$VPS_HOST" "python3 -u '$remote/production.py' '$OPERATION' '$IMAGE_SHA' '$GITHUB_RUN_ID'$diagnostic_args" | tee production-result.log
           fi

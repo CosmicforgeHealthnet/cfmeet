@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import livekit_upgrade as upgrade
 from test_meeting_recording_media import configuration, container
@@ -37,6 +37,27 @@ class UpgradePlan(unittest.TestCase):
             upgrade.plan(configuration(), container(), 'livekit/livekit-server:latest', '12345')
         with self.assertRaisesRegex(ValueError, 'run ID'):
             upgrade.plan(configuration(), container(), 'sha256:' + '1' * 64, 'unsafe')
+
+    def test_candidate_trial_preserves_public_address_keys_and_ports(self):
+        before = configuration()
+        before['rtc']['use_external_ip'] = True
+        expected = copy.deepcopy(before)
+        expected['rtc']['advertise_internal_ip'] = True
+        self.assertEqual(upgrade.private_candidate_config(before), expected)
+        self.assertNotIn('advertise_internal_ip', before['rtc'])
+        with self.assertRaisesRegex(RuntimeError, 'public-only candidate configuration'):
+            upgrade.private_candidate_config(expected)
+
+    def test_restore_refuses_unrelated_configuration_before_stopping_anything(self):
+        with patch.object(upgrade.webhook, 'CONFIG') as config, patch.object(upgrade.p, 'run') as command:
+            config.is_symlink.return_value = False
+            config.read_bytes.return_value = b'drifted'
+            old, candidate = Mock(), Mock()
+            old.read_bytes.return_value = b'old'
+            candidate.read_bytes.return_value = b'new'
+            with self.assertRaisesRegex(RuntimeError, 'changed outside the rollout'):
+                upgrade.restore('previous', '12345', 'image', (old, candidate))
+            command.assert_not_called()
 
 
 class ExternalUpgradeEvidence(unittest.TestCase):
