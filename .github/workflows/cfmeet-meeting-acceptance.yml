@@ -12,6 +12,12 @@ name: CF Meet meetings production acceptance
 
 on:
   workflow_dispatch:
+    inputs:
+      network:
+        description: Run from the VPS or from a GitHub runner on an external network
+        type: choice
+        options: [vps, external]
+        default: vps
 
 permissions:
   contents: read
@@ -49,6 +55,7 @@ jobs:
           ssh-keyscan -T 7 -H "$VPS_HOST" > ~/.ssh/known_hosts
 
       - name: Run the acceptance journey on the VPS
+        if: inputs.network == 'vps'
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -62,6 +69,27 @@ jobs:
           ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "umask 077; mkdir -p '$remote'"
           tar -C infra/calling/production -cf - . | ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "tar -C '$remote' -xf -"
           ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "cd '$remote' && python3 -u meeting_acceptance.py '$GITHUB_RUN_ID'" | tee meeting-acceptance.log
+
+      - name: Run the acceptance journey from an external network
+        if: inputs.network == 'external'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_RUN_ID" =~ ^[0-9]+$ ]]
+          work="$(mktemp -d "$RUNNER_TEMP/meeting-acceptance.XXXXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=12)
+          remote="/opt/cfmeet-core/production-releases/$GITHUB_SHA"
+          ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "umask 077; mkdir -p '$remote'"
+          tar -C infra/calling/production -cf - . | ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "tar -C '$remote' -xf -"
+          python3 -m pip install --disable-pip-version-check livekit==1.1.20
+          ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "cd '$remote' && python3 meeting_acceptance.py '$GITHUB_RUN_ID' external-context" > "$work/context.private.json"
+          CFMEET_MEETING_RESULT="$work" python3 infra/calling/production/meeting_acceptance_client.py > "$work/execution.private.log" 2>&1 || true
+          python3 infra/calling/production/meeting_acceptance.py "$GITHUB_RUN_ID" external-report "$work/report.json" | tee meeting-acceptance.log
 
       - uses: actions/upload-artifact@v4
         if: always()
