@@ -224,12 +224,14 @@ class Journey:
                    self.tiles(self.room_a).get(ib, (None,))[0] == self.b['pid']
                    and self.me['pid'] in {v[0] for v in self.tiles(self.room_a).values()})
         self.tile_b = tiles.get(ib, (None,))[0]
-        try:
-            await verify_frames(self.host_room, self.room_a)
-            await verify_frames(self.room_a, self.host_room)
-        except Exception as error:
-            raise Failed('bidirectional audio, camera and screen frames: ' + type(error).__name__) from error
-        self.check('livekit: host and first guest each receive audio, camera and screen frames', True)
+        for publisher, subscriber, direction in (
+                (self.host_room, self.room_a, 'host to guest'), (self.room_a, self.host_room, 'guest to host')):
+            try:
+                await verify_frames(publisher, subscriber)
+            except Exception as error:
+                problem = str(error) if isinstance(error, Failed) else type(error).__name__
+                raise Failed(direction + ': ' + problem) from error
+            self.check('livekit: decoded audio, camera and screen frames ' + direction, True)
         try:
             reports = await asyncio.wait_for(asyncio.gather(
                 self.host_room.get_rtc_stats(), self.room_a.get_rtc_stats()), 5)
@@ -446,6 +448,7 @@ async def verify_frames(publisher, subscriber):
     microphone = rtc.TrackSource.SOURCE_MICROPHONE
     camera = rtc.TrackSource.SOURCE_CAMERA
     screen = rtc.TrackSource.SOURCE_SCREENSHARE
+    names = {microphone: 'audio', camera: 'camera', screen: 'screen'}
     audio_source = rtc.AudioSource(48000, 1)
     camera_source = rtc.VideoSource(160, 90)
     screen_source = rtc.VideoSource(160, 90)
@@ -470,28 +473,39 @@ async def verify_frames(publisher, subscriber):
             publication = await asyncio.wait_for(publisher.local_participant.publish_track(
                 track, rtc.TrackPublishOptions(source=source)), 10)
             published.append(publication.sid)
-        async with asyncio.timeout(12):
-            while streams.keys() != tracks.keys():
+        audio = rtc.AudioFrame.create(48000, 1, 480)
+        for sample in range(480):
+            audio.data[sample] = int(6000 * math.sin(2 * math.pi * 400 * sample / 48000))
+        pixels = bytes((48, 96, 192, 255)) * (160 * 90)
+        video = rtc.VideoFrame(160, 90, rtc.VideoBufferType.RGBA, pixels)
+
+        async def feed_frames():
+            while True:
+                await audio_source.capture_frame(audio)
+                camera_source.capture_frame(video)
+                screen_source.capture_frame(video)
+                await asyncio.sleep(.01)
+
+        frames = set()
+
+        async def receive(source):
+            while source not in streams:
                 await asyncio.sleep(.05)
-            audio = rtc.AudioFrame.create(48000, 1, 480)
-            for sample in range(480):
-                audio.data[sample] = int(6000 * math.sin(2 * math.pi * 400 * sample / 48000))
-            pixels = bytes((48, 96, 192, 255)) * (160 * 90)
-            video = rtc.VideoFrame(160, 90, rtc.VideoBufferType.RGBA, pixels)
+            await anext(streams[source])
+            frames.add(source)
 
-            async def feed_frames():
-                while True:
-                    await audio_source.capture_frame(audio)
-                    camera_source.capture_frame(video)
-                    screen_source.capture_frame(video)
-                    await asyncio.sleep(.01)
-
-            feeder = asyncio.create_task(feed_frames())
-            try:
-                await asyncio.gather(*(anext(stream) for stream in streams.values()))
-            finally:
-                feeder.cancel()
-                await asyncio.gather(feeder, return_exceptions=True)
+        # Feed before waiting on subscriptions. SFUs can wait for upstream media
+        # before forwarding or completing a subscription.
+        feeder = asyncio.create_task(feed_frames())
+        try:
+            await asyncio.wait_for(asyncio.gather(*(receive(source) for source in tracks)), 15)
+        except TimeoutError as error:
+            unsubscribed = ', '.join(names[source] for source in tracks if source not in streams)
+            undecoded = ', '.join(names[source] for source in streams if source not in frames)
+            raise Failed(f'frame timeout (unsubscribed: {unsubscribed or "none"}; undecoded: {undecoded or "none"})') from error
+        finally:
+            feeder.cancel()
+            await asyncio.gather(feeder, return_exceptions=True)
     finally:
         subscriber.off('track_subscribed', subscribed)
         for stream in streams.values():
