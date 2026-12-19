@@ -24,6 +24,10 @@ jobs:
       fail-fast: false
       matrix:
         topology: [production-bridge, udp-mux-bridge]
+        livekit: [v1.13.9]
+        include:
+          - topology: udp-mux-bridge
+            livekit: v1.14.1
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -49,7 +53,7 @@ jobs:
           docker run -d --name livekit --network bridge \
             -p 7880:7880 -p 7881:7881 -p 3478:3478/udp -p 5349:5349 "${extra[@]}" \
             -v "$RUNNER_TEMP/livekit.yaml:/etc/livekit.yaml:ro" \
-            livekit/livekit-server:v1.13.9 --config /etc/livekit.yaml
+            "livekit/livekit-server:${{ matrix.livekit }}" --config /etc/livekit.yaml
           for _ in $(seq 1 60); do curl -fsS "http://$node_ip:7880/" >/dev/null && exit 0; sleep 1; done
           docker logs livekit; exit 1
       - name: Real two-party connect and bidirectional audio trials
@@ -61,7 +65,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: media-topology-${{ matrix.topology }}
+          name: media-topology-${{ matrix.topology }}-${{ matrix.livekit }}
           path: |
             ${{ runner.temp }}/report.json
             ${{ runner.temp }}/livekit.log
@@ -74,7 +78,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        livekit: ["v1.13.9", "latest"]
+        livekit: ["v1.13.9", "v1.14.1"]
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -94,6 +98,17 @@ jobs:
       - name: Join-only join, server permission grant, record refresh signing keys
         run: |
           python infra/livekit/topology/refresh_keys.py 40 "$RUNNER_TEMP/refresh.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Enforce signer continuity on the upgrade candidate
+        if: matrix.livekit == 'v1.14.1'
+        run: |
+          python - "$RUNNER_TEMP/refresh.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as file:
+              report = json.load(file)
+          assert all(trial['joined'] and trial['refresh_issuers'] and
+                     set(trial['refresh_issuers']) == {'calling-topology'}
+                     for trial in report['trials']), 'Refreshed credentials must retain the join token signer'
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
