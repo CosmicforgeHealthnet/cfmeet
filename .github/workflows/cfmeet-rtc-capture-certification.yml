@@ -100,7 +100,7 @@ jobs:
           set -euo pipefail
           docker run -d --name calling-capture-livekit --network host \
             -v "$PWD/infra/livekit/egress/livekit.calling-egress-cert.yaml:/etc/livekit.yaml:ro" \
-            livekit/livekit-server:v1.13.9 --config /etc/livekit.yaml
+            livekit/livekit-server@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c --config /etc/livekit.yaml
           ready=0
           for _ in $(seq 1 60); do
             if curl -fsS --max-time 3 http://127.0.0.1:7880/ >/dev/null; then ready=1; break; fi
