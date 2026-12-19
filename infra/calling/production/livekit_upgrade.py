@@ -1,9 +1,12 @@
 """Upgrade the existing shared SFU in place, retaining its exact previous container."""
+import copy
 import json
 import os
 import re
 import select
+import stat
 import sys
+import tempfile
 import time
 
 import livekit_webhook as webhook
@@ -15,6 +18,7 @@ import production as p
 VERSION = 'v1.14.1'
 IMAGE = 'livekit/livekit-server@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c'
 LABEL = 'cfmeet.media.upgrade-run'
+CONFIG_LABEL = 'cfmeet.media.private-candidate-run'
 EXTERNAL_READY = 'LIVEKIT_UPGRADE_EXTERNAL_MEDIA_READY'
 EXTERNAL_CHECKS = {
     'livekit: host sees both same-name guests with their own participantId',
@@ -75,6 +79,37 @@ def plan(config, container, target_image, run_id):
     return replacement
 
 
+def private_candidate_config(config):
+    rtc = config.get('rtc') or {}
+    if rtc.get('use_external_ip') is not True or rtc.get('advertise_internal_ip') not in (None, False):
+        raise RuntimeError('Expected public-only candidate configuration; preserved existing settings')
+    result = copy.deepcopy(config)
+    result['rtc']['advertise_internal_ip'] = True
+    return result
+
+
+def private_config_files(run_id):
+    root = p.ROOT / 'production-evidence' / ('livekit-private-candidate-' + run_id)
+    return root / 'prior.yaml', root / 'candidate.yaml'
+
+
+def replace_config(data):
+    target = webhook.CONFIG
+    original = target.stat()
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as staged:
+        path = staged.name
+        try:
+            os.fchown(staged.fileno(), original.st_uid, original.st_gid)
+            os.fchmod(staged.fileno(), stat.S_IMODE(original.st_mode))
+            staged.write(data)
+            staged.flush()
+            os.fsync(staged.fileno())
+            os.replace(path, target)
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+
+
 def require_idle():
     media.idle()  # Includes Egress.
     # Recent LiveKit versions exclude hidden participants from the room count.
@@ -87,7 +122,11 @@ def require_idle():
             raise RuntimeError('LiveKit has a negotiating or active participant; retry when idle')
 
 
-def restore(previous, run_id, image):
+def restore(previous, run_id, image, config_files=None):
+    if config_files:
+        old, candidate = [file.read_bytes() for file in config_files]
+        if webhook.CONFIG.is_symlink() or webhook.CONFIG.read_bytes() not in (old, candidate):
+            raise RuntimeError('LiveKit configuration changed outside the rollout; retained rollback files')
     names = p.run('docker', 'ps', '-a', '--format', '{{.Names}}').splitlines()
     if media.NAME in names:
         current = p.inspect(media.NAME)
@@ -95,6 +134,8 @@ def restore(previous, run_id, image):
             raise RuntimeError('Unknown LiveKit container; retained the rollback image')
         p.run('docker', 'stop', '--time', '20', media.NAME)
         p.run('docker', 'rm', media.NAME)
+    if config_files:
+        replace_config(old)
     p.run('docker', 'rename', previous, media.NAME)
     p.run('docker', 'start', media.NAME)
     media.wait_ready(True)
@@ -103,17 +144,19 @@ def restore(previous, run_id, image):
 
 def rollback():
     current = p.inspect(media.NAME)
-    run_id = (current['Config'].get('Labels') or {}).get(LABEL, '')
+    labels = current['Config'].get('Labels') or {}
+    run_id = labels.get(LABEL, '')
     if not re.fullmatch(r'[0-9]{1,20}', run_id):
         raise RuntimeError('Running LiveKit was not installed by this upgrade operation')
     previous = media.NAME + '-upgrade-rollback-' + run_id
     if p.inspect(previous)['State']['Running']:
         raise RuntimeError('Rollback container unexpectedly running')
     require_idle()
-    restore(previous, run_id, current['Image'])
+    config_files = private_config_files(run_id) if labels.get(CONFIG_LABEL) == run_id else None
+    restore(previous, run_id, current['Image'], config_files)
 
 
-def upgrade(run_id, acceptance=meeting_acceptance.run):
+def upgrade(run_id, acceptance=meeting_acceptance.run, private_candidates=False):
     import yaml
 
     if webhook.CONFIG.is_symlink():
@@ -126,9 +169,26 @@ def upgrade(run_id, acceptance=meeting_acceptance.run):
     candidate = json.loads(p.run('docker', 'image', 'inspect', IMAGE))[0]
     if (candidate['Config'].get('Labels') or {}).get('org.opencontainers.image.version') != VERSION:
         raise RuntimeError('LiveKit image version does not match the reviewed release')
-    if old['Image'] == candidate['Id']:
+    if private_candidates and old['Image'] != candidate['Id']:
+        raise RuntimeError('Private candidate trial requires the reviewed image already running')
+    if not private_candidates and old['Image'] == candidate['Id']:
         raise RuntimeError('Reviewed LiveKit image is already running')
     replacement = plan(config, old, candidate['Id'], run_id)
+    expected = original
+    config_files = None
+    if private_candidates:
+        updated = private_candidate_config(config)
+        rendered = yaml.safe_dump(updated, sort_keys=False)
+        if yaml.safe_load(rendered) != updated:
+            raise RuntimeError('The private candidate configuration did not round-trip')
+        expected = rendered.encode()
+        config_files = private_config_files(run_id)
+        config_files[0].parent.mkdir(parents=True, mode=0o700, exist_ok=False)
+        for file, value in zip(config_files, (original, expected)):
+            with file.open('xb') as handle:
+                os.fchmod(handle.fileno(), 0o600)
+                handle.write(value)
+        replacement['Labels'][CONFIG_LABEL] = run_id
     previous = media.NAME + '-upgrade-rollback-' + run_id
     if previous in p.run('docker', 'ps', '-a', '--format', '{{.Names}}').splitlines():
         raise RuntimeError('Rollback container already exists for this run')
@@ -139,6 +199,8 @@ def upgrade(run_id, acceptance=meeting_acceptance.run):
     media_api_ready = False
     try:
         p.run('docker', 'stop', '--time', '25', previous)
+        if config_files:
+            replace_config(expected)
         p.docker_api('POST', '/containers/create?name=' + media.NAME, replacement)
         p.docker_api('POST', '/containers/' + media.NAME + '/start')
         for _ in range(30):
@@ -155,7 +217,11 @@ def upgrade(run_id, acceptance=meeting_acceptance.run):
         acceptance(run_id)
         if not webhook.prove_delivery():
             raise RuntimeError('Calling provider event delivery did not verify')
-        if webhook.CONFIG.read_bytes() != original:
+        if private_candidates:
+            import api_acceptance
+            p.verify(run_id + '-private-media')
+            api_acceptance.run(run_id + '-recording', 'recording')
+        if webhook.CONFIG.read_bytes() != expected:
             raise RuntimeError('LiveKit configuration changed during upgrade')
     except (Exception, SystemExit):
         # The controlled acceptance removes its own rooms. Preserve any other live traffic.
@@ -173,7 +239,10 @@ def upgrade(run_id, acceptance=meeting_acceptance.run):
                     if time.monotonic() >= deadline:
                         raise RuntimeError('Automatic rollback deferred; could not confirm LiveKit idle') from None
                     time.sleep(2)
-        restore(previous, run_id, candidate['Id'])
+        restore(previous, run_id, candidate['Id'], config_files)
         raise
-    print(json.dumps({'livekitUpgrade': {'version': VERSION, 'image': IMAGE, 'imageId': candidate['Id'],
-                                         'meetingFrames': 'PASS', 'callingWebhook': 'PASS'}}), flush=True)
+    result = {'version': VERSION, 'image': IMAGE, 'imageId': candidate['Id'],
+              'meetingFrames': 'PASS', 'callingWebhook': 'PASS'}
+    if private_candidates:
+        result.update(privateMedia='PASS', callingRecording='PASS')
+    print(json.dumps({'livekitUpgrade': result}), flush=True)

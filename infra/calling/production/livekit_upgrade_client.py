@@ -9,7 +9,9 @@ import tempfile
 from livekit_upgrade import EXTERNAL_READY
 
 
-def run(host, source, release_sha, run_id):
+def run(host, source, release_sha, run_id, operation):
+    if operation not in ('livekit-upgrade-external', 'livekit-upgrade-external-private'):
+        raise ValueError('Unexpected external LiveKit operation')
     ssh = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
            '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=12', host]
     client = Path(__file__).with_name('meeting_acceptance_client.py')
@@ -19,7 +21,7 @@ def run(host, source, release_sha, run_id):
         with (work / 'context.private.json').open('w') as context:
             subprocess.run([*ssh, f"cd '{source}' && python3 meeting_acceptance.py '{run_id}' external-context"],
                            stdout=context, timeout=60, check=True)
-        command = f"nohup python3 -u '{source}/production.py' livekit-upgrade-external '{release_sha}' '{run_id}'"
+        command = f"nohup python3 -u '{source}/production.py' '{operation}' '{release_sha}' '{run_id}'"
         with subprocess.Popen([*ssh, command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               text=True, bufsize=1) as rollout:
             try:
