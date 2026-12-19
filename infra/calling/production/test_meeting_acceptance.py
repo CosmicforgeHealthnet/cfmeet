@@ -4,19 +4,37 @@ from pathlib import Path
 import tempfile
 import types
 import unittest
-from meeting_ice_packets import packet_counts
+import io
+import ipaddress
+import struct
+from meeting_ice_packets import capture_summary
 
 
 class MediaPacketCounts(unittest.TestCase):
-    def test_only_media_packets_to_and_from_the_runner_are_counted(self):
-        samples = [
-            'eth0 In IP 203.0.113.8.60000 > 198.51.100.1.7882: UDP, length 84',
-            'eth0 Out IP 198.51.100.1.7882 > 203.0.113.8.60000: UDP, length 68',
-            'eth0 In IP 203.0.113.8.60000 > 198.51.100.1.443: tcp 92',
-            'eth0 In IP 203.0.113.7.60000 > 198.51.100.1.7881: tcp 92',
-        ]
-        self.assertEqual(packet_counts(samples, '203.0.113.8'),
-                         {'towardSfu:7882': 1, 'towardRunner:7882': 1})
+    def test_sfu_stun_transaction_summary_contains_only_counts(self):
+        runner, public = '203.0.113.8', '198.51.100.1'
+        transaction = b'private12345'
+
+        def ethernet_udp(source, destination, source_port, destination_port, message):
+            ip = b'\x45' + bytes(8) + b'\x11' + bytes(2)
+            ip += ipaddress.ip_address(source).packed + ipaddress.ip_address(destination).packed
+            udp = struct.pack('!HHHH', source_port, destination_port, len(message) + 8, 0)
+            frame = bytes(12) + b'\x08\x00' + ip + udp + message
+            return struct.pack('<IIII', 0, 0, len(frame), len(frame)) + frame
+
+        capture = struct.pack('<IHHIIII', 0xa1b2c3d4, 2, 4, 0, 0, 128, 1)
+        request = struct.pack('!HHI', 1, 0, 0x2112a442) + transaction
+        response = struct.pack('!HHI', 0x101, 0, 0x2112a442) + transaction
+        capture += ethernet_udp(runner, public, 60000, 7882, request)
+        capture += ethernet_udp(public, runner, 7882, 60000, response)
+        capture += ethernet_udp('203.0.113.7', public, 60000, 7882, request)
+        result = capture_summary(io.BytesIO(capture), runner, public)
+        self.assertEqual(result['counts'], {'towardSfu:7882': 1, 'towardRunner:7882': 1,
+                                            'towardSfu:7882:binding:request': 1,
+                                            'towardRunner:7882:binding:success': 1})
+        self.assertEqual(result['matchedStunTransactions'], {'7882:binding': 1})
+        self.assertNotIn(runner, str(result))
+        self.assertNotIn(transaction.decode(), str(result))
 from unittest.mock import patch
 
 import meeting_acceptance as ma
