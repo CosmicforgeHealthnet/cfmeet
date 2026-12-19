@@ -701,7 +701,7 @@ impl ConferenceReconciler {
         for p in snapshot
             .participants
             .iter()
-            .filter(|p| p.connected && !p.provider_service)
+            .filter(|p| p.present && !p.provider_service)
         {
             present.insert(p.media_identity.clone());
             let session = by_identity.get(p.media_identity.as_str()).copied();
@@ -761,7 +761,7 @@ impl ConferenceReconciler {
                 .await;
                 continue;
             }
-            if session.state == SessionState::Pending {
+            if p.connected && session.state == SessionState::Pending {
                 // Webhook delayed/lost: the provider is authoritative for connectivity.
                 let action = match self.mark_connected(c, session, participant).await {
                     Ok(()) => Action::Repaired,
@@ -875,7 +875,7 @@ impl ConferenceReconciler {
             for p in snapshot
                 .participants
                 .iter()
-                .filter(|p| p.connected && !p.provider_service)
+                .filter(|p| p.present && !p.provider_service)
             {
                 let session = by_identity.get(p.media_identity.as_str()).copied();
                 let participant =
@@ -920,7 +920,7 @@ impl ConferenceReconciler {
                     continue;
                 };
                 present.insert(p.media_identity.clone());
-                if session.state == SessionState::Pending {
+                if p.connected && session.state == SessionState::Pending {
                     let action = match self.mark_connected(c, session, participant).await {
                         Ok(()) => Action::Repaired,
                         Err(_) => Action::Failed,

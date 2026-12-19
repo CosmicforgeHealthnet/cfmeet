@@ -15,6 +15,7 @@ import {
   ParticipantName,
   TrackMutedIndicator,
   useRoomContext,
+  useConnectionState,
   useParticipants,
   useSpeakingParticipants,
   useIsSpeaking,
@@ -22,19 +23,19 @@ import {
   useLocalParticipant,
   type TrackReference,
 } from "@livekit/components-react";
-import { Track, RoomEvent, DisconnectReason } from "livekit-client";
+import { Track, RoomEvent, DisconnectReason, ConnectionError, ConnectionErrorReason, ConnectionState } from "livekit-client";
 import { useMediaCredential } from "@/hooks/v2/useCollaboration";
 import { RefreshCw, WifiOff } from "lucide-react";
 import Image from "next/image";
 import { Grid2X2, CircleHelp, ChartNoAxesColumn, GitFork, Clapperboard, Volume2, LayoutPanelTop, Lock, ShieldCheck, Users, MessageCircle, Settings2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NiceSelect } from "@/components/ui/nice-select";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConference, usePreJoin } from "@/hooks/v2/useConferences";
 import { useCurrentParticipant } from "@/hooks/v2/useParticipants";
 import { useSpace } from "@/hooks/v2/useSpaces";
 import { useCollaborationState } from "@/hooks/v2/useCollaboration";
 import { effectiveConferenceRole, meetingAllows } from "@/lib/meeting-authority";
+import { meetingParticipantKey, meetingRoomPresence } from "@/lib/meeting-room-presence";
 import { MEETING_AI_READY, MEETING_RECORDING_READY } from "@/lib/meeting-capture";
 import type { SidebarPanel } from "./sidebar";
 import { useMediaDeviceSelect } from "@livekit/components-react";
@@ -42,7 +43,7 @@ import Sidebar from "@/components/room/sidebar";
 import FooterControls, { mediaErrorText } from "@/components/room/footer-controls";
 import { toast } from "@/components/ui/toast";
 import { DeviceRecordingProvider } from "@/components/recording/DeviceRecording";
-import { roomJoinData, type RoomJoinData } from "@/lib/prejoin";
+import { canReplaceMediaSession, roomJoinData, type RoomJoinData } from "@/lib/prejoin";
 import type { JoinConferenceResponse } from "@/types/generated/meeting-service";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -142,22 +143,37 @@ export default function LiveRoom({ joinData, initialVideo = true, initialAudio =
   // Only Leave, a host's removal or the meeting ending takes someone out.
   const leaving = useRef(false);
   const [rtc, setRtc] = useState({ url: joinData.rtcUrl, token: joinData.rtcToken });
-  const [connection, setConnection] = useState<"ok" | "lost" | "reconnecting" | "failed">("ok");
+  const [connection, setConnection] = useState<"connecting" | "ok" | "lost" | "reconnecting" | "failed">("connecting");
   const [attempt, setAttempt] = useState(0);
   const credential = useMediaCredential(joinData.conferenceId);
   const replaced = useRef(false);
+  const recoveryStarted = useRef(false);
+  const hasConnected = useRef(false);
+  const recoveryStopped = () => leaving.current || sessionClosed.current || terminal.current || unloading.current || replaced.current;
+  const rememberMedia = useCallback((media: { audio: boolean; video: boolean }) => {
+    setWantedMedia((previous) => previous.audio === media.audio && previous.video === media.video ? previous : media);
+  }, []);
   const reconnect = async () => {
+    if (recoveryStarted.current || isRefreshingCredentialRef.current || recoveryStopped()) return;
+    recoveryStarted.current = true;
     setConnection("reconnecting");
     try {
       if (!joinData.participantSessionId) throw new Error("no session");
       const fresh = await credential.mutateAsync({ participantSessionId: joinData.participantSessionId });
+      if (recoveryStopped()) return;
       setRtc({ url: fresh.rtc.url, token: fresh.rtc.credential });
       setAttempt((n) => n + 1);
-      setConnection("ok");
       return;
-    } catch { /* the server already closed the dropped session: join again below */ }
+    } catch (error) {
+      if (recoveryStopped()) return;
+      if (!canReplaceMediaSession(error)) {
+        setConnection("failed");
+        return;
+      }
+    }
     try {
       const response = await conferencesService.join(joinData.conferenceId, { displayName: me.data?.displayName || undefined, previousSessionId: joinData.participantSessionId });
+      if (recoveryStopped()) return;
       if (response.participantToken) storageStore.setParticipantToken(response.participantToken);
       storageStore.setV2JoinData(response);
       const next = roomJoinData(response as unknown as JoinConferenceResponse, joinData.isGuest);
@@ -169,6 +185,13 @@ export default function LiveRoom({ joinData, initialVideo = true, initialAudio =
     } catch { /* passcode, consent or waiting room: the pre-join screen asks */ }
     setConnection("failed");
   };
+  const onConnectError = useCallback((error: Error) => {
+    // LiveKit also sends local device publication errors through onError.
+    if (error instanceof ConnectionError && error.reason !== ConnectionErrorReason.Cancelled
+        && !isRefreshingCredentialRef.current && !leaving.current && !replaced.current) {
+      setConnection("failed");
+    }
+  }, []);
   const reconnectRef = useRef(reconnect);
   useEffect(() => { reconnectRef.current = reconnect; });
   const connectionRef = useRef(connection);
@@ -254,13 +277,19 @@ export default function LiveRoom({ joinData, initialVideo = true, initialAudio =
         serverUrl={rtc.url}
         data-lk-theme="default"
         style={{ height: "100vh" }}
+        onError={onConnectError}
+        onConnected={() => {
+          hasConnected.current = true;
+          recoveryStarted.current = false;
+          setConnection("ok");
+        }}
         onMediaDeviceFailure={(failure, kind) => {
           // The mic or camera couldn't start on joining: say why instead of silently staying off.
           const text = mediaErrorText(kind === "videoinput" ? "video" : "audio", { name: failure === "PermissionDenied" ? "NotAllowedError" : failure === "NotFound" ? "NotFoundError" : failure === "DeviceInUse" ? "NotReadableError" : "Error" });
           if (text) toast(text, "error");
         }}
         onDisconnected={(reason) => {
-          if (isRefreshingCredentialRef.current || replaced.current || connectionRef.current === "reconnecting") return;
+          if (isRefreshingCredentialRef.current || replaced.current) return;
           const out = leaving.current || sessionClosed.current || terminal.current
             || reason === DisconnectReason.PARTICIPANT_REMOVED || reason === DisconnectReason.ROOM_DELETED;
           if (out) {
@@ -268,23 +297,37 @@ export default function LiveRoom({ joinData, initialVideo = true, initialAudio =
             return;
           }
           if (unloading.current) return;
+          if (reason === DisconnectReason.DUPLICATE_IDENTITY) {
+            setConnection("failed");
+            return;
+          }
+          if (!hasConnected.current || recoveryStarted.current) {
+            setConnection("failed");
+            return;
+          }
           // Dropped, not left: reconnect now if the page is showing, otherwise when it is back.
           if (typeof document !== "undefined" && document.visibilityState === "visible" && navigator.onLine) void reconnect();
           else setConnection("lost");
         }}
       >
         <RealtimeRoomSync conferenceId={joinData.conferenceId} />
-        <RoomContent joinData={joinData} isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} onLeave={async () => { leaving.current = true; await closeSession(); }} onCredentialRefreshStateChange={(value, media) => { isRefreshingCredentialRef.current = value; if (media) setWantedMedia(media); }} />
+        {connection === "ok" && <MediaReconnectingNotice />}
+        <RoomContent joinData={joinData} isSidebarOpen={isSidebarOpen} setIsSidebarOpen={setIsSidebarOpen} onLeave={async () => { leaving.current = true; await closeSession(); }} onMediaPreferences={rememberMedia} onCredentialRefreshStateChange={(value, media) => {
+          if (value && (recoveryStarted.current || isRefreshingCredentialRef.current || recoveryStopped())) return false;
+          isRefreshingCredentialRef.current = value;
+          if (media) rememberMedia(media);
+          return true;
+        }} />
         <RoomAudioRenderer />
       </LiveKitRoom>
       {connection !== "ok" ? (
         <div role="status" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm" data-testid="room-connection-lost">
           <div className="w-full max-w-sm rounded-3xl bg-[#202124] p-6 text-center text-white shadow-2xl">
             <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-white/10">
-              {connection === "reconnecting" ? <RefreshCw className="size-5 animate-spin" /> : <WifiOff className="size-5" />}
+              {connection === "connecting" || connection === "reconnecting" ? <RefreshCw className="size-5 animate-spin" /> : <WifiOff className="size-5" />}
             </span>
-            <p className="mt-4 text-lg font-semibold">{connection === "reconnecting" ? "Reconnecting…" : connection === "failed" ? "Couldn't get you back in" : "You're still in the meeting"}</p>
-            <p className="mt-1 text-sm text-white/70">{connection === "reconnecting" ? "Getting you back into the call." : connection === "failed" ? "Join again to go back into the call." : "The connection dropped while the page was in the background."}</p>
+            <p className="mt-4 text-lg font-semibold">{connection === "connecting" ? "Connecting to meeting media…" : connection === "reconnecting" ? "Reconnecting…" : connection === "failed" ? "Couldn't connect to meeting media" : "Meeting media disconnected"}</p>
+            {connection === "failed" && <p className="mt-1 text-sm text-white/70">Join again to restore audio and video.</p>}
             {connection === "failed" ? (
               <div className="mt-5 flex gap-2">
                 <button type="button" className="h-11 flex-1 rounded-full bg-white/10 text-sm font-semibold hover:bg-white/15" onClick={() => { setConnection("ok"); void handleDisconnect(); }}>Leave</button>
@@ -304,24 +347,20 @@ export default function LiveRoom({ joinData, initialVideo = true, initialAudio =
   );
 }
 
+function MediaReconnectingNotice() {
+  const state = useConnectionState();
+  if (state !== ConnectionState.Reconnecting && state !== ConnectionState.SignalReconnecting) return null;
+  return (
+    <p role="status" className="fixed inset-x-0 top-3 z-50 mx-auto w-fit rounded-full bg-card px-4 py-2 text-sm text-foreground shadow">
+      Reconnecting meeting media…
+    </p>
+  );
+}
+
 // Room content with participant notifications
 /** Collaboration state the tiles need: raised hands (order) and spotlights, matched by participant id for remote tiles. */
 interface StageInfo { handOrder: Map<string, number>; spotlit: Set<string>; myId?: string; myHand?: number; mySpot?: boolean }
 
-/**
- * The CF Meet participant behind a media tile: the media credential carries it as the
- * `participantId` attribute (and in the metadata). Hands and spotlights are keyed by it, so two
- * people with the same name are never confused; the name is only a fallback for old credentials.
- */
-function stageKey(participant: { attributes?: Record<string, string>; metadata?: string; name?: string }): string {
-  const fromAttributes = participant.attributes?.participantId;
-  if (fromAttributes) return fromAttributes;
-  try {
-    const id = participant.metadata ? (JSON.parse(participant.metadata) as { participantId?: unknown }).participantId : null;
-    if (typeof id === "string" && id) return id;
-  } catch { /* not JSON */ }
-  return `name:${participant.name ?? ""}`;
-}
 const StageContext = createContext<StageInfo>({ handOrder: new Map(), spotlit: new Set() });
 
 interface RoomContentProps {
@@ -329,13 +368,25 @@ interface RoomContentProps {
   isSidebarOpen: boolean;
   setIsSidebarOpen: (open: boolean) => void;
   onLeave?: () => Promise<void>;
-  onCredentialRefreshStateChange: (refreshing: boolean, media?: { audio: boolean; video: boolean }) => void;
+  onCredentialRefreshStateChange: (refreshing: boolean, media?: { audio: boolean; video: boolean }) => boolean;
+  onMediaPreferences: (media: { audio: boolean; video: boolean }) => void;
 }
 
-function RoomContent({ joinData, isSidebarOpen, setIsSidebarOpen, onLeave, onCredentialRefreshStateChange }: RoomContentProps) {
+function RoomContent({ joinData, isSidebarOpen, setIsSidebarOpen, onLeave, onCredentialRefreshStateChange, onMediaPreferences }: RoomContentProps) {
   const room = useRoomContext();
+  const connectionState = useConnectionState();
+  const { isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
+  useEffect(() => {
+    if (connectionState === ConnectionState.Connected) {
+      onMediaPreferences({ audio: isMicrophoneEnabled, video: isCameraEnabled });
+    }
+  }, [connectionState, isMicrophoneEnabled, isCameraEnabled, onMediaPreferences]);
+  const mediaParticipants = useParticipants({
+    updateOnlyOn: [RoomEvent.ParticipantActive, RoomEvent.ParticipantAttributesChanged, RoomEvent.ParticipantMetadataChanged],
+  });
+  const roomPresence = meetingRoomPresence(mediaParticipants, joinData.participantId, connectionState === ConnectionState.Connected);
+  const connectedPeople = [...roomPresence.values()].filter((state) => state === "connected").length;
   const queryClient = useQueryClient();
-  const participants = useParticipants();
   const [sidebarPanel, setSidebarPanel] = useState<SidebarPanel>("people");
   const [layout, setLayout] = useState<"grid" | "speaker">("grid");
   const conference = useConference(joinData.conferenceId);
@@ -489,6 +540,7 @@ function RoomContent({ joinData, isSidebarOpen, setIsSidebarOpen, onLeave, onCre
             moreControls={<ConferenceControls id={joinData.conferenceId} role={joinData.conferenceRole} sessionId={joinData.participantSessionId} initialMediaContext={joinData.mediaContext} onCredentialRefreshStateChange={onCredentialRefreshStateChange} tools={(close, openAudio) => <RoomTools conferenceId={joinData.conferenceId} onOpenPanel={openPanel} close={close} openAudio={openAudio} captionsOn={captionsOn} setCaptionsOn={setCaptionsOn} />} audioSettings={<AudioSettings />} />}
             isSidebarOpen={isSidebarOpen}
             conferenceId={joinData.conferenceId}
+            connectedPeople={connectedPeople}
             permissions={joinData.permissions}
             onLeave={onLeave}
             canEnd={canEnd}
@@ -504,6 +556,8 @@ function RoomContent({ joinData, isSidebarOpen, setIsSidebarOpen, onLeave, onCre
               initialPanel={sidebarPanel}
               conferenceId={joinData.conferenceId}
               participantId={joinData.participantId}
+              roomPresence={roomPresence}
+              connectedPeople={connectedPeople}
               onClose={() => setIsSidebarOpen(false)}
             />
           </aside>
@@ -557,8 +611,9 @@ function VideoGridContent({ layout }: { layout: "grid" | "speaker" }) {
   const cols = baseLayout.cols;
   const rows = Math.ceil(cameraTracks.length / cols);
   const speaking = useSpeakingParticipants();
-  const lastSpeaker = useRef<string | null>(null);
-  if (speaking[0]) lastSpeaker.current = speaking[0].identity;
+  const [lastSpeaker, setLastSpeaker] = useState<string | null>(null);
+  const currentSpeaker = speaking[0]?.identity;
+  if (currentSpeaker && currentSpeaker !== lastSpeaker) setLastSpeaker(currentSpeaker);
 
   if (hasScreenShare) {
     const screenShareParticipantLayout = getGridLayout(cameraTracks.length, isMobile);
@@ -594,9 +649,9 @@ function VideoGridContent({ layout }: { layout: "grid" | "speaker" }) {
 
   // Speaker view: the current (or last) speaker large, everyone else in a strip.
   // A host spotlight overrides the layout for everyone: spotlighted person large.
-  const spotTrack = cameraTracks.find((t) => (t.participant.isLocal ? stage.mySpot : stage.spotlit.has(stageKey(t.participant))));
+  const spotTrack = cameraTracks.find((t) => (t.participant.isLocal ? stage.mySpot : stage.spotlit.has(meetingParticipantKey(t.participant))));
   if ((layout === "speaker" || spotTrack) && cameraTracks.length > 1) {
-    const mainTrack = spotTrack ?? cameraTracks.find((t) => t.participant.identity === lastSpeaker.current)
+    const mainTrack = spotTrack ?? cameraTracks.find((t) => t.participant.identity === (currentSpeaker ?? lastSpeaker))
       ?? cameraTracks.find((t) => !t.participant.isLocal)
       ?? cameraTracks[0];
     const others = cameraTracks.filter((t) => t !== mainTrack);
@@ -671,8 +726,8 @@ function CustomTileContent({ compact = false }: { compact?: boolean }) {
   const roomIdentities = useParticipants().map((p) => p.identity);
   const participant = useParticipantContext();
   const stage = useContext(StageContext);
-  const handNumber = participant.isLocal ? stage.myHand : stage.handOrder.get(stageKey(participant));
-  const spotlit = participant.isLocal ? stage.mySpot : stage.spotlit.has(stageKey(participant));
+  const handNumber = participant.isLocal ? stage.myHand : stage.handOrder.get(meetingParticipantKey(participant));
+  const spotlit = participant.isLocal ? stage.mySpot : stage.spotlit.has(meetingParticipantKey(participant));
   const trackRef = useMaybeTrackRefContext();
   const tileRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -754,7 +809,7 @@ function CustomTileContent({ compact = false }: { compact?: boolean }) {
       className="group relative h-full w-full transition-shadow"
       style={{ borderRadius: "inherit" }}
     >
-      {participant.isCameraEnabled && cameraPublication ? (
+      {participant.isCameraEnabled && cameraPublication?.track ? (
         <VideoTrack
           trackRef={
             {
