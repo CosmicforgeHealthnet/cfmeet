@@ -1,6 +1,11 @@
 import copy
 from contextlib import redirect_stdout
 from io import StringIO
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -60,3 +65,12 @@ class ExternalUpgradeEvidence(unittest.TestCase):
                     patch.object(upgrade.os, 'read', return_value=b''), \
                     redirect_stdout(StringIO()), self.assertRaisesRegex(RuntimeError, message):
                 upgrade.external_acceptance('12345')
+
+    @unittest.skipUnless(os.name == 'posix', 'the production receipt pipe runs on Linux')
+    def test_receipt_crosses_a_real_process_pipe(self):
+        command = [sys.executable, '-c', 'import livekit_upgrade; livekit_upgrade.external_acceptance("12345")']
+        result = subprocess.run(command, input=json.dumps(self.report) + '\n', capture_output=True,
+                                cwd=Path(__file__).parent, text=True, timeout=5, check=True)
+        ready, receipt = result.stdout.splitlines()
+        self.assertEqual(ready, upgrade.EXTERNAL_READY)
+        self.assertEqual(json.loads(receipt)['verdict'], 'PASS')
