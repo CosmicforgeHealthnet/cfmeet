@@ -60,6 +60,22 @@ groups:
           threshold_status: "APPROVAL REQUIRED: starting point from 14-operational-runbook.md §84 (< 90 % for 5 min), not an approved SLA"
           runbook_url: "docs/phase2-certification/14-operational-runbook.md#join-failures"
 
+      - alert: MeetingCredentialsWithoutMedia
+        expr: |
+          (sum(increase(meeting_join_success_total[10m])) >= 5)
+          and
+          (sum(increase(meeting_join_media_connected_total[10m])) == 0)
+        for: 5m
+        labels:
+          severity: warning
+          approval: required
+          service: meeting-service
+        annotations:
+          summary: "Meeting credentials issued with no provider-confirmed media"
+          description: "Meeting Service issued at least five join credentials over ten minutes while LiveKit confirmed zero media connections. Check the external media probe and signed provider webhook delivery."
+          threshold_status: "APPROVAL REQUIRED: starting point of five credentials with zero media confirmations over ten minutes"
+          runbook_url: "docs/phase2-certification/14-operational-runbook.md#livekit-outage"
+
       - alert: MeetingRtcProviderUnavailableForJoins
         expr: |
           (

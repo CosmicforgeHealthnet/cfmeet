@@ -96,6 +96,39 @@ tests:
         alertname: MeetingJoinSuccessRateLow
         exp_alerts: []
 
+  - name: meeting credentials with zero confirmed media trigger a warning
+    interval: 1m
+    input_series:
+      - series: 'meeting_join_success_total'
+        values: '0+2x30'
+      - series: 'meeting_join_media_connected_total'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MeetingCredentialsWithoutMedia
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              approval: required
+              service: meeting-service
+            exp_annotations:
+              summary: "Meeting credentials issued with no provider-confirmed media"
+              description: "Meeting Service issued at least five join credentials over ten minutes while LiveKit confirmed zero media connections. Check the external media probe and signed provider webhook delivery."
+              threshold_status: "APPROVAL REQUIRED: starting point of five credentials with zero media confirmations over ten minutes"
+              runbook_url: "docs/phase2-certification/14-operational-runbook.md#livekit-outage"
+
+  - name: healthy media confirmations suppress the warning
+    interval: 1m
+    input_series:
+      - series: 'meeting_join_success_total'
+        values: '0+2x30'
+      - series: 'meeting_join_media_connected_total'
+        values: '0+2x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MeetingCredentialsWithoutMedia
+        exp_alerts: []
+
   # ------------------------------------------------------- MeetingRtcProviderUnavailableForJoins
   - name: provider failures dominate join outcomes
     interval: 1m
