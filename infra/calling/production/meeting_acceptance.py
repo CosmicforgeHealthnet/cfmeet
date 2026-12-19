@@ -46,7 +46,7 @@ def public_report(report):
     """Report fields safe to print: check results and non-secret ids only."""
     return {'runId': report.get('runId'), 'verdict': verdict(report), 'checks': report.get('checks') or {},
             'details': {k: v for k, v in (report.get('details') or {}).items()
-                        if k in ('meetingSpaceId', 'conferenceId', 'participantIds', 'ice')}}
+                        if k in ('meetingSpaceId', 'conferenceId', 'participantIds', 'ice', 'signaling')}}
 
 
 def probe_image(source):

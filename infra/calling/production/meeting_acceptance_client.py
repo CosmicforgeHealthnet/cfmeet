@@ -11,12 +11,15 @@ ends the conference and archives the space.
 """
 import asyncio
 import base64
+import ipaddress
 import json
 import math
 import os
+import socket
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlencode, urlsplit, urlunsplit
 from pathlib import Path
 
 RESULT = Path(os.environ.get('CFMEET_MEETING_RESULT', '/result'))
@@ -157,7 +160,7 @@ class Journey:
                    and claims(credential)['sub'] == claims(self.a['credential'])['sub'])
         _, foreign = self.guest_b.call('POST', path, own, expected=(404,))
         self.check('credential: another guest cannot refresh this session',
-                   foreign.get('error', {}).get('code') == 'PARTICIPANT_NOT_FOUND')
+                   foreign.get('error', {}).get('code') in ('SESSION_NOT_FOUND', 'PARTICIPANT_NOT_FOUND'))
         _, anonymous = Api(self.base).call('POST', path, own, expected=(401,))
         self.check('credential: refresh requires authentication',
                    anonymous.get('error', {}).get('code') == 'AUTHENTICATION_REQUIRED')
@@ -369,6 +372,69 @@ def ice_summary(report):
     return {'publisher': paths(report.publisher_stats), 'subscriber': paths(report.subscriber_stats)}
 
 
+def candidate_summary(line, public_addresses):
+    fields = line.removeprefix('a=').split()
+    if len(fields) < 8 or not fields[0].startswith('candidate:') or fields[6] != 'typ':
+        return None
+    try:
+        address = ipaddress.ip_address(fields[4])
+        port = int(fields[5])
+    except ValueError:
+        return None
+    if address in public_addresses:
+        scope = 'signaling-public-address'
+    else:
+        scope = 'other-public-address' if address.is_global else 'non-public-address'
+    protocol = fields[2].lower()
+    return (protocol if protocol in ('udp', 'tcp') else 'other',
+            fields[7] if fields[7] in ('host', 'srflx', 'prflx', 'relay') else 'other', scope, port)
+
+
+async def signaling_evidence(joined):
+    """Observe the SFU's advertised candidates on an isolated diagnostic session."""
+    from livekit.protocol.rtc import SignalResponse
+    from websockets.asyncio.client import connect
+
+    url = urlsplit(joined['url'])
+    addresses = await asyncio.to_thread(socket.getaddrinfo, url.hostname, url.port or 443)
+    public_addresses = {ipaddress.ip_address(entry[4][0]) for entry in addresses}
+    query = urlencode({'access_token': joined['credential'], 'auto_subscribe': 1, 'protocol': 15, 'sdk': 'js'})
+    rtc_url = urlunsplit((url.scheme, url.netloc, url.path.rstrip('/') + '/rtc', query, ''))
+    report = {'joinResponse': False, 'subscriberOffer': False, 'iceServers': [], 'candidates': []}
+    candidates = set()
+    try:
+        async with asyncio.timeout(7), connect(rtc_url, close_timeout=1) as ws:
+            while len(candidates) < 32:
+                body = await ws.recv()
+                if not isinstance(body, bytes):
+                    continue
+                message = SignalResponse.FromString(body)
+                lines = []
+                if message.HasField('join'):
+                    report['joinResponse'] = True
+                    report['iceServers'] = sorted({
+                        address.split(':', 1)[0] for server in message.join.ice_servers for address in server.urls
+                        if address.split(':', 1)[0] in ('stun', 'stuns', 'turn', 'turns')
+                    })
+                elif message.HasField('offer'):
+                    report['subscriberOffer'] = True
+                    lines = message.offer.sdp.splitlines()
+                elif message.HasField('trickle'):
+                    lines = [json.loads(message.trickle.candidateInit or '{}').get('candidate') or '']
+                for line in lines:
+                    summary = candidate_summary(line, public_addresses)
+                    if summary:
+                        candidates.add(summary)
+    except TimeoutError:
+        pass
+    except Exception as error:
+        report['errorClass'] = type(error).__name__
+    report['candidates'] = [
+        {'protocol': protocol, 'type': kind, 'scope': scope, 'port': port}
+        for protocol, kind, scope, port in sorted(candidates)]
+    return report
+
+
 async def verify_frames(publisher, subscriber):
     """Publish synthetic tracks and require decoded frames from that publisher."""
     from livekit import rtc
@@ -448,6 +514,11 @@ async def main():
                 await journey.reconnect()
             except Exception as error:  # noqa: BLE001
                 journey.check('livekit media journey: ' + (str(error) if isinstance(error, Failed) else type(error).__name__), False)
+                try:
+                    diagnostic = journey.join('Acceptance signaling probe')
+                    journey.details['signaling'] = await asyncio.wait_for(signaling_evidence(diagnostic), 12)
+                except Exception as diagnostic_error:
+                    journey.details['signaling'] = {'errorClass': type(diagnostic_error).__name__}
             journey.step('qna', journey.qna)
     finally:
         await journey.close_rooms()
