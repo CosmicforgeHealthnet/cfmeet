@@ -1,6 +1,9 @@
 """Upgrade the existing shared SFU in place, retaining its exact previous container."""
 import json
+import os
 import re
+import select
+import sys
 import time
 
 import livekit_webhook as webhook
@@ -12,6 +15,51 @@ import production as p
 VERSION = 'v1.14.1'
 IMAGE = 'livekit/livekit-server@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c'
 LABEL = 'cfmeet.media.upgrade-run'
+EXTERNAL_READY = 'LIVEKIT_UPGRADE_EXTERNAL_MEDIA_READY'
+EXTERNAL_CHECKS = {
+    'livekit: host sees both same-name guests with their own participantId',
+    'livekit: decoded audio, camera and screen frames host to guest',
+    'livekit: decoded audio, camera and screen frames guest to host',
+    'credential: refreshing an active session preserves participant and media identities',
+    'credential: another guest cannot refresh this session',
+    'credential: refresh requires authentication',
+    'reconnect: host maps the new media identity to the same participant',
+    'cleanup: conference ended',
+    'cleanup: meeting space archived',
+}
+
+
+def external_report(run_id, report):
+    checks = report.get('checks')
+    if report.get('runId') != run_id or not isinstance(checks, dict):
+        raise RuntimeError('External media report did not match this rollout')
+    result = meeting_acceptance.public_report(report)
+    if result['verdict'] != 'PASS':
+        print(json.dumps(result), flush=True)
+        raise RuntimeError('External production media verification failed')
+    if not EXTERNAL_CHECKS.issubset(checks):
+        raise RuntimeError('External media report omitted required evidence for this rollout')
+    return result
+
+
+def external_acceptance(run_id):
+    print(EXTERNAL_READY, flush=True)
+    deadline = time.monotonic() + 210
+    maximum = 64 * 1024
+    receipt = bytearray()
+    while not receipt.endswith(b'\n'):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([sys.stdin], [], [], remaining)[0]:
+            raise RuntimeError('External production media verification timed out')
+        chunk = os.read(sys.stdin.fileno(), min(4096, maximum - len(receipt)))
+        if not chunk:
+            raise RuntimeError('External production media report was missing or oversized')
+        receipt.extend(chunk)
+    try:
+        report = external_report(run_id, json.loads(receipt))
+    except (AttributeError, TypeError, ValueError):
+        raise RuntimeError('External production media report was malformed') from None
+    print(json.dumps(report), flush=True)
 
 
 def plan(config, container, target_image, run_id):
@@ -65,7 +113,7 @@ def rollback():
     restore(previous, run_id, current['Image'])
 
 
-def upgrade(run_id):
+def upgrade(run_id, acceptance=meeting_acceptance.run):
     import yaml
 
     if webhook.CONFIG.is_symlink():
@@ -104,7 +152,7 @@ def upgrade(run_id):
             raise RuntimeError('Replacement LiveKit did not start its media API')
         media.wait_ready(True)
         # Verify the existing endpoint and auth, actual decoded media and credential lifecycle.
-        meeting_acceptance.run(run_id)
+        acceptance(run_id)
         if not webhook.prove_delivery():
             raise RuntimeError('Calling provider event delivery did not verify')
         if webhook.CONFIG.read_bytes() != original:

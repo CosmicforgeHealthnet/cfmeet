@@ -846,10 +846,12 @@ if __name__ == '__main__':
         elif operation.startswith('livekit-webhook'):
             import livekit_webhook
             livekit_webhook.run(operation, sha, run_id)
-        elif operation in ('livekit-upgrade', 'livekit-upgrade-rollback'):
+        elif operation in ('livekit-upgrade', 'livekit-upgrade-external', 'livekit-upgrade-rollback'):
             import livekit_upgrade
             if operation == 'livekit-upgrade':
                 livekit_upgrade.upgrade(run_id)
+            elif operation == 'livekit-upgrade-external':
+                livekit_upgrade.upgrade(run_id, livekit_upgrade.external_acceptance)
             else:
                 livekit_upgrade.rollback()
         elif operation == 'media-diagnose':
