@@ -4,6 +4,19 @@ from pathlib import Path
 import tempfile
 import types
 import unittest
+from meeting_ice_packets import packet_counts
+
+
+class MediaPacketCounts(unittest.TestCase):
+    def test_only_media_packets_to_and_from_the_runner_are_counted(self):
+        samples = [
+            'eth0 In IP 203.0.113.8.60000 > 198.51.100.1.7882: UDP, length 84',
+            'eth0 Out IP 198.51.100.1.7882 > 203.0.113.8.60000: UDP, length 68',
+            'eth0 In IP 203.0.113.8.60000 > 198.51.100.1.443: tcp 92',
+            'eth0 In IP 203.0.113.7.60000 > 198.51.100.1.7881: tcp 92',
+        ]
+        self.assertEqual(packet_counts(samples, '203.0.113.8'),
+                         {'towardSfu:7882': 1, 'towardRunner:7882': 1})
 from unittest.mock import patch
 
 import meeting_acceptance as ma
