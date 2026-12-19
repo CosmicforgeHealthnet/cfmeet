@@ -11,10 +11,6 @@ const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stre
 
 async function openProfile(fixture) {
   const context = await browser.newContext({ permissions: ["camera", "microphone"] });
-  const response = await context.request.post(`${web}/api/session`, {
-    data: { refresh_token: fixture.refreshToken, remember: false },
-  });
-  assert.ok(response.ok(), "browser session could not be established");
   await context.addInitScript(() => {
     window.acceptancePeerConnections = [];
     window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, {
@@ -27,6 +23,16 @@ async function openProfile(fixture) {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(40_000);
+  await page.goto(web, { waitUntil: "domcontentloaded" });
+  const status = await page.evaluate(async (token) => {
+    const response = await fetch("/api/session", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-cf-session": "1" },
+      body: JSON.stringify({ refresh_token: token, remember: false }),
+    });
+    return response.status;
+  }, fixture.refreshToken);
+  assert.equal(status, 200, "browser session could not be established");
   return page;
 }
 
@@ -75,7 +81,7 @@ async function endMeeting() {
 }
 
 async function endCall() {
-  const end = button(a, /^(End call|Leave|Cancel call)$/).first();
+  const end = button(a, /^(End call|Leave|Cancel call|Cancel)$/).filter({ visible: true }).first();
   if (!(await end.isVisible())) return;
   await end.click({ timeout: 8_000 });
   await end.waitFor({ state: "hidden", timeout: 15_000 });
