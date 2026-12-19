@@ -39,6 +39,14 @@ async function openProfile(fixture, label) {
   const context = await browser.newContext({ permissions: ["camera", "microphone"] });
   await context.addInitScript(() => {
     window.acceptancePeerConnections = [];
+    window.acceptanceClicks = {};
+    document.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target.closest("button") : null;
+      const label = target?.textContent?.trim();
+      if (event.isTrusted && ["Accept", "Join now"].includes(label)) {
+        window.acceptanceClicks[label] = (window.acceptanceClicks[label] ?? 0) + 1;
+      }
+    }, { capture: true });
     window.RTCPeerConnection = new Proxy(window.RTCPeerConnection, {
       construct(target, args, newTarget) {
         const peer = Reflect.construct(target, args, newTarget);
@@ -70,6 +78,15 @@ async function openProfile(fixture, label) {
         const total = (evidence.maximumRecoveredOffers ??= {});
         total[label] = Math.max(total[label] ?? 0, data.length);
       }).catch(() => undefined);
+    }
+  });
+  page.on("requestfailed", (request) => {
+    const type = category(request.url());
+    const code = request.failure()?.errorText;
+    if (type && /^net::ERR_[A-Z_]{1,60}$/.test(code ?? "")) {
+      const failures = (evidence.networkFailures ??= {});
+      const key = `${label}:${type}:${code}`;
+      failures[key] = (failures[key] ?? 0) + 1;
     }
   });
   page.on("console", (message) => {
@@ -149,6 +166,21 @@ async function endCall() {
   await end.waitFor({ state: "hidden", timeout: 15_000 });
 }
 
+async function browserState(page) {
+  return page.evaluate(() => ({
+    clicks: window.acceptanceClicks ?? {},
+    mediaStates: (window.acceptancePeerConnections ?? []).map((peer) => peer.connectionState),
+    meetingConnectionNotice: !!document.querySelector('[data-testid="room-connection-lost"]'),
+    incomingCallAlert: Array.from(document.querySelectorAll('[role="alertdialog"] [role="alert"]')).map((alert) => {
+      const text = alert.textContent ?? "";
+      if (text.startsWith("This browser is still connecting")) return "browser-not-ready";
+      if (text.startsWith("The call changed")) return "stale-call-version";
+      if (text.startsWith("Could not reach calling")) return "calling-unreachable";
+      return "other";
+    }),
+  })).catch(() => null);
+}
+
 try {
   if (await check("two production browser sessions", async () => {
     [a, b] = await Promise.all([openProfile(host, "host"), openProfile(guest, "guest")]);
@@ -163,8 +195,11 @@ try {
         await a.waitForURL(/\/conferences\/[0-9a-f-]{36}$/);
         phase = "host pre-join";
         await b.goto(a.url(), { waitUntil: "domcontentloaded" });
+        await a.bringToFront();
         await button(a, "Join now").click();
+        await button(a, "Leave call").waitFor();
         phase = "guest pre-join";
+        await b.bringToFront();
         await button(b, "Join now").click();
         phase = "live room controls";
         await Promise.all([button(a, "Leave call").waitFor(), button(b, "Leave call").waitFor()]);
@@ -182,6 +217,7 @@ try {
         });
       }
     } finally {
+      evidence.meetingBrowserState = await Promise.all([browserState(a), browserState(b)]);
       await check("Meeting fixture ended", endMeeting);
     }
 
@@ -227,18 +263,21 @@ try {
           phase = `${kind} incoming call dialog`;
           const accept = b.getByRole("alertdialog").getByRole("button", { name: "Accept", exact: true });
           await accept.waitFor();
-          phase = `${kind} incoming call accept`;
-          const acknowledge = b.waitForResponse((response) =>
+          await b.bringToFront();
+          phase = `${kind} incoming call click`;
+          const answered = b.waitForResponse((response) =>
             category(response.url()) === "offer-accept" && response.request().method() === "POST",
           );
-          const [answered] = await Promise.all([acknowledge, accept.press("Enter")]);
-          assert.ok(answered.ok(), "incoming call was not accepted");
+          const clicked = accept.click().then(() => { phase = `${kind} incoming call answer response`; });
+          const [answer] = await Promise.all([answered, clicked]);
+          assert.ok(answer.ok(), "incoming call was not accepted");
         });
         if (accepted) await check(`${kind} call bidirectional browser ${video ? "audio and decoded video" : "audio"}`, async () => {
           phase = `${kind} call receiving tracks`;
           await Promise.all([media(a, video), media(b, video)]);
         });
       } finally {
+        (evidence.callBrowserState ??= {})[kind] = await browserState(b);
         await check(`${kind} call fixture ended`, endCall);
       }
     }
