@@ -237,6 +237,9 @@ pub struct RtcPublishedTrack {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RtcParticipant {
     pub media_identity: String,
+    /// The participant has a provider session, including while negotiating media.
+    pub present: bool,
+    /// The provider confirmed usable media transport.
     pub connected: bool,
     /// Provider service participant (LiveKit `EGRESS` recorder). Such identities are
     /// minted only with the API secret and are governed by recording reconciliation,
@@ -508,7 +511,8 @@ impl LiveKitProvider {
     fn participant(p: &proto::ParticipantInfo) -> RtcParticipant {
         RtcParticipant {
             media_identity: p.identity.clone(),
-            connected: p.state != proto::participant_info::State::Disconnected as i32,
+            present: p.state != proto::participant_info::State::Disconnected as i32,
+            connected: p.state == proto::participant_info::State::Active as i32,
             provider_service: p.kind == proto::participant_info::Kind::Egress as i32,
             grants: p.permission.as_ref().map(Self::grants_from_permission),
             tracks: p
@@ -836,6 +840,26 @@ impl RtcProvider for LiveKitProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn livekit_negotiating_participants_are_not_media_connected() {
+        use proto::participant_info::State;
+        for (state, present, connected) in [
+            (State::Joining, true, false),
+            (State::Joined, true, false),
+            (State::Active, true, true),
+            (State::Disconnected, false, false),
+        ] {
+            let participant = LiveKitProvider::participant(&proto::ParticipantInfo {
+                state: state as i32,
+                ..Default::default()
+            });
+            assert_eq!(
+                (participant.present, participant.connected),
+                (present, connected)
+            );
+        }
+    }
 
     fn participant_ref() -> RtcParticipantRef {
         RtcParticipantRef {

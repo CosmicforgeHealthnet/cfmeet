@@ -4,7 +4,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as prejoin from "../src/lib/prejoin.ts";
+import { meetingRoomPresence } from "../src/lib/meeting-room-presence.ts";
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
@@ -61,6 +63,35 @@ test("admission errors map to actionable messages", () => {
   assert.equal(prejoin.errorCode(err("X")), "X");
 });
 
+test("recovery only replaces a session on the Meeting Service participant-not-found response", () => {
+  const failure = (status, code) => ({ response: { status, data: { error: { code } } } });
+  assert.equal(prejoin.canReplaceMediaSession(failure(404, "PARTICIPANT_NOT_FOUND")), true);
+  assert.equal(prejoin.canReplaceMediaSession(failure(404, "FEATURE_DISABLED")), false);
+  assert.equal(prejoin.canReplaceMediaSession(failure(404, "SESSION_NOT_FOUND")), false);
+  assert.equal(prejoin.canReplaceMediaSession(failure(404, "ENDPOINT_NOT_FOUND")), false);
+  assert.equal(prejoin.canReplaceMediaSession(failure(404, undefined)), false);
+  assert.equal(prejoin.canReplaceMediaSession(failure(403, "MEETING_ACCESS_DENIED")), false);
+  assert.equal(prejoin.canReplaceMediaSession(failure(409, "PARTICIPANT_STATE_CONFLICT")), false);
+  assert.equal(prejoin.canReplaceMediaSession(new Error("network")), false);
+});
+
+test("room presence uses canonical identities and keeps one state across duplicate media sessions", () => {
+  const remote = (identity, participantId, isActive) => ({
+    identity, attributes: participantId ? { participantId } : {}, name: "Alex", isActive, isLocal: false,
+  });
+  const participants = [
+    { ...remote("local", null, false), isLocal: true },
+    remote("active-session", "alex-one", true),
+    remote("pending-old-session", "alex-one", false),
+    { ...remote("pending-session", null, false), metadata: '{"participantId":"alex-two"}' },
+    remote("legacy-session", null, true),
+  ];
+  assert.deepEqual([...meetingRoomPresence(participants, "self", true)], [
+    ["self", "connected"], ["alex-one", "connected"], ["alex-two", "connecting"], ["livekit:legacy-session", "connected"],
+  ]);
+  assert.equal(meetingRoomPresence(participants, "self", false).size, 0);
+});
+
 test("room data comes only from a v2 join response; waiting returns null", () => {
   const response = {
     conference: { id: "c1", meetingSpaceId: "s1", status: "LIVE", isLocked: false },
@@ -100,7 +131,7 @@ function sources(dir) {
 }
 
 test("no legacy v1 meeting, chat or media code is left in the web room (FE-014 / MTG-019)", () => {
-  const src = new URL("../src/", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+  const src = fileURLToPath(new URL("../src/", import.meta.url));
   for (const removed of ["services/meeting.service.ts", "components/room/ChatProvider.tsx", "hooks/usePublicMeeting.ts", "hooks/useMediaControl.ts", "types/meeting.ts"]) assert.equal(existsSync(join(src, removed)), false, removed);
   // The generated contract still lists the legacy operations the backend serves; no client code may call them.
   const offenders = sources(src).filter((file) => !file.includes("generated")).filter((file) => {

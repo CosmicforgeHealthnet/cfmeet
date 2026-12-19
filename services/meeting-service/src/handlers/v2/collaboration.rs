@@ -395,7 +395,7 @@ pub async fn collaboration_state(
     request_body = MediaCredentialRequest,
     responses(
         (status = 200, description = "Credential", body = MediaCredentialResponse),
-        (status = 404, description = "PARTICIPANT_NOT_FOUND / FEATURE_DISABLED", body = ErrorEnvelope),
+        (status = 404, description = "PARTICIPANT_NOT_FOUND / SESSION_NOT_FOUND / FEATURE_DISABLED", body = ErrorEnvelope),
         (status = 409, description = "CONFERENCE_NOT_LIVE / PARTICIPANT_STATE_CONFLICT", body = ErrorEnvelope),
         (status = 503, description = "RTC_PROVIDER_UNAVAILABLE", body = ErrorEnvelope),
     ),
@@ -411,7 +411,15 @@ pub async fn media_credential(
         .meeting
         .media
         .issue_media_credential(&actor, id, req.participant_session_id)
-        .await?;
+        .await
+        .map_err(|error| {
+            tracing::info!(
+                conference_id = %id,
+                code = error.code().map(|code| code.as_str()).unwrap_or("INTERNAL_ERROR"),
+                "media credential rejected"
+            );
+            error
+        })?;
     Ok(Json(MediaCredentialResponse {
         rtc: RtcCredentialResponse {
             provider: c.credentials.provider.to_string(),

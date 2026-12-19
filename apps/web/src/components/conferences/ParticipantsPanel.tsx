@@ -17,7 +17,12 @@ import type { RaisedHand } from "@/types/v2";
 const nice = (v: string) => v.replaceAll("_", " ").toLowerCase().replace(/^./, (c) => c.toUpperCase());
 const ACT = "h-9 rounded-xl border-border bg-card px-3.5 text-sm font-semibold text-foreground shadow-none hover:bg-muted";
 
-export default function ParticipantsPanel({ conferenceId, spaceRole, policy }: { conferenceId: string; spaceRole?: Role; policy?: RolePolicy }) {
+export default function ParticipantsPanel({ conferenceId, spaceRole, policy, roomPresence }: {
+  conferenceId: string;
+  spaceRole?: Role;
+  policy?: RolePolicy;
+  roomPresence?: { participants: ReadonlyMap<string, "connected" | "connecting">; connectedPeople: number };
+}) {
   const roster = useParticipantsV2(conferenceId);
   const me = useCurrentParticipant(conferenceId);
   const collaboration = useCollaborationState(conferenceId);
@@ -29,7 +34,8 @@ export default function ParticipantsPanel({ conferenceId, spaceRole, policy }: {
   const lowerHand = useLowerOtherHand(conferenceId);
   const canLowerHand = meetingAllows(role, "hand.lower_other", policy);
   return <section className="space-y-3">
-    <div className="flex items-center justify-between gap-3"><h2 className="text-base font-semibold text-foreground">People{roster.data ? <span className="ml-1.5 text-muted-foreground">{roster.data.length}</span> : null}</h2>{me.data && <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">You&apos;re {nice(me.data.role).toLowerCase()}</span>}</div>
+    <div className="flex items-center justify-between gap-3"><h2 className="text-base font-semibold text-foreground">{roomPresence ? "Meeting roster" : "People"}{roster.data ? <span className="ml-1.5 text-muted-foreground">{roster.data.length}</span> : null}</h2>{me.data && <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">You&apos;re {nice(me.data.role).toLowerCase()}</span>}</div>
+    {roomPresence && <p className="text-sm text-muted-foreground">{roomPresence.connectedPeople} connected in this room</p>}
     {me.isError && (me.error as { response?: { status?: number } })?.response?.status !== 404 && <RequestError error={me.error} retry={() => void me.refetch()} />}
     {collaboration.isError && <RequestError error={collaboration.error} retry={() => void collaboration.refetch()} />}
     {feedback && <p role="status" className="rounded-xl bg-primary/5 px-4 py-3 text-sm text-foreground">{feedback}</p>}
@@ -44,13 +50,14 @@ export default function ParticipantsPanel({ conferenceId, spaceRole, policy }: {
     {roster.isLoading && <div aria-busy="true" className="space-y-2">{[0, 1, 2].map(i => <div key={i} className="h-14 animate-pulse rounded-xl bg-muted" />)}</div>}
     {roster.isError && <RequestError error={roster.error} retry={() => void roster.refetch()} />}
     {roster.data?.length === 0 && <div className="flex flex-col items-center py-8 text-center"><span className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Users className="size-5" /></span><p className="mt-3 text-sm font-medium text-foreground">No one has joined</p><p className="text-sm text-muted-foreground">People appear here once they&apos;re in the call.</p></div>}
-    {people.map(participant => <ParticipantRow key={participant.id} participant={participant} actorRole={role} self={me.data?.id === participant.id} conferenceId={conferenceId} policy={policy} active={active} live={conference.data?.status === "LIVE"} audioLocked={me.data?.id === participant.id ? collaboration.data?.me?.audioLocked : undefined} videoLocked={me.data?.id === participant.id ? collaboration.data?.me?.videoLocked : undefined} screenShareLocked={me.data?.id === participant.id ? collaboration.data?.me?.screenShareLocked : undefined} isSharing={collaboration.data?.activeScreenShares.includes(participant.id) ?? false} isSpotlighted={collaboration.data?.spotlights.some(item => item.participantId === participant.id) ?? false} feedback={setFeedback} />)}
+    {people.map(participant => <ParticipantRow key={participant.id} participant={participant} roomConnection={roomPresence ? roomPresence.participants.get(participant.id) ?? "absent" : undefined} actorRole={role} self={me.data?.id === participant.id} conferenceId={conferenceId} policy={policy} active={active} live={conference.data?.status === "LIVE"} audioLocked={me.data?.id === participant.id ? collaboration.data?.me?.audioLocked : undefined} videoLocked={me.data?.id === participant.id ? collaboration.data?.me?.videoLocked : undefined} screenShareLocked={me.data?.id === participant.id ? collaboration.data?.me?.screenShareLocked : undefined} isSharing={collaboration.data?.activeScreenShares.includes(participant.id) ?? false} isSpotlighted={collaboration.data?.spotlights.some(item => item.participantId === participant.id) ?? false} feedback={setFeedback} />)}
   </section>;
 }
 
-function ParticipantRow({ participant: p, actorRole, self, conferenceId, policy, active, live, audioLocked: initialAudioLock, videoLocked: initialVideoLock, screenShareLocked: initialShareLock, isSharing, isSpotlighted, feedback }: {
+function ParticipantRow({ participant: p, actorRole, self, conferenceId, policy, active, live, audioLocked: initialAudioLock, videoLocked: initialVideoLock, screenShareLocked: initialShareLock, isSharing, isSpotlighted, feedback, roomConnection }: {
   participant: ParticipantResponse; actorRole?: Role; self: boolean; conferenceId: string; policy?: RolePolicy; active: boolean; live: boolean;
   audioLocked?: boolean; videoLocked?: boolean; screenShareLocked?: boolean; isSharing: boolean; isSpotlighted: boolean; feedback: (value: string) => void;
+  roomConnection?: "connected" | "connecting" | "absent";
 }) {
   const changeRole = useChangeRole(conferenceId), remove = useRemoveParticipant(conferenceId), ban = useBanParticipant(conferenceId), mute = useMuteParticipant(conferenceId), returnToWaiting = useReturnToWaiting(conferenceId);
   const lockAudio = useLockAudio(conferenceId), unlockAudio = useUnlockAudio(conferenceId);
@@ -89,6 +96,9 @@ function ParticipantRow({ participant: p, actorRole, self, conferenceId, policy,
         <div className="mt-1 flex flex-wrap gap-1.5 text-xs">
           <span className="rounded-md bg-primary/10 px-2 py-0.5 font-medium text-primary">{nice(p.role)}</span>
           {p.admissionState !== "ADMITTED" && <span className="rounded-md bg-muted px-2 py-0.5 text-muted-foreground">{nice(p.admissionState)}</span>}
+          {p.admissionState === "ADMITTED" && roomConnection && <span className="rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
+            {{ connected: "Connected here", connecting: "Connecting here", absent: "No media in this room" }[roomConnection]}
+          </span>}
           {isSpotlighted && <span className="rounded-md bg-amber-500/10 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-300">Spotlighted</span>}
           {isSharing && <span className="rounded-md bg-[var(--success)]/12 px-2 py-0.5 font-medium text-[var(--success)]">Sharing screen</span>}
         </div>

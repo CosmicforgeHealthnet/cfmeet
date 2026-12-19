@@ -51,6 +51,17 @@ impl Related<super::conference_participants::Entity> for Entity {
 impl ActiveModelBehavior for ActiveModel {}
 
 impl Model {
+    /// Only a provider-side interruption can be replaced automatically through admission.
+    /// An expired, explicitly closed or administratively ended session stays closed.
+    pub fn can_rejoin_after_transport_loss(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+        self.state == SessionState::Disconnected
+            && matches!(
+                self.end_reason.as_deref(),
+                Some("PROVIDER_LEFT" | "PROVIDER_ABSENT" | "PROVIDER_ROOM_FINISHED")
+            )
+            && self.expires_at.map(|e| e > now).unwrap_or(true)
+    }
+
     /// Usable for media right now: an active state AND not past its validity window.
     /// `expires_at` caps every session (session TTL, guest TTL, healthcare appointment
     /// window); an active-but-expired row is treated exactly like an ended session even
@@ -97,5 +108,27 @@ mod tests {
         assert!(!session(SessionState::Connected, Some(-1)).is_live_at(now));
         assert!(!session(SessionState::Pending, Some(-60)).is_live_at(now));
         assert!(!session(SessionState::Terminated, Some(60)).is_live_at(now));
+    }
+
+    #[test]
+    fn only_unexpired_provider_interruptions_offer_automatic_rejoin() {
+        let now = Utc::now();
+        let mut row = session(SessionState::Disconnected, Some(60));
+        for reason in ["PROVIDER_LEFT", "PROVIDER_ABSENT", "PROVIDER_ROOM_FINISHED"] {
+            row.end_reason = Some(reason.into());
+            assert!(row.can_rejoin_after_transport_loss(now));
+        }
+        row.end_reason = Some("LEFT".into());
+        assert!(!row.can_rejoin_after_transport_loss(now));
+        row.end_reason = Some("PROVIDER_LEFT".into());
+        assert!(!row.can_rejoin_after_transport_loss(now + Duration::seconds(61)));
+        for state in [
+            SessionState::Replaced,
+            SessionState::Terminated,
+            SessionState::Expired,
+        ] {
+            row.state = state;
+            assert!(!row.can_rejoin_after_transport_loss(now));
+        }
     }
 }

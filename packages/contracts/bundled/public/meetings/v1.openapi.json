@@ -3164,7 +3164,7 @@
             }
           },
           "404": {
-            "description": "PARTICIPANT_NOT_FOUND / FEATURE_DISABLED",
+            "description": "PARTICIPANT_NOT_FOUND / SESSION_NOT_FOUND / FEATURE_DISABLED",
             "content": {
               "application/json": {
                 "schema": {

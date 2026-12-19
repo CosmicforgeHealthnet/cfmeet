@@ -937,10 +937,9 @@ impl MediaControlService {
             .filter(participant_sessions::Column::ConferenceParticipantId.eq(me.id))
             .one(&self.core.db)
             .await?
-            .filter(|s| s.state.is_active())
             .ok_or_else(|| {
                 ApiError::domain(
-                    ErrorCode::ParticipantNotFound,
+                    ErrorCode::SessionNotFound,
                     "Session not found for this participant",
                 )
             })?;
@@ -948,6 +947,18 @@ impl MediaControlService {
         // appointment window) never yields a new credential, and a refreshed credential
         // never outlives the session: the participant must re-join (re-authorization).
         let now = chrono::Utc::now();
+        if !session.state.is_active() {
+            if session.can_rejoin_after_transport_loss(now) {
+                return Err(ApiError::domain(
+                    ErrorCode::ParticipantNotFound,
+                    "Media disconnected; join again to replace this session",
+                ));
+            }
+            return Err(ApiError::domain(
+                ErrorCode::SessionNotFound,
+                "Session not found for this participant",
+            ));
+        }
         if !session.is_live_at(now) {
             return Err(ApiError::domain(
                 ErrorCode::ParticipantStateConflict,

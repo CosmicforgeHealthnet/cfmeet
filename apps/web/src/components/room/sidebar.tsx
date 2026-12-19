@@ -25,10 +25,12 @@ interface SidebarProps {
  initialPanel?: SidebarPanel;
   conferenceId: string;
   participantId: string;
+  roomPresence: ReadonlyMap<string, "connected" | "connecting">;
+  connectedPeople: number;
   onClose: () => void;
 }
 
-export default function Sidebar({ conferenceId, participantId, onClose, initialPanel = "people" }: SidebarProps) {
+export default function Sidebar({ conferenceId, participantId, onClose, initialPanel = "people", roomPresence, connectedPeople }: SidebarProps) {
   const id = conferenceId;
   const [activePanel, setActivePanel] = useState<SidebarPanel>(initialPanel);
   const me = useCurrentParticipant(id);
@@ -140,7 +142,7 @@ export default function Sidebar({ conferenceId, participantId, onClose, initialP
       {canAdmit && waitingPeople.length > 0 && <WaitingQueue id={id} people={waitingPeople} live={conference.data?.status === "LIVE"} canAdmit={canAdmit} canDeny={meetingAllows(effectiveRole, "participant.deny", space.data?.rolePolicy)} />}
       {canAdmit && waiting.isError && <RequestError error={waiting.error} retry={() => void waiting.refetch()} />}
 
-      <ParticipantsPanel conferenceId={id} spaceRole={space.data?.viewerRole} policy={space.data?.rolePolicy} />
+      <ParticipantsPanel conferenceId={id} spaceRole={space.data?.viewerRole} policy={space.data?.rolePolicy} roomPresence={{ participants: roomPresence, connectedPeople }} />
     </div>}
 
     {activePanel === "recordings" && canSeeRecordings && <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-5 pb-5"><ConferenceRecordingsPanel

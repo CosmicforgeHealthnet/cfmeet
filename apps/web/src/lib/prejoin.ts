@@ -135,6 +135,12 @@ export function errorCode(error: unknown): string | undefined {
   return (error as { response?: { data?: { error?: { code?: string } } } })?.response?.data?.error?.code;
 }
 
+/** Older Meeting Service releases use this response for a provider-closed session. */
+export function canReplaceMediaSession(error: unknown): boolean {
+  const status = (error as { response?: { status?: number } })?.response?.status;
+  return status === 404 && errorCode(error) === "PARTICIPANT_NOT_FOUND";
+}
+
 /** User-facing text for admission errors; the backend message is kept for anything else. */
 export function joinErrorMessage(error: unknown): string {
   const code = errorCode(error);

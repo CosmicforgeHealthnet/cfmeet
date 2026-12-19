@@ -34,6 +34,7 @@ interface Props {
   moreControls?: ReactNode;
   /** The viewer may end the meeting for everyone (host / co-host). */
   canEnd?: boolean;
+  connectedPeople: number;
   /** Left side of the bar (clock, meeting code) on wide screens. */
   info?: ReactNode;
 }
@@ -43,7 +44,7 @@ interface Props {
  * people and chat on the right; a red Leave pill. Hosts leaving get "End for everyone",
  * and a host who is alone is asked whether to end the meeting so it never stays open empty.
  */
-export default function FooterControls({ onOpenPanel, sidebarPanel, isSidebarOpen, conferenceId, permissions, onLeave, moreControls, canEnd = false, info }: Props) {
+export default function FooterControls({ onOpenPanel, sidebarPanel, isSidebarOpen, conferenceId, permissions, onLeave, moreControls, canEnd = false, info, connectedPeople }: Props) {
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
   const participants = useParticipants();
   const room = useRoomContext();
@@ -98,8 +99,8 @@ export default function FooterControls({ onOpenPanel, sidebarPanel, isSidebarOpe
   const panelButton = (panel: SidebarPanel, label: string, Icon: typeof Users, count?: number) => (
     <button
       type="button"
-      aria-label={label}
-      title={label}
+      aria-label={count === undefined ? label : `${label}, ${count} connected in this room`}
+      title={count === undefined ? label : `${count} connected in this room`}
       aria-pressed={isSidebarOpen && sidebarPanel === panel}
       onClick={() => onOpenPanel(panel)}
       className="room-control-button relative"
@@ -135,7 +136,7 @@ export default function FooterControls({ onOpenPanel, sidebarPanel, isSidebarOpe
         </div>
 
         <div className="room-bar-side flex justify-end max-sm:hidden">
-          {panelButton("people", "People", Users, participants.length)}
+          {panelButton("people", "People", Users, connectedPeople)}
           {panelButton("chat", "Chat", MessageCircle)}
         </div>
       </div>
