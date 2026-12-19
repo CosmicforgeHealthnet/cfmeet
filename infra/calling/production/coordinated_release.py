@@ -1096,10 +1096,10 @@ def migrate(name, image_id):
         emit('grants', {'service': name, 'runtime': 'least-privilege (db-roles.sql)'})
 
 
-def meeting_psql(sql, url=None):
+def meeting_psql(sql, url=None, *, env_name='meeting-psql.env'):
     """psql inside the Meeting Service network namespace; the URL never leaves a 0600 file."""
     url = url or p.env_of(p.inspect(MEETING))['DATABASE_URL']
-    path = release.env_file(WORK / 'run' / 'meeting-psql.env', {'DATABASE_URL': url})
+    path = release.env_file(WORK / 'run' / env_name, {'DATABASE_URL': url})
     try:
         return p.run('docker', 'run', '--rm', '-i', '--network', 'container:' + MEETING, '--env-file', str(path),
                      PG_CLIENT, 'sh', '-c', 'exec psql "$DATABASE_URL" -XAtq -v ON_ERROR_STOP=1', input=sql)

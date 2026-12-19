@@ -63,6 +63,30 @@ class Redaction(unittest.TestCase):
                 'address':'203.0.113.7','port':50123}
         self.assertEqual(d.timeline_fields(fields),{'reason':'JOIN_TIMEOUT','connectionType':'tcp','reconnect':False,'durationMs':15012})
 
+    def test_scoped_conference_logs_emit_only_fixed_labels_and_transport_fields(self):
+        room = '9f1b2c3d-1111-4222-8333-444455556666'
+        log = ('2026-12-19T13:00:00Z INFO participant closing token=' + SECRET_JWT
+               + ' {"room":"' + room + '","reason":"JOIN_TIMEOUT","remote":"203.0.113.7"}')
+        result = d.conference_log_events([log.replace(room, 'different-room'), log], (room,))
+        self.assertEqual(result, [{'at': '2026-12-19T13:00:00Z', 'kind': 'PARTICIPANT_CLOSING',
+                                   'connection': {'reason': 'JOIN_TIMEOUT'}}])
+        self.assertClean(str(result))
+
+    def test_only_exact_conference_credential_posts_are_counted(self):
+        room = '9f1b2c3d-1111-4222-8333-444455556666'
+        request = '203.0.113.7 - "POST /api/v2/conferences/' + room + '/media-credential'
+        lines = [request + '?token=' + SECRET_JWT + ' HTTP/1.1" 404 99',
+                 request + ' HTTP/2.0" 200 138',
+                 request.replace(room, 'different-room') + ' HTTP/2.0" 401 1',
+                 request + '/other HTTP/2.0" 403 1']
+        self.assertEqual(d.credential_requests(lines, room), {'404': 1, '200': 1})
+
+    def test_conference_sql_only_accepts_a_uuid(self):
+        sql = d.conference_snapshot_sql('9f1b2c3d-1111-4222-8333-444455556666')
+        self.assertIn('BEGIN READ ONLY', sql)
+        with self.assertRaises(ValueError):
+            d.conference_snapshot_sql("'; SELECT 1;--")
+
 
 if __name__=='__main__':
     unittest.main()

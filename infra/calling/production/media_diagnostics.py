@@ -16,6 +16,7 @@ import socket
 import ssl
 import subprocess
 import time
+import uuid
 from pathlib import Path
 
 # Failed and control windows (UTC), taken from the public GitHub job logs.
@@ -653,8 +654,108 @@ def livekit_timelines():
                                  'participants': len(people), 'events': events[:160]})
 
 
-def run():
+def conference_snapshot_sql(conference_id):
+    conference_id = str(uuid.UUID(conference_id))
+    return f"""
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '10s';
+WITH target AS (SELECT * FROM conference_sessions WHERE id = '{conference_id}'),
+sessions AS (
+    SELECT id, state, established_at, connected_at, disconnected_at, expires_at, end_reason,
+           media_identity, dense_rank() OVER (ORDER BY conference_participant_id) AS participant
+      FROM participant_sessions WHERE conference_id = '{conference_id}'
+     ORDER BY established_at DESC LIMIT 100
+),
+callbacks AS (
+    SELECT event_type, outcome, received_at FROM rtc_webhook_events
+     WHERE conference_id = '{conference_id}' ORDER BY received_at DESC LIMIT 100
+),
+events AS (
+    SELECT event_type, conference_seq, created_at FROM outbox_events WHERE conference_id = '{conference_id}'
+     AND (event_type LIKE 'participant.%' OR event_type LIKE 'rtc.%' OR event_type LIKE 'conference.%')
+     ORDER BY created_at DESC LIMIT 100
+)
+SELECT json_build_object(
+    'conference', (SELECT json_build_object('status', status, 'createdAt', created_at, 'startedAt', started_at,
+                    'endedAt', ended_at, 'roomReadyAt', rtc_room_ready_at) FROM target),
+    'sessions', (SELECT coalesce(json_agg(to_jsonb(s) - 'id' - 'media_identity'), '[]') FROM sessions s),
+    'callbacks', (SELECT coalesce(json_agg(callbacks), '[]') FROM callbacks),
+    'events', (SELECT coalesce(json_agg(events), '[]') FROM events),
+    'roomSelectors', (SELECT ARRAY[rtc_room_name, backstage_room_name] FROM target),
+    'identitySelectors', (SELECT coalesce(json_agg(media_identity), '[]') FROM sessions)
+);
+ROLLBACK;
+"""
+
+
+_CONNECTION_MESSAGES = {
+    'participant active': 'PARTICIPANT_ACTIVE',
+    'participant closing': 'PARTICIPANT_CLOSING',
+    'participant disconnected': 'PARTICIPANT_DISCONNECTED',
+    'ice connection state change': 'ICE_STATE_CHANGE',
+    'ice candidate': 'ICE_CANDIDATE',
+    'candidate pair': 'ICE_CANDIDATE_PAIR',
+    'peer connection': 'PEER_CONNECTION',
+    'connection failed': 'CONNECTION_FAILED',
+    'failed to connect': 'CONNECTION_FAILED',
+    'participant_joined': 'PARTICIPANT_JOINED',
+    'participant_left': 'PARTICIPANT_LEFT',
+    'webhook': 'WEBHOOK',
+}
+
+
+def conference_log_events(lines, selectors):
+    events = []
+    for line in lines:
+        if not any(selector in line for selector in selectors):
+            continue
+        when, _ = stamp(line)
+        message = template(line).lower()
+        kind = next((label for phrase, label in _CONNECTION_MESSAGES.items() if phrase in message), 'OTHER')
+        events.append({'at': when.isoformat() + 'Z' if when else None,
+                       'kind': kind, 'connection': safe_fields(line)})
+    return events[-100:]
+
+
+def credential_requests(lines, conference_id):
+    path = re.escape('/api/v2/conferences/' + conference_id + '/media-credential')
+    pattern = re.compile(r'"POST ' + path + r'(?:\?[^\s"]*)? HTTP/[\d.]+" (\d{3})\b')
+    return collections.Counter(match[1] for line in lines if (match := pattern.search(line)))
+
+
+def conference_evidence(conference_id):
+    # Keep database connection details and raw log lines on the VPS.
+    import coordinated_release as release
+    conference_id = str(uuid.UUID(conference_id))
+    (release.WORK / 'run').mkdir(parents=True, exist_ok=True, mode=0o700)
+    snapshot = json.loads(release.meeting_psql(conference_snapshot_sql(conference_id),
+                                             env_name=f'media-diagnose-{uuid.uuid4().hex}.env'))
+    selectors = [conference_id, *(snapshot.pop('roomSelectors') or []), *snapshot.pop('identitySelectors')]
+    selectors = tuple(value for value in selectors if value)
+    emit('conferenceSnapshot', snapshot)
+    conference = snapshot['conference']
+    if conference:
+        earliest = datetime.datetime.fromisoformat(conference['createdAt']) - datetime.timedelta(minutes=5)
+        recent = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)
+        since = max(earliest, recent).isoformat()
+        for label, container in (('livekit', 'lk-server'), ('meeting', 'cfmeet-production-backend'),
+                                 ('gateway', 'cfmeet-api-gateway')):
+            logs = sh('docker', 'logs', '--timestamps', '--since', since, '--tail', '25000', container, timeout=40)
+            emit('conferenceContainerLog', {'source': label, 'available': logs is not None,
+                                            'events': conference_log_events((logs or '').splitlines(), selectors)})
+    for path in (Path('/var/log/nginx/access.log'), Path('/var/log/nginx/access.log.1')):
+        try:
+            with path.open(errors='replace') as lines:
+                emit('conferenceCredentialRequests', {'source': path.name,
+                     'statuses': credential_requests(lines, conference_id)})
+        except OSError:
+            emit('conferenceCredentialRequests', {'source': path.name, 'available': False})
+
+
+def run(conference_id=None):
     public_ip = socket.gethostbyname('api.cfmeet.com')
+    if conference_id:
+        conference_evidence(conference_id)
     for step in (connect_path, livekit_timelines, lambda: media_path_facts(public_ip), host_resources, kernel_events, sysstat_history, container_resources,
                  network_state, lambda: livekit_config(public_ip), active_media, lambda: probe_latency(public_ip), window_logs, client_logs):
         try:

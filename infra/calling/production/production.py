@@ -820,7 +820,9 @@ def verify(run_id):
 if __name__ == '__main__':
     os.umask(0o077)
     try:
-        operation, sha, run_id = sys.argv[1:]
+        operation, sha, run_id, *operation_args = sys.argv[1:]
+        if operation_args and (operation != 'media-diagnose' or len(operation_args) != 1):
+            raise ValueError('Unexpected production operation argument')
         if operation.startswith('scan-gateway-'):
             import scan_gateway
             scan_gateway.run(operation, sha, run_id)
@@ -846,7 +848,7 @@ if __name__ == '__main__':
             livekit_webhook.run(operation, sha, run_id)
         elif operation == 'media-diagnose':
             import media_diagnostics
-            media_diagnostics.run()
+            media_diagnostics.run(*operation_args)
         elif operation == 'compatibility':
             import api_acceptance
             print(json.dumps({'backend_compatibility':api_acceptance.compatibility()}))
