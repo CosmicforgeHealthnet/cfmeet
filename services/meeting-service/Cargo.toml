@@ -31,7 +31,7 @@ bcrypt = "0.15"
 validator = { version = "0.20", features = ["derive"] }
 regex = "1.10"
 # Email (for verification)
-lettre = { version = "0.11", features = ["tokio1", "tokio1-native-tls", "smtp-transport", "builder"] }
+lettre = { version = "0.11.26", features = ["tokio1", "tokio1-native-tls", "smtp-transport", "builder"] }
 # Utilities
 anyhow = "1.0"
 thiserror = "1.0"
