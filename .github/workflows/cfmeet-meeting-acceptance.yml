@@ -18,6 +18,10 @@ on:
         type: choice
         options: [vps, external]
         default: vps
+      capture_media_packets:
+        description: Count packet headers between the external runner and the existing LiveKit server
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -75,6 +79,7 @@ jobs:
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
+          CAPTURE_MEDIA_PACKETS: ${{ inputs.capture_media_packets }}
         run: |
           set -euo pipefail
           umask 077
@@ -88,12 +93,27 @@ jobs:
           tar -C infra/calling/production -cf - . | ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "tar -C '$remote' -xf -"
           python3 -m pip install --disable-pip-version-check livekit==1.1.20 livekit-protocol==2.1.0 websockets==15.0.1
           ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "cd '$remote' && python3 meeting_acceptance.py '$GITHUB_RUN_ID' external-context" > "$work/context.private.json"
+          if [[ "$CAPTURE_MEDIA_PACKETS" == true ]]; then
+            ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "cd '$remote' && python3 meeting_ice_packets.py" > "$work/packets.log" &
+            packet_pid=$!
+            for attempt in {1..10}; do
+              grep -q '^MEDIA_PACKET_COUNTERS_READY$' "$work/packets.log" && break
+              kill -0 "$packet_pid" 2>/dev/null || break
+              sleep 1
+            done
+          fi
           CFMEET_MEETING_RESULT="$work" python3 infra/calling/production/meeting_acceptance_client.py > "$work/execution.private.log" 2>&1 || true
+          if [[ "${packet_pid:-}" ]]; then
+            wait "$packet_pid" || true
+            cat "$work/packets.log" | tee meeting-ice-packets.log
+          fi
           python3 infra/calling/production/meeting_acceptance.py "$GITHUB_RUN_ID" external-report "$work/report.json" | tee meeting-acceptance.log
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: meeting-acceptance-${{ github.run_id }}
-          path: meeting-acceptance.log
+          path: |
+            meeting-acceptance.log
+            meeting-ice-packets.log
           if-no-files-found: ignore

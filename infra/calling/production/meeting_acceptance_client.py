@@ -185,12 +185,15 @@ class Journey:
         self.check('identity: no account data in RTC metadata', '@' not in host_meta and len(host_meta) < 80)
         self.details.update(participantIds={'host': self.me['pid'], 'guestA': self.a['pid'], 'guestB': self.b['pid']})
 
-    async def connect(self, joined, label):
+    async def connect(self, joined, label, relay_only=False):
         from livekit import rtc
         room = rtc.Room()
         self.rooms.append(room)
+        options = rtc.RoomOptions(auto_subscribe=True)
+        if relay_only:
+            options.rtc_config = rtc.RtcConfiguration(ice_transport_type=rtc.IceTransportType.TRANSPORT_RELAY)
         try:
-            await asyncio.wait_for(room.connect(joined['url'], joined['credential'], rtc.RoomOptions(auto_subscribe=True)), 25)
+            await asyncio.wait_for(room.connect(joined['url'], joined['credential'], options), 25)
         except Exception as error:
             raise Failed('connect %s: %s' % (label, type(error).__name__)) from error
         return room
@@ -519,6 +522,15 @@ async def main():
                     journey.details['signaling'] = await asyncio.wait_for(signaling_evidence(diagnostic), 12)
                 except Exception as diagnostic_error:
                     journey.details['signaling'] = {'errorClass': type(diagnostic_error).__name__}
+                try:
+                    diagnostic = journey.join('Acceptance relay probe')
+                    room = await journey.connect(diagnostic, 'TURN relay probe', relay_only=True)
+                    journey.details['relayOnly'] = {'connected': True}
+                    journey.details['relayOnly']['ice'] = ice_summary(
+                        await asyncio.wait_for(room.get_rtc_stats(), 5))
+                except Exception as diagnostic_error:
+                    journey.details.setdefault('relayOnly', {})['errorClass'] = (
+                        str(diagnostic_error) if isinstance(diagnostic_error, Failed) else type(diagnostic_error).__name__)
             journey.step('qna', journey.qna)
     finally:
         await journey.close_rooms()
