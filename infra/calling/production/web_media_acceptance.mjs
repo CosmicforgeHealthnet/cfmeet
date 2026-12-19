@@ -19,9 +19,13 @@ const pathways = [
   ["contact-call-launch", /^\/api\/v2\/communications\/contacts\/[^/]+\/calls$/],
   ["hub-call-history", /^\/api\/v2\/communications\/calls\/history$/],
   ["contacts", /\/api\/v2\/communications/],
-  ["calling-identity", /\/v1\/calling\/(?:identity|me)$/],
+  ["calling-identity", /^\/api\/calling\/identity$/],
   ["calling-endpoints", /\/v1\/calling\/endpoints$/],
   ["signaling-credentials", /\/v1\/calling\/signaling-credentials$/],
+  ["incoming-offers", /\/v1\/calling\/invitations$/],
+  ["offer-acknowledgment", /\/v1\/calling\/invitations\/[^/]+\/acknowledge$/],
+  ["offer-accept", /\/v1\/calling\/invitations\/[^/]+\/accept$/],
+  ["calling-media-credentials", /\/v1\/(?:calling\/sessions|calls\/[^/]+\/sessions)\/[^/]+\/media-credentials$/],
   ["calling", /\/api\/calling|\/v1\/calling/],
 ];
 
@@ -44,12 +48,29 @@ async function openProfile(fixture, label) {
     });
   });
   const page = await context.newPage();
+  page.on("websocket", (socket) => {
+    const url = new URL(socket.url());
+    if (url.hostname !== "api.cfmeet.com" || !url.pathname.includes("signaling")) return;
+    const signaling = ((evidence.signaling ??= {})[label] ??= {});
+    signaling.sockets = (signaling.sockets ?? 0) + 1;
+    socket.on("socketerror", () => { signaling.socketErrors = (signaling.socketErrors ?? 0) + 1; });
+  });
   page.on("response", (response) => {
     const type = category(response.url());
-    if (!type || (type !== "session" && response.status() < 400)) return;
+    if (!type || (response.status() < 400 && ![
+      "session", "calling-identity", "calling-endpoints", "signaling-credentials",
+      "incoming-offers", "offer-acknowledgment", "offer-accept", "calling-media-credentials",
+    ].includes(type))) return;
     const key = `${label}:${type}:${response.request().method()}:${response.status()}`;
     const responses = (evidence.responses ??= {});
     responses[key] = (responses[key] ?? 0) + 1;
+    if (type === "incoming-offers" && response.ok()) {
+      void response.json().then(({ data }) => {
+        if (!Array.isArray(data)) return;
+        const total = (evidence.maximumRecoveredOffers ??= {});
+        total[label] = Math.max(total[label] ?? 0, data.length);
+      }).catch(() => undefined);
+    }
   });
   page.on("console", (message) => {
     if (message.type() !== "error") return;
@@ -169,9 +190,13 @@ try {
       try {
         const accepted = await check(`${kind} call rang and was accepted in the browser`, async () => {
           phase = "open Contacts and Calls dashboards";
+          const ready = b.waitForResponse((response) =>
+            category(response.url()) === "incoming-offers" && response.ok(),
+          );
           await Promise.all([
             a.goto(`${web}/dashboard/contacts`, { waitUntil: "domcontentloaded" }),
             b.goto(`${web}/calling`, { waitUntil: "domcontentloaded" }),
+            ready,
           ]);
           phase = `${kind} callee Calls workspace`;
           await b.getByRole("heading", { name: "Calls", exact: true }).waitFor();
@@ -187,16 +212,27 @@ try {
             a.getByRole("link", { name: `${video ? "Video call" : "Call"} ${label}`, exact: true }).click(),
           ]);
           phase = `${kind} contact call launch response`;
+          const body = await response.json().catch(() => null);
+          const state = body?.state;
           const attempt = { status: response.status() };
+          if (["DIALING", "RINGING", "CONNECTED", "BUSY", "NO_ANSWER", "FAILED", "ENDED"].includes(state)) {
+            attempt.state = state;
+          }
           (evidence.callLaunch ??= {})[kind] = attempt;
           if (!response.ok()) {
-            const body = await response.json().catch(() => null);
             const code = body?.error?.code;
             if (typeof code === "string" && /^[A-Z][A-Z_0-9]{0,63}$/.test(code)) attempt.error = code;
           }
           assert.ok(response.ok(), "contact call launch failed");
+          phase = `${kind} incoming call dialog`;
+          const accept = b.getByRole("alertdialog").getByRole("button", { name: "Accept", exact: true });
+          await accept.waitFor();
           phase = `${kind} incoming call accept`;
-          await button(b, "Accept").click();
+          const acknowledge = b.waitForResponse((response) =>
+            category(response.url()) === "offer-accept" && response.request().method() === "POST",
+          );
+          const [answered] = await Promise.all([acknowledge, accept.press("Enter")]);
+          assert.ok(answered.ok(), "incoming call was not accepted");
         });
         if (accepted) await check(`${kind} call bidirectional browser ${video ? "audio and decoded video" : "audio"}`, async () => {
           phase = `${kind} call receiving tracks`;
