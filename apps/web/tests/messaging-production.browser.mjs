@@ -39,6 +39,9 @@ const enumValue = (value) => typeof value === "string" && /^[A-Z][A-Z_0-9]{0,63}
 
 async function watchPage(ctx, name) {
   const page = await ctx.newPage();
+  await page.addLocatorHandler(page.getByTestId("push-reminder"), async (reminder) => {
+    await reminder.getByRole("button", { name: "Not now", exact: true }).click();
+  });
   const errors = [];
   page.on("pageerror", () => { errors.push("browser-error"); });
   page.on("response", (response) => {
@@ -99,7 +102,7 @@ async function noManualActivation(page) {
 }
 
 async function startChat(page, contactLabel) {
-  await page.click("[data-testid=new-conversation]");
+  await page.getByTestId("new-conversation").click();
   const box = page.locator(`[data-testid=colleague][data-name="${contactLabel}"]`);
   await box.waitFor({ timeout: T, state: "attached" });
   await box.click();
