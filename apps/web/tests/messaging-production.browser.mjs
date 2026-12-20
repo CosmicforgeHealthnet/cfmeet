@@ -49,7 +49,8 @@ async function watchPage(ctx, name) {
     const record = {
       browser: name,
       method: "POST",
-      route: isCommit(response) ? "conversations/{id}/mls/commits" : "other-messaging-relay",
+      route: isCommit(response) ? "conversations/{id}/mls/commits" :
+        isRelay(response.url(), /\/v1\/conversations$/) ? "conversations" : "other-messaging-relay",
       status: 409,
       code: null,
       reason: null,
@@ -269,8 +270,15 @@ test("production: managed messaging and private-chat device recovery after login
   await broadcast.getByText("Sent to 1 person.", { exact: true }).waitFor({ timeout: T });
   await broadcast.getByRole("button", { name: "Done", exact: true }).click();
   const privateChat = (page) => page.locator("[data-testid=conversation-item][data-profile=PRIVATE_E2EE]").first();
-  await privateChat(c1.page).click({ timeout: T });
-  await shown(c1.page, privateText);
+  await Promise.all([privateChat(a1.page).click({ timeout: T }), privateChat(c1.page).click({ timeout: T })]);
+  // The recipient is a new device. History from before it enters the MLS tree
+  // is outside this check. Exchange fresh messages after it enrolls.
+  const enrolled = `journey ${RUN} enrolled private recipient`;
+  await send(c1.page, enrolled);
+  await shown(a1.page, enrolled, 2 * T);
+  const privateReply = `journey ${RUN} private reply`;
+  await send(a1.page, privateReply);
+  await shown(c1.page, privateReply);
   pass("private_conversation_established_in_both_browsers");
 
   // C is offline when A's first browser logs out and revokes its device. A third

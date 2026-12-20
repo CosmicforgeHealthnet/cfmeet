@@ -127,6 +127,7 @@ function engineWith({ routes = {}, names = {}, history = [] } = {}) {
     async call(method, args) {
       crypto.push({ method, args });
       switch (method) {
+        case "open": return { status: "EMPTY" };
         case "hasGroup": return true;
         case "members": return ["dev-me", "dev-ainz"];
         case "inspectKeyPackage": return { deviceId: "dev-ainz", signatureKey: new Uint8Array([1]) };
@@ -151,7 +152,7 @@ function engineWith({ routes = {}, names = {}, history = [] } = {}) {
     "./errors": errors,
     "@/lib/auth/account-device": { accountDevice: {} },
     "@/lib/auth/session": { accountSession: {} },
-    "./crypto-client": { CryptoClient: class {}, CryptoWorkerError: class extends Error {} },
+    "./crypto-client": { CryptoClient: class { constructor() { return fakeCrypto; } }, CryptoWorkerError: class extends Error {} },
     "./managed-store": { ManagedConversationState: class {}, emptyRefresh: () => ({}), behindHead: () => [] },
     "./outbox": { MessageOutbox: class {}, browserOutboxStorage: () => ({}), flushOutbox: async () => 0 },
     "./routes": { reactionSegment: (r) => r },
@@ -203,6 +204,40 @@ test("creating a private group carries its name inside the encrypted group, neve
   assert.ok(sent.body.ciphertext && !("text" in sent.body));
   // The creator sees the name in the list (and so the header / chat info).
   assert.equal(engine.getSnapshot().conversations[0].title, "Weekend trip");
+});
+
+test("the first private chat waits for device enrollment on a managed-only sign-in", async () => {
+  const conversation = groupConv([ME]);
+  const { engine, calls, crypto } = engineWith({ routes: {
+    "POST v1/conversations": conversation,
+    "GET v1/conversations?": { conversations: [conversation], nextCursor: null },
+    [`GET v1/conversations/${CONV}/members`]: { members: conversation.members },
+  } });
+  engine.crypto = null;
+  engine.set({ deviceId: null });
+  const began = Promise.withResolvers();
+  const enrolled = Promise.withResolvers();
+  engine.autoEnroll = async () => {
+    began.resolve();
+    await enrolled.promise;
+    engine.set({ phase: "ready", deviceId: "dev-me" });
+  };
+  const creation = engine.createConversation([], "PRIVATE_E2EE");
+  await began.promise;
+  assert.ok(!calls.some((request) => request.method === "POST"));
+  enrolled.resolve();
+  assert.equal(await creation, CONV);
+  assert.equal(crypto.filter((entry) => entry.method === "open").length, 1);
+  assert.equal(calls.find((request) => request.method === "POST").body.securityProfile, "PRIVATE_E2EE");
+});
+
+test("a private chat is refused locally when enrollment does not yield an active device", async () => {
+  const { engine, calls } = engineWith();
+  engine.crypto = null;
+  engine.set({ deviceId: null });
+  engine.autoEnroll = async () => {};
+  await assert.rejects(engine.createConversation([], "PRIVATE_E2EE"), { code: "DEVICE_REQUIRED" });
+  assert.ok(!calls.some((request) => request.method === "POST"));
 });
 
 test("every member device shows the private group's name read from the encrypted history", async () => {
