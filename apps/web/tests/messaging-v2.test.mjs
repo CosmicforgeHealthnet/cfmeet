@@ -210,6 +210,8 @@ test("revoke-all pauses reconnects, preserves client keys, and resumes only on r
     setInterval, clearInterval, setTimeout, navigator: { onLine: true },
     window: { addEventListener() {}, removeEventListener() {} }, crypto: globalThis.crypto });
   const engine = new engineModule.MessagingEngine();
+  // This scenario begins with a browser that already uses a private conversation.
+  engine.hasPrivateChats = () => true;
   try {
     await engine.start(() => fakeCrypto);
     assert.equal(engine.getSnapshot().phase, "ready");

@@ -425,7 +425,7 @@ export class MessagingEngine {
   private syncing = new Map<string, Promise<void>>();
   private resync = new Set<string>();
   private timers: ReturnType<typeof setInterval>[] = [];
-  private privateStarting = false;
+  private privateStarting: Promise<void> | null = null;
   private reconnectDelay = 1000;
   private stopped = false;
   /** Bumped by every start(); an older start() that resumes after a stop() must not keep going. */
@@ -541,77 +541,87 @@ export class MessagingEngine {
       this.outbox.subscribe(() => {
         for (const id of this.loadedManaged) this.renderManaged(id);
       });
-      // New chats are server-stored (MANAGED): signing in is all a user needs, on every
-      // device at once. The encryption device (worker, keys, one-tab lock, unlock and
-      // device approval) starts only for an account that still has a PRIVATE_E2EE chat.
+      // Managed-only sign-ins don't need a private device. Existing private chats
+      // and the first explicit private conversation use the same enrollment path.
       await this.refreshConversations();
       if (stale()) return;
-      if (!this.hasPrivateChats()) {
-        this.set({ phase: "ready", deviceId: null, detail: null });
-        this.connect();
-        void this.flush();
-        this.timers.push(setInterval(() => void this.poll(), POLL_MS));
-        return;
-      }
-      const crypto = cryptoFactory ? cryptoFactory() : new CryptoClient();
-      this.crypto = crypto;
-      const openArgs = {
-        account: identity.principalId,
-        scope: { tenantId: identity.tenantId, applicationId: identity.applicationId, environmentId: identity.environmentId },
-      };
-      let opened = await this.crypto.call<{ status: string; deviceId?: string }>("open", openArgs);
-      // The previous page instance in THIS tab (navigating back, or React's dev double-mount)
-      // releases the lock only when its worker has fully shut down: wait briefly before
-      // concluding that another tab really holds it.
-      for (let attempt = 0; opened.status === "LOCKED" && attempt < 6 && !stale(); attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
-        opened = await this.crypto.call<{ status: string; deviceId?: string }>("open", openArgs);
-      }
-      if (stale()) {
-        // This start was overtaken by stop() / a newer start(): always release its own worker (and lock).
-        if (this.crypto === crypto) this.crypto = null;
-        crypto.terminate();
-        return;
-      }
-      if (opened.status === "LOCKED") {
-        this.set({ phase: "locked", detail: "Messaging is open in another tab of this browser." });
-        return;
-      }
-      if (opened.status === "READY" && opened.deviceId) {
-        const active = await this.deviceIsActive(opened.deviceId);
-        if (!active) {
-          await this.crypto.call("wipe", { account: identity.principalId });
-          this.set({ phase: "revoked", detail: "This browser's messaging device was removed. Its local keys and history were erased." });
-          await this.reopenCrypto();
-          await this.refreshConversations();
-          this.connect();
-          this.timers.push(setInterval(() => void this.poll(), POLL_MS));
-          // A fresh device is set up on its own (earlier history stays with other devices).
-          void this.autoEnroll();
-          return;
-        }
-        this.set({ phase: "ready", deviceId: opened.deviceId });
-        await this.ensureKeyPackageStock(true).catch(() => {});
-        this.connect();
-      } else {
-        this.set({ phase: "needs-device" });
-      }
-      await this.refreshConversations();
-      // Without an E2EE device, MANAGED conversations still get live updates (session device).
-      if (this.snapshot.phase !== "ready") this.connect();
+      if (this.hasPrivateChats()) await this.startPrivateDevice(cryptoFactory);
+      else this.set({ phase: "ready", deviceId: null, detail: null });
+      if (stale()) return;
+      if (!this.transport) this.connect();
       await this.checkWelcomes();
+      if (stale()) return;
       void this.flush();
       this.timers.push(setInterval(() => void this.poll(), POLL_MS));
-      // No manual step: this browser's encryption device is set up on its own (account
-      // device trusted by the sign-in, MLS enrollment, KeyPackages, realtime).
-      if (this.snapshot.phase === "needs-device") void this.autoEnroll();
     } catch (e) {
-      this.fail(e);
+      if (!stale()) this.fail(e);
     }
+  }
+
+  private startPrivateDevice(cryptoFactory?: () => CryptoClient): Promise<void> {
+    if (this.privateStarting) return this.privateStarting;
+    const generation = this.generation;
+    const stale = () => this.stopped || generation !== this.generation;
+    const run = this.openPrivateDevice(stale, cryptoFactory).catch((e) => {
+      if (!stale()) this.fail(e);
+    }).finally(() => {
+      if (this.privateStarting === run) this.privateStarting = null;
+    });
+    this.privateStarting = run;
+    return run;
+  }
+
+  private async openPrivateDevice(stale: () => boolean, cryptoFactory?: () => CryptoClient): Promise<void> {
+    const identity = this.snapshot.identity;
+    if (!identity || stale()) return;
+    if (this.crypto) {
+      if (this.snapshot.phase === "registering" || (this.snapshot.phase === "needs-device" && Date.now() >= this.nextEnrollAt)) {
+        await this.autoEnroll();
+      }
+      return;
+    }
+
+    const crypto = cryptoFactory ? cryptoFactory() : new CryptoClient();
+    this.crypto = crypto;
+    const openArgs = {
+      account: identity.principalId,
+      scope: { tenantId: identity.tenantId, applicationId: identity.applicationId, environmentId: identity.environmentId },
+    };
+    let opened = await crypto.call<{ status: string; deviceId?: string }>("open", openArgs);
+    // Let the previous page instance release the worker lock before reporting another tab.
+    for (let attempt = 0; opened.status === "LOCKED" && attempt < 6 && !stale(); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+      if (stale()) break;
+      opened = await crypto.call<{ status: string; deviceId?: string }>("open", openArgs);
+    }
+    if (stale()) return;
+    if (opened.status === "LOCKED") {
+      this.set({ phase: "locked", detail: "Messaging is open in another tab of this browser." });
+      return;
+    }
+    if (opened.status === "READY" && opened.deviceId) {
+      const active = await this.deviceIsActive(opened.deviceId);
+      if (stale()) return;
+      if (active) {
+        this.set({ phase: "ready", deviceId: opened.deviceId, detail: null });
+        await this.ensureKeyPackageStock(true).catch(() => {});
+        if (!stale()) this.connect();
+        return;
+      }
+      await crypto.call("wipe", { account: identity.principalId });
+      if (stale()) return;
+      await this.reopenCrypto();
+    }
+    if (stale()) return;
+    this.set({ phase: "needs-device", deviceId: null });
+    if (!this.transport) this.connect();
+    await this.autoEnroll();
   }
 
   stop(): void {
     this.stopped = true;
+    this.privateStarting = null;
+    this.enrolling = null;
     if (MessagingEngine.active === this) MessagingEngine.active = null;
     if (typeof window !== "undefined") {
       window.removeEventListener("offline", this.onOffline);
@@ -663,13 +673,8 @@ export class MessagingEngine {
       if (!fresh) await this.refreshConversations();
       // A PRIVATE_E2EE chat appeared (an older client started one): start the encryption
       // device now, once, through the normal start path.
-      if (!this.crypto && this.snapshot.phase === "ready" && this.hasPrivateChats() && !this.privateStarting) {
-        this.privateStarting = true;
-        for (const t of this.timers) clearInterval(t);
-        this.timers = [];
-        this.detachTransport();
-        void this.start().finally(() => { this.privateStarting = false; });
-        return;
+      if (!this.crypto && this.snapshot.phase === "ready" && this.hasPrivateChats()) {
+        await this.startPrivateDevice();
       }
       await this.checkWelcomes();
       await this.checkIncomingTransfers();
@@ -710,32 +715,40 @@ export class MessagingEngine {
   autoEnroll(): Promise<void> {
     if (this.enrolling || this.stopped) return this.enrolling ?? Promise.resolve();
     const label = typeof navigator !== "undefined" ? browserDeviceLabel(navigator.userAgent) : "CF Meet web browser";
-    this.enrolling = this.registerDevice(label).finally(() => {
-      this.enrolling = null;
+    const run = this.registerDevice(label).finally(() => {
+      if (this.enrolling === run) this.enrolling = null;
     });
-    return this.enrolling;
+    this.enrolling = run;
+    return run;
   }
 
   /** Creates this browser's device: keys generated in the worker, proof of possession. */
   async registerDevice(label = "CF Meet web browser"): Promise<void> {
-    if (!this.crypto || !this.snapshot.identity) return;
+    const crypto = this.crypto;
+    if (!crypto || !this.snapshot.identity || this.stopped) return;
+    const current = () => !this.stopped && this.crypto === crypto;
     this.set({ phase: "registering", detail: null });
     try {
       // Multi-device policy: only a trusted device of the account may hold an E2EE device.
-      if (!(await this.ensureTrustedAccountDevice(label))) return;
+      if (!(await this.ensureTrustedAccountDevice(label)) || !current()) return;
       const challenge = await identityApi.registrationChallenge();
-      await this.crypto.call("generate", { deviceId: challenge.deviceId });
-      const kp = await this.crypto.call<Uint8Array>("registrationKeyPackage", {
+      if (!current()) return;
+      await crypto.call("generate", { deviceId: challenge.deviceId });
+      const kp = await crypto.call<Uint8Array>("registrationKeyPackage", {
         challengeId: challenge.challengeId,
         nonce: fromHex(challenge.nonce),
       });
+      if (!current()) return;
       const device = await identityApi.registerDevice(challenge.challengeId, b64u.enc(kp), label.slice(0, 64));
-      await this.crypto.call("adopt");
+      if (!current()) return;
+      await crypto.call("adopt");
+      if (!current()) return;
       // Publish this device's KeyPackages BEFORE it reports ready: from then on others may
       // start chats with it while it is offline, adding it from these (WhatsApp). A failed
       // publication is retried by the stock check.
       this.set({ deviceId: device.deviceId, deviceRegisteredAt: device.registeredAt ?? null });
       await this.topUpKeyPackages(KEY_PACKAGE_TARGET).catch(() => {});
+      if (!current()) return;
       this.set({ phase: "ready", deviceId: device.deviceId, detail: null });
       this.flushBeforeReady();
       this.enrollBackoff = 15_000;
@@ -743,6 +756,7 @@ export class MessagingEngine {
       await this.refreshConversations();
       await this.checkWelcomes();
     } catch (e) {
+      if (!current()) return;
       if (e instanceof MessagingApiError && (e.code === "E2EE_DEVICES_DISABLED" || e.reason === "E2EE_DEVICES_DISABLED")) {
         this.set({ phase: "unavailable", detail: "End-to-end encrypted messaging is not enabled in this environment. Managed conversations remain available." });
         return;
@@ -1715,7 +1729,12 @@ export class MessagingEngine {
       ...(options.principalIds ?? []),
     ];
     const contacts = options.cfMeetIds ?? [];
-    if (profile === "PRIVATE_E2EE" && this.snapshot.phase !== "ready") throw new MessagingApiError(0, "DEVICE_REQUIRED", null);
+    if (profile === "PRIVATE_E2EE" && (!this.snapshot.deviceId || this.snapshot.phase !== "ready")) {
+      await this.startPrivateDevice();
+      if (!this.snapshot.deviceId || this.snapshot.phase !== "ready") {
+        throw new MessagingApiError(0, "DEVICE_REQUIRED", this.snapshot.detail);
+      }
+    }
     const title = options.title?.trim() || undefined;
     const direct = people.length + contacts.length === 1 && !title;
     const disclosure = profile === "MANAGED" ? { managedDisclosureAcknowledged: true } : {};

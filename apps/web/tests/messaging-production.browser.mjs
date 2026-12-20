@@ -49,7 +49,8 @@ async function watchPage(ctx, name) {
     const record = {
       browser: name,
       method: "POST",
-      route: isCommit(response) ? "conversations/{id}/mls/commits" : "other-messaging-relay",
+      route: isCommit(response) ? "conversations/{id}/mls/commits" :
+        isRelay(response.url(), /\/v1\/conversations$/) ? "conversations" : "other-messaging-relay",
       status: 409,
       code: null,
       reason: null,
