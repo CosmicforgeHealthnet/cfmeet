@@ -36,7 +36,7 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
-  const { data: user, isLoading, error, refetch, isFetching } = useProfile();
+  const { data: user, isPending, error, refetch, isFetching } = useProfile();
   // Only a real sign-out goes back to /login; a server or network error offers a retry
   // (redirecting on those bounced between /login and here, since the session is still there).
   const signedOut = !!error && isSignedOutError(error);
@@ -45,17 +45,17 @@ export default function DashboardLayout({
 
   useEffect(() => {
     // If not loading and no user (either error like 401 Guest, or just no session), redirect
-    if (mounted && !isLoading && ((!user && !error) || signedOut)) {
+    if (mounted && !isPending && ((!user && !error) || signedOut)) {
       router.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
     }
-  }, [user, isLoading, error, signedOut, router, mounted]);
+  }, [user, isPending, error, signedOut, router, mounted]);
 
   // Show nothing during SSR to prevent hydration mismatch
   if (!mounted) {
     return null;
   }
 
-  if (isLoading) {
+  if (isPending) {
     return (
       <div className="flex h-screen w-full items-center justify-center bg-background">
         <Spinner size="lg" className="text-primary" />

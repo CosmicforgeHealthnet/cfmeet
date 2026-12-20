@@ -224,3 +224,6 @@ jobs:
 
       - name: Browser security — CSP, Trusted Types, XSS sinks, framing (Chromium)
         run: node --test tests/browser-security.test.mjs
+
+      - name: Account sign-in and session recovery (Chromium)
+        run: node --test tests/auth-session.browser.mjs

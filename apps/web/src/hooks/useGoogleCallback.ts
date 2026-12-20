@@ -21,7 +21,7 @@ interface GoogleCallbackResult {
 }
 
 /** An exchange code is single-use: never redeem the same one twice (React strict mode). */
-const redeemed = new Map<string, ReturnType<typeof authService.exchangeGoogleCode>>();
+let redeemed: { code: string; destination: Promise<string> } | undefined;
 
 /**
  * Google sign-in callback (ACC-004/005). Preferred: `?exchange_code=` redeemed once with
@@ -38,7 +38,7 @@ export function useGoogleCallback(): GoogleCallbackResult {
   useEffect(() => {
     const callback = parseGoogleCallback(searchParams);
     if (typeof window !== "undefined" && window.location.search) {
-      window.history.replaceState(null, "", window.location.pathname);
+      window.history.replaceState(window.history.state, "", window.location.pathname);
     }
     let cancelled = false;
     const fail = (message: string) => {
@@ -52,14 +52,16 @@ export function useGoogleCallback(): GoogleCallbackResult {
         fail("Invalid callback parameters. Please try again.");
         break;
       case "exchange": {
-        let pending = redeemed.get(callback.exchangeCode);
-        if (!pending) {
-          pending = authService.exchangeGoogleCode(callback.exchangeCode);
-          redeemed.set(callback.exchangeCode, pending);
+        if (redeemed?.code !== callback.exchangeCode) {
+          redeemed = {
+            code: callback.exchangeCode,
+            destination: authService.exchangeGoogleCode(callback.exchangeCode)
+              .then((response) => destination(response.user.status)),
+          };
         }
-        pending
-          .then((response) => {
-            if (!cancelled) router.replace(destination(response.user.status));
+        redeemed.destination
+          .then((path) => {
+            if (!cancelled) router.replace(path);
           })
           .catch(() => fail("The Google sign-in link expired or was already used. Please sign in again."));
         break;

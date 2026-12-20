@@ -6,8 +6,8 @@ import type { UserProfile, UpdateProfileRequest } from "@/types/user";
  * password change and deactivation live in account.service.ts (v2 profile, ACC-026).
  */
 export const userService = {
-  getProfile: async () => {
-    const response = await api.get<UserProfile>("/users/me");
+  getProfile: async (signal?: AbortSignal) => {
+    const response = await api.get<UserProfile>("/users/me", { signal });
     return response.data;
   },
 
