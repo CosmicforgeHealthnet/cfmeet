@@ -219,6 +219,7 @@ async function check(name, run) {
 
 let a;
 let b;
+let guestJoin;
 async function endMeeting() {
   const leave = button(a, "Leave call");
   if (!(await leave.isVisible())) return;
@@ -289,6 +290,7 @@ try {
         const [response] = await Promise.all([joined, button(b, "Join now").click()]);
         phase = "guest Meeting admission";
         const body = await response.json().catch(() => null);
+        guestJoin = { request: response.request(), sessionId: body?.participantSession?.id, participantId: body?.participant?.id };
         const admission = body?.participant?.admissionState;
         evidence.guestAdmission = { status: response.status(), hasMediaCredentials: !!body?.rtc?.credential };
         if (typeof admission === "string" && /^[A-Z_]{1,32}$/.test(admission)) {
@@ -312,6 +314,24 @@ try {
           await verifyRoster(a);
           await verifyRoster(b);
         });
+        await check("Meeting guest reload and media rejoin", async () => {
+          phase = "Meeting guest reload";
+          await b.reload({ waitUntil: "domcontentloaded" });
+          await b.bringToFront();
+          phase = "Meeting guest reload admission request";
+          const joining = b.waitForResponse((response) =>
+            category(response.url()) === "meeting-join" && response.request().method() === "POST",
+          );
+          const [response] = await Promise.all([joining, button(b, "Join now").click()]);
+          const body = await response.json().catch(() => null);
+          evidence.guestReload = { status: response.status(), credentialReturned: typeof body?.rtc?.credential === "string" };
+          assert.ok(response.ok() && evidence.guestReload.credentialReturned, "guest did not receive a media credential after reload");
+          guestJoin = { request: response.request(), sessionId: body?.participantSession?.id, participantId: body?.participant?.id };
+          phase = "Meeting guest receiving tracks after reload";
+          await Promise.all([media(a, true), media(b, true)]);
+          phase = "Meeting guest restore participant counts and render video after reload";
+          await Promise.all([people(a, 2), people(b, 2), renderedRemoteCamera(b)]);
+        });
         await check("Meeting automatically reconnects after signaling loss", async () => {
           phase = "interrupt the guest LiveKit signaling socket";
           await b.bringToFront();
@@ -328,58 +348,69 @@ try {
             window.acceptanceMeetingSockets.at(-1)?.readyState === WebSocket.OPEN, socketCount);
           await Promise.all([media(a, true), media(b, true), people(a, 2), people(b, 2)]);
         });
-        await check("Meeting fetches a fresh media credential and recovers automatically", async () => {
+        await check("Meeting issues a fresh credential for a live session", async () => {
+          phase = "refresh the active guest session's credential";
+          assert.ok(guestJoin?.sessionId, "missing admitted fixture session");
+          const authorization = await guestJoin.request.headerValue("authorization");
+          assert.ok(authorization, "missing authenticated guest fixture request");
+          const endpoint = new URL(guestJoin.request.url());
+          endpoint.pathname = endpoint.pathname.replace(/\/join$/, "/media-credential");
+          const result = await b.evaluate(async ({ url, authorization, participantSessionId }) => {
+            const response = await fetch(url, {
+              method: "POST",
+              headers: { authorization, "content-type": "application/json" },
+              body: JSON.stringify({ participantSessionId }),
+            });
+            const body = await response.json().catch(() => null);
+            return { status: response.status, credentialReturned: typeof body?.rtc?.credential === "string" };
+          }, { url: endpoint.href, authorization, participantSessionId: guestJoin.sessionId });
+          evidence.activeMeetingCredential = result;
+          assert.equal(result.status, 200);
+          assert.equal(result.credentialReturned, true);
+        });
+        await check("Meeting replaces a lost media session and recovers automatically", async () => {
           phase = "force a full reconnect after failed media resume";
-          // Send the SDK's normal terminal signal into this fixture browser only.
-          // Its resulting credential refresh and media reconnection use live production.
+          // Send the SDK's terminal signal into this fixture browser only. The
+          // resulting replacement and media transport use the live service.
           const leave = new LeaveRequest({ reason: DisconnectReason.STATE_MISMATCH, action: LeaveRequest_Action.DISCONNECT });
           const signal = new SignalResponse({ message: { case: "leave", value: leave } });
           await b.bringToFront();
           const requested = b.waitForResponse((response) =>
-            category(response.url()) === "meeting-media-credential" && response.request().method() === "POST",
-          );
-          const applied = await b.evaluate((bytes) => {
-            const socket = window.acceptanceMeetingSockets.findLast((candidate) => candidate.readyState === WebSocket.OPEN);
-            if (!socket) return false;
-            socket.dispatchEvent(new MessageEvent("message", { data: Uint8Array.from(bytes).buffer }));
-            return true;
-          }, [...signal.toBinary()]);
-          assert.equal(applied, true, "could not find the active Meeting socket");
-          phase = "Meeting media credential response";
-          const response = await requested;
-          const body = await response.json().catch(() => null);
-          evidence.meetingRecovery = { status: response.status(), credentialReturned: typeof body?.rtc?.credential === "string" };
-          assert.ok(response.ok() && evidence.meetingRecovery.credentialReturned, "Meeting did not issue a fresh credential");
-          try {
-            phase = "Meeting connection notice cleared after refresh";
-            await b.getByTestId("room-connection-lost").waitFor({ state: "hidden" });
-            phase = "Meeting credential recovery received media";
-            await Promise.all([media(a, true), media(b, true)]);
-            phase = "Meeting credential recovery restored participant counts";
-            await Promise.all([people(a, 2), people(b, 2)]);
-            phase = "Meeting credential recovery rendered the remote camera";
-            await renderedRemoteCamera(b);
-          } finally {
-            evidence.meetingRecovery.browsers = await Promise.all([browserState(a), browserState(b)]);
-          }
-        });
-        await check("Meeting guest reload and media rejoin", async () => {
-          phase = "Meeting guest reload";
-          await b.reload({ waitUntil: "domcontentloaded" });
-          await b.bringToFront();
-          phase = "Meeting guest reload admission request";
-          const joining = b.waitForResponse((response) =>
             category(response.url()) === "meeting-join" && response.request().method() === "POST",
           );
-          const [response] = await Promise.all([joining, button(b, "Join now").click()]);
-          const body = await response.json().catch(() => null);
-          evidence.guestReload = { status: response.status(), credentialReturned: typeof body?.rtc?.credential === "string" };
-          assert.ok(response.ok() && evidence.guestReload.credentialReturned, "guest did not receive a media credential after reload");
-          phase = "Meeting guest receiving tracks after reload";
-          await Promise.all([media(a, true), media(b, true)]);
-          phase = "Meeting guest restore participant counts and render video after reload";
-          await Promise.all([people(a, 2), people(b, 2), renderedRemoteCamera(b)]);
+          try {
+            const applied = await b.evaluate((bytes) => {
+              const socket = window.acceptanceMeetingSockets.findLast((candidate) => candidate.readyState === WebSocket.OPEN);
+              if (!socket) return false;
+              socket.dispatchEvent(new MessageEvent("message", { data: Uint8Array.from(bytes).buffer }));
+              return true;
+            }, [...signal.toBinary()]);
+            assert.equal(applied, true, "could not find the active Meeting socket");
+            phase = "Meeting replacement admission";
+            const response = await requested;
+            const body = await response.json().catch(() => null);
+            evidence.meetingRecovery = {
+              status: response.status(),
+              credentialReturned: typeof body?.rtc?.credential === "string",
+              replacedOwnSession: response.request().postDataJSON()?.previousSessionId === guestJoin.sessionId &&
+                typeof body?.participantSession?.id === "string" && body.participantSession.id !== guestJoin.sessionId &&
+                body?.participant?.id === guestJoin.participantId,
+            };
+            assert.ok(response.ok() && evidence.meetingRecovery.credentialReturned, "Meeting did not issue a replacement credential");
+            assert.equal(evidence.meetingRecovery.replacedOwnSession, true);
+            phase = "Meeting replacement connection";
+            await b.getByTestId("room-connection-lost").waitFor({ state: "hidden" });
+            phase = "Meeting replacement received media";
+            await Promise.all([media(a, true), media(b, true)]);
+            phase = "Meeting replacement restored participant counts";
+            await Promise.all([people(a, 2), people(b, 2)]);
+            phase = "Meeting replacement rendered remote video";
+            await renderedRemoteCamera(b);
+          } finally {
+            (evidence.meetingRecovery ??= {}).browsers = await Promise.all([browserState(a), browserState(b)]);
+          }
         });
+
       }
     } finally {
       evidence.meetingBrowserState = await Promise.all([browserState(a), browserState(b)]);

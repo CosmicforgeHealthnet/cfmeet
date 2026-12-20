@@ -24,7 +24,6 @@ import {
   type TrackReference,
 } from "@livekit/components-react";
 import { Track, RoomEvent, DisconnectReason, ConnectionError, ConnectionErrorReason, ConnectionState } from "livekit-client";
-import { useMediaCredential } from "@/hooks/v2/useCollaboration";
 import { RefreshCw, WifiOff } from "lucide-react";
 import Image from "next/image";
 import { Grid2X2, CircleHelp, ChartNoAxesColumn, GitFork, Clapperboard, Volume2, LayoutPanelTop, Lock, ShieldCheck, Users, MessageCircle, Settings2 } from "lucide-react";
@@ -43,7 +42,7 @@ import Sidebar from "@/components/room/sidebar";
 import FooterControls, { mediaErrorText } from "@/components/room/footer-controls";
 import { toast } from "@/components/ui/toast";
 import { DeviceRecordingProvider } from "@/components/recording/DeviceRecording";
-import { canReplaceMediaSession, roomJoinData, type RoomJoinData } from "@/lib/prejoin";
+import { replacementRoomJoinData, type RoomJoinData } from "@/lib/prejoin";
 import type { JoinConferenceResponse } from "@/types/generated/meeting-service";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -139,13 +138,10 @@ export default function LiveRoom({ joinData, initialVideo = true, initialAudio =
 
   // A phone pauses a page it is not showing (another tab, the chat list, the lock screen) and
   // the media connection drops. That is not leaving: the person stays in the meeting and the
-  // room reconnects with a fresh media credential when the page is back (or on "Reconnect").
+  // room replaces the lost media session when the page is back (or on "Reconnect").
   // Only Leave, a host's removal or the meeting ending takes someone out.
   const leaving = useRef(false);
-  const [rtc, setRtc] = useState({ url: joinData.rtcUrl, token: joinData.rtcToken });
   const [connection, setConnection] = useState<"connecting" | "ok" | "lost" | "reconnecting" | "failed">("connecting");
-  const [attempt, setAttempt] = useState(0);
-  const credential = useMediaCredential(joinData.conferenceId);
   const replaced = useRef(false);
   const recoveryStarted = useRef(false);
   const hasConnected = useRef(false);
@@ -158,32 +154,30 @@ export default function LiveRoom({ joinData, initialVideo = true, initialAudio =
     recoveryStarted.current = true;
     setConnection("reconnecting");
     try {
-      if (!joinData.participantSessionId) throw new Error("no session");
-      const fresh = await credential.mutateAsync({ participantSessionId: joinData.participantSessionId });
-      if (recoveryStopped()) return;
-      setRtc({ url: fresh.rtc.url, token: fresh.rtc.credential });
-      setAttempt((n) => n + 1);
-      return;
-    } catch (error) {
-      if (recoveryStopped()) return;
-      if (!canReplaceMediaSession(error)) {
-        setConnection("failed");
+      if (!joinData.participantSessionId) throw new Error("Missing participant session");
+      // A full SDK disconnect ends the old media identity asynchronously. Create a
+      // replacement through admission so the old transport's leave event cannot
+      // disconnect the returning browser's session.
+      const response = await conferencesService.join(joinData.conferenceId, {
+        displayName: me.data?.displayName || undefined,
+        previousSessionId: joinData.participantSessionId,
+      });
+      const next = replacementRoomJoinData(response as unknown as JoinConferenceResponse, joinData);
+      if (recoveryStopped()) {
+        // Leave can win while admission is in flight. Close the newly issued session
+        // too, without updating this browser's session state after it has left.
+        if (next?.participantSessionId) await conferencesService.leave(joinData.conferenceId, { participantSessionId: next.participantSessionId }).catch(() => {});
         return;
       }
-    }
-    try {
-      const response = await conferencesService.join(joinData.conferenceId, { displayName: me.data?.displayName || undefined, previousSessionId: joinData.participantSessionId });
-      if (recoveryStopped()) return;
-      if (response.participantToken) storageStore.setParticipantToken(response.participantToken);
-      storageStore.setV2JoinData(response);
-      const next = roomJoinData(response as unknown as JoinConferenceResponse, joinData.isGuest);
       if (next && onRejoin) {
+        if (response.participantToken) storageStore.setParticipantToken(response.participantToken);
+        storageStore.setV2JoinData(response);
         replaced.current = true;
         onRejoin(next, wantedMedia);
         return;
       }
     } catch { /* passcode, consent or waiting room: the pre-join screen asks */ }
-    setConnection("failed");
+    if (!recoveryStopped()) setConnection("failed");
   };
   const onConnectError = useCallback((error: Error) => {
     // LiveKit also sends local device publication errors through onError.
@@ -272,9 +266,8 @@ export default function LiveRoom({ joinData, initialVideo = true, initialAudio =
       <LiveKitRoom
         video={wantedMedia.video && (joinData.permissions?.videoPublish ?? true)}
         audio={wantedMedia.audio && (joinData.permissions?.audioPublish ?? true)}
-        key={attempt}
-        token={rtc.token}
-        serverUrl={rtc.url}
+        token={joinData.rtcToken}
+        serverUrl={joinData.rtcUrl}
         data-lk-theme="default"
         style={{ height: "100vh" }}
         onError={onConnectError}
