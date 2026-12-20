@@ -1,12 +1,9 @@
 """Production web Messaging journey fixtures (messaging-web-verify).
 
-The browser journey itself runs on the workflow runner against the real website
-(apps/web/tests/messaging-production.browser.mjs). This VPS step only prepares what a real
-user would already have: three fresh accounts (app_acceptance: passwordless sign-in with a
-controlled code replaced in Redis), and two Hub contact connections (A-B and A-C), made
-through the public API. Sign-in is passwordless, so each fixture carries a `refreshToken` of a
-fresh session for the browser (it cannot read a sign-in code), instead of a password. Account C never opens
-Messages here: it is the contact who has not set up messaging yet.
+The browser journeys run on the workflow runner against the real website. This VPS step
+prepares three isolated passwordless accounts and uses their sessions to establish two
+Hub contact connections. Each browser then uses the current refresh token for its own
+session. A second browser of the same account receives an independently issued session.
 
 Secrets stay protected: the accounts file is written 0600 under the VPS secret store and
 read once by the runner over SSH; nothing secret is printed.
@@ -50,12 +47,15 @@ def accounts_file(run_id):
 
 def prepare(run_id, include_user=False, include_messaging=False):
     import app_acceptance
-    people = app_acceptance.accounts('web-journey-' + run_id, count=3)
+    people = app_acceptance.accounts('web-journey-' + run_id, count=3, keep_sessions=True)
     for person in people:
-        login = app_acceptance.sign_in(person)
-        if include_user:
-            person['user'] = login['user']
+        issued = person.pop('refreshToken', None)
+        login = (app_acceptance.api('refresh', {'refresh_token': issued})
+                 if issued else app_acceptance.sign_in(person))
         person['token'] = login['access_token']
+        person['refreshToken'] = login['refresh_token']
+        if include_user:
+            person['user'] = login.get('user') or request('/api/v1/users/me', person['token'])
         person['cfMeetId'] = hub(person['token'], '/me')['cfMeetId']
     a, b, c = people
     for other in (b, c):
@@ -76,14 +76,6 @@ def prepare(run_id, include_user=False, include_messaging=False):
             'PUT', key=str(uuid.uuid4()))
     assert b['cfMeetId'] in a['labels'] and c['cfMeetId'] in a['labels'], 'contacts are connected'
     assert a['cfMeetId'] in b['labels'] and a['cfMeetId'] in c['labels'], 'connections are mutual'
-    # The API sign-ins used for the setup are ended; the browser signs in on its own.
-    for person in people:
-        try:
-            request('/api/v1/auth/logout', person.pop('token'), 'POST', {})
-        except RuntimeError:
-            pass
-    for person in people:
-        person['refreshToken'] = app_acceptance.refresh_token_for(person)
     keys = ('email', 'refreshToken', 'cfMeetId', 'labels') + (('user',) if include_user else ())
     fixtures = [{k: person[k] for k in keys} for person in people]
     if include_messaging:

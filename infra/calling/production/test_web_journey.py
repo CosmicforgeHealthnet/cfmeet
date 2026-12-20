@@ -14,7 +14,7 @@ class WebJourneyFixtures(unittest.TestCase):
                 wj.accounts_file(bad)
 
     def test_prepare_connects_a_with_b_and_c_and_records_labels_without_printing_secrets(self):
-        people = [dict(email='%s@example.invalid' % x) for x in 'abc']
+        people = [dict(email='%s@example.invalid' % x, refreshToken='issued-' + x) for x in 'abc']
         cf = {'tok-a': 'AAAA-1111', 'tok-b': 'BBBB-2222', 'tok-c': 'CCCC-3333'}
         calls, written = [], {}
 
@@ -29,12 +29,15 @@ class WebJourneyFixtures(unittest.TestCase):
                 return {'data': [{'cfMeetId': o, 'displayName': 'Name ' + o, 'relationship': 'CONNECTED'} for o in others]}
             return {}
 
+        def rotate(path, body):
+            self.assertEqual(path, 'refresh')
+            account = body['refresh_token'][-1]
+            return {'access_token': 'tok-' + account, 'refresh_token': 'secret-refresh-' + account}
+
         import app_acceptance
         with patch.object(app_acceptance, 'accounts', return_value=people), \
-                patch.object(app_acceptance, 'sign_in',
-                             side_effect=lambda person: {'access_token': 'tok-' + person['email'][0]}), \
-                patch.object(app_acceptance, 'refresh_token_for',
-                             side_effect=lambda person: 'secret-refresh-' + person['email'][0]), \
+                patch.object(app_acceptance, 'api', side_effect=rotate), \
+                patch.object(app_acceptance, 'sign_in', side_effect=AssertionError('unexpected extra OTP sign-in')), \
                 patch.object(wj, 'request', side_effect=fake_request), \
                 patch.object(wj.p, 'write_private', side_effect=lambda path, text: written.update(path=path, text=text)), \
                 patch('builtins.print') as printed:
@@ -49,7 +52,7 @@ class WebJourneyFixtures(unittest.TestCase):
         self.assertEqual([c[2] for c in requests], ['tok-a', 'tok-a'], 'A asks B and C')
         accepts = [c for c in calls if c[1].endswith('/accept')]
         self.assertEqual(sorted(c[2] for c in accepts), ['tok-b', 'tok-c'])
-        self.assertEqual(len([c for c in calls if c[1] == '/api/v1/auth/logout']), 3, 'setup sign-ins ended')
+        self.assertFalse(any(c[1] == '/api/v1/auth/logout' for c in calls), 'browser keeps the issued session')
         out = ' '.join(str(c) for c in printed.call_args_list)
         self.assertNotIn('secret', out)
         self.assertNotIn('tok-', out)
