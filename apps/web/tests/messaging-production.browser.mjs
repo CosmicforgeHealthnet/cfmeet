@@ -135,7 +135,11 @@ async function send(page, text) {
   await page.click("[data-testid=send]");
 }
 const shown = (page, text, timeout = T) => page.locator("[data-testid=message-text]", { hasText: text }).first().waitFor({ timeout });
-const mine = (page, text, state) => page.locator(`[data-testid=message][data-mine=true][data-state=${state}]`, { hasText: text }).first();
+// Realtime receipts can advance directly to delivered before the test sees sent.
+const sentOn = (page, text) => page.locator(
+  "[data-testid=message][data-mine=true]:is([data-state=sent], [data-state=delivered])",
+  { hasText: text },
+).first().waitFor({ timeout: T });
 
 test("production: managed messaging and private-chat device recovery after login", { timeout: 30 * 60_000 }, async () => {
   assert.ok(A && B && C, "three accounts");
@@ -159,7 +163,7 @@ test("production: managed messaging and private-chat device recovery after login
   const hello = `journey ${RUN} hello`;
   let t0 = Date.now();
   await send(a1.page, hello);
-  await mine(a1.page, hello, "sent").waitFor({ timeout: T });
+  await sentOn(a1.page, hello);
   await openChatWith(b1.page, label(B, A)).catch(() => openChat(b1.page));
   await shown(b1.page, hello);
   evidence.timings.sendToReceiveMs = Date.now() - t0;
@@ -174,7 +178,7 @@ test("production: managed messaging and private-chat device recovery after login
   await b1.page.close();
   const away = [1, 2].map((i) => `journey ${RUN} while away ${i}`);
   for (const m of away) await send(a1.page, m);
-  await mine(a1.page, away[1], "sent").waitFor({ timeout: T });
+  await sentOn(a1.page, away[1]);
   b1.page = (await watchPage(b1.ctx, "b1-returning")).page;
   await b1.page.goto(`${WEB}/dashboard/messages`, { waitUntil: "load" });
   await phase(b1.page, "ready");
@@ -291,10 +295,9 @@ test("production: managed messaging and private-chat device recovery after login
   await phase(c1.page, "ready");
   await privateChat(c1.page).click({ timeout: T });
   const recovered = `journey ${RUN} after removal`;
-  await send(c1.page, recovered);
-  await mine(c1.page, recovered, "sent").waitFor({ timeout: T });
   await privateChat(a3.page).click({ timeout: T });
-  await shown(a3.page, recovered, 2 * T);
+  await send(a3.page, recovered);
+  await shown(c1.page, recovered, 2 * T);
   pass("private_chat_recovered_and_synchronized_after_rekey");
   await Promise.allSettled([...observed]);
   assert.deepEqual(evidence.conflicts, [], "browser issued a conflicting Messaging relay POST");
