@@ -958,10 +958,10 @@ export class MessagingEngine {
     const joined = await this.withMlsLock(async () => {
       if (await c.call<boolean>("hasGroup", { groupId: gid })) return true;
       let state = await this.mlsState(conv);
-      // A join refused at this very group state (e.g. removals a member's device must commit
-      // first) is not sent again, also not after a reload, until the group moves on.
+      // A device joining an existing group waits for a member to remove revoked
+      // devices. When that commit arrives, the realtime event schedules a new check.
       if (!mayCommit({ external: true, localEpoch: null, state, refusedAt: this.refusedAt(id) })) {
-        if (this.refusedAt(id)) this.joinBlocked.add(id);
+        if (state.pendingRemovals.length || this.refusedAt(id)) this.joinBlocked.add(id);
         return false;
       }
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -1369,6 +1369,10 @@ export class MessagingEngine {
       }
     }
     if (conv.securityProfile !== "MANAGED") {
+      const data = event.data as { messageKind?: unknown } | undefined;
+      if (event.type === "message.created" && data?.messageKind === "MLS_COMMIT" && this.joinBlocked.has(event.conversationId)) {
+        this.joinAttempts.delete(event.conversationId);
+      }
       this.scheduleSync(event.conversationId);
       return;
     }
