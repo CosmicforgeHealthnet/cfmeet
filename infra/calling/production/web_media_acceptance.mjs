@@ -3,7 +3,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 
-const { chromium } = createRequire(resolve("package.json"))("playwright");
+const require = createRequire(resolve("package.json"));
+const { chromium } = require("playwright");
+const { DisconnectReason, LeaveRequest, LeaveRequest_Action, SignalResponse } = require("@livekit/protocol");
 const web = "https://www.cfmeet.com";
 const [host, guest] = JSON.parse(readFileSync(process.env.PROD_ACCOUNTS, "utf8"));
 const evidence = { origin: web, checks: {} };
@@ -16,6 +18,7 @@ const pathways = [
   ["account", /^\/api\/v1\/(?:auth|users)\//],
   ["entitlements", /capabilit|entitlement/],
   ["meeting-join", /^\/api\/v2\/conferences\/[^/]+\/join$/],
+  ["meeting-media-credential", /^\/api\/v2\/conferences\/[^/]+\/media-credential$/],
   ["meetings", /\/api\/v2\/(?:meeting-spaces|conferences)/],
   ["contact-call-launch", /^\/api\/v2\/communications\/contacts\/[^/]+\/calls$/],
   ["hub-call-history", /^\/api\/v2\/communications\/calls\/history$/],
@@ -41,6 +44,18 @@ async function openProfile(fixture, label) {
   await context.addInitScript(() => {
     window.acceptancePeerConnections = [];
     window.acceptanceClicks = {};
+    window.acceptanceMeetingSockets = [];
+    window.WebSocket = new Proxy(window.WebSocket, {
+      construct(target, args, newTarget) {
+        const socket = Reflect.construct(target, args, newTarget);
+        const url = new URL(socket.url);
+        if (["api.cfmeet.com", "livekit.cfmeet.com"].includes(url.hostname) &&
+            /\/rtc(?:\/v[0-9]+)?\/?$/.test(url.pathname)) {
+          window.acceptanceMeetingSockets.push(socket);
+        }
+        return socket;
+      },
+    });
     document.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target.closest("button") : null;
       const label = target?.textContent?.trim();
@@ -72,7 +87,7 @@ async function openProfile(fixture, label) {
   page.on("response", (response) => {
     const type = category(response.url());
     if (!type || (response.status() < 400 && ![
-      "session", "meeting-join", "calling-identity", "calling-endpoints", "signaling-credentials",
+      "session", "meeting-join", "meeting-media-credential", "calling-identity", "calling-endpoints", "signaling-credentials",
       "incoming-offers", "offer-acknowledgment", "offer-accept", "calling-media-credentials",
     ].includes(type))) return;
     const key = `${label}:${type}:${response.request().method()}:${response.status()}`;
@@ -134,6 +149,41 @@ async function media(page, video) {
     }
     return audio && (!requireVideo || video);
   }, video, { timeout: 45_000, polling: 500 });
+}
+
+async function renderedRemoteCamera(page) {
+  await page.waitForFunction(() => {
+    const remoteIds = new Set(window.acceptancePeerConnections
+      .filter((peer) => peer.connectionState === "connected")
+      .flatMap((peer) => peer.getReceivers().map((receiver) => receiver.track.id)));
+    const videos = Array.from(document.querySelectorAll("video"));
+    return videos.some((video) => {
+      if (!(video.srcObject instanceof MediaStream) ||
+          !video.srcObject.getVideoTracks().some((track) => remoteIds.has(track.id)) ||
+          video.paused || !video.videoWidth || !video.getBoundingClientRect().width) return false;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 16;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) return false;
+      context.drawImage(video, 0, 0, 16, 16);
+      const pixels = context.getImageData(0, 0, 16, 16).data;
+      return pixels.some((channel, index) => index % 4 !== 3 && channel > 30);
+    });
+  }, undefined, { timeout: 45_000, polling: 500 });
+}
+
+async function people(page, count) {
+  await button(page, `People, ${count} connected in this room`).waitFor();
+}
+
+async function verifyRoster(page) {
+  const panel = button(page, "People, 2 connected in this room");
+  await panel.click();
+  const heading = page.getByRole("heading", { name: /Meeting roster\s*2/ });
+  await heading.waitFor();
+  await page.getByText("2 connected in this room", { exact: true }).waitFor();
+  await page.getByText("Connected here", { exact: true }).nth(1).waitFor();
+  assert.equal(await page.getByText("Connected here", { exact: true }).count(), 2);
 }
 
 function button(page, name) {
@@ -246,12 +296,64 @@ try {
         phase = "Meeting receiving tracks";
         await Promise.all([media(a, true), media(b, true)]);
       })) {
+        await check("Meeting remote cameras display non-black frames", async () => {
+          phase = "remote video element playback";
+          await Promise.all([renderedRemoteCamera(a), renderedRemoteCamera(b)]);
+        });
+        await check("Meeting participant counts agree in both browsers", async () => {
+          phase = "Meeting live participant counts";
+          await Promise.all([people(a, 2), people(b, 2)]);
+          await verifyRoster(a);
+          await verifyRoster(b);
+        });
+        await check("Meeting automatically reconnects after signaling loss", async () => {
+          phase = "interrupt the guest LiveKit signaling socket";
+          await b.bringToFront();
+          const socketCount = await b.evaluate(() => {
+            const sockets = window.acceptanceMeetingSockets;
+            const socket = sockets.findLast((candidate) => candidate.readyState === WebSocket.OPEN);
+            if (!socket) return 0;
+            socket.close(4001, "production browser acceptance");
+            return sockets.length;
+          });
+          assert.ok(socketCount > 0, "could not find the active Meeting socket");
+          phase = "wait for automatic signaling recovery";
+          await b.waitForFunction((previous) => window.acceptanceMeetingSockets.length > previous &&
+            window.acceptanceMeetingSockets.at(-1)?.readyState === WebSocket.OPEN, socketCount);
+          await Promise.all([media(a, true), media(b, true), people(a, 2), people(b, 2)]);
+        });
+        await check("Meeting fetches a fresh media credential and recovers automatically", async () => {
+          phase = "force a full reconnect after failed media resume";
+          // Send the SDK's normal terminal signal into this fixture browser only.
+          // Its resulting credential refresh and media reconnection use live production.
+          const leave = new LeaveRequest({ reason: DisconnectReason.STATE_MISMATCH, action: LeaveRequest_Action.DISCONNECT });
+          const signal = new SignalResponse({ message: { case: "leave", value: leave } });
+          await b.bringToFront();
+          const requested = b.waitForResponse((response) =>
+            category(response.url()) === "meeting-media-credential" && response.request().method() === "POST",
+          );
+          const applied = await b.evaluate((bytes) => {
+            const socket = window.acceptanceMeetingSockets.findLast((candidate) => candidate.readyState === WebSocket.OPEN);
+            if (!socket) return false;
+            socket.dispatchEvent(new MessageEvent("message", { data: Uint8Array.from(bytes).buffer }));
+            return true;
+          }, [...signal.toBinary()]);
+          assert.equal(applied, true, "could not find the active Meeting socket");
+          phase = "Meeting media credential response";
+          const response = await requested;
+          const body = await response.json().catch(() => null);
+          evidence.meetingRecovery = { status: response.status(), credentialReturned: typeof body?.rtc?.credential === "string" };
+          assert.ok(response.ok() && evidence.meetingRecovery.credentialReturned, "Meeting did not issue a fresh credential");
+          phase = "Meeting received media and restored participant counts";
+          await Promise.all([media(a, true), media(b, true), people(a, 2), people(b, 2), renderedRemoteCamera(b)]);
+          assert.equal(await b.getByTestId("room-reconnect").isVisible(), false, "no manual reconnect was required");
+        });
         await check("Meeting guest reload and media rejoin", async () => {
           phase = "Meeting guest reload";
           await b.reload({ waitUntil: "domcontentloaded" });
           await button(b, "Join now").click();
           phase = "Meeting guest receiving tracks after reload";
-          await media(b, true);
+          await Promise.all([media(a, true), media(b, true), people(a, 2), people(b, 2), renderedRemoteCamera(b)]);
         });
       }
     } finally {
