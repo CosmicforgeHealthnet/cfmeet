@@ -5,7 +5,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [media-diagnose, livekit-upgrade, livekit-upgrade-external, livekit-upgrade-external-private, livekit-upgrade-rollback, livekit-webhook-inspect, livekit-webhook, livekit-webhook-rollback, resource-inventory, resource-scanners, scan-gateway-configure, scan-gateway-verify, scan-gateway-disable, resource-recover, messaging-inspect, messaging-configure, messaging-ingress, messaging-verify, messaging-encrypted-verify, messaging-web-verify, rtc-web-verify, communications-inspect, communications-stage, communications-release, communications-verify, communications-rollback, private-tls-inspect, private-tls-durable, private-tls-rollback, storage-routes-inspect, storage-routes, storage-routes-rollback, inspect, compatibility, release-backend, test-enterprise, test-recording, test-voicemail, encrypt-storage, complete-safe-infrastructure, provision, harden-egress, storage-ingress, configure-capture, verify, activate, rollback]
+        options: [media-diagnose, livekit-upgrade, livekit-upgrade-external, livekit-upgrade-external-private, livekit-upgrade-rollback, livekit-webhook-inspect, livekit-webhook, livekit-webhook-rollback, resource-inventory, resource-scanners, scan-gateway-configure, scan-gateway-verify, scan-gateway-disable, resource-recover, messaging-inspect, messaging-configure, messaging-ingress, messaging-verify, messaging-encrypted-verify, messaging-web-verify, rtc-web-verify, auth-web-verify, communications-inspect, communications-stage, communications-release, communications-verify, communications-rollback, private-tls-inspect, private-tls-durable, private-tls-rollback, storage-routes-inspect, storage-routes, storage-routes-rollback, inspect, compatibility, release-backend, test-enterprise, test-recording, test-voicemail, encrypt-storage, complete-safe-infrastructure, provision, harden-egress, storage-ingress, configure-capture, verify, activate, rollback]
         default: inspect
         required: true
       image_sha:
@@ -196,6 +196,27 @@ jobs:
           else
             node --test --test-reporter=spec tests/messaging-production.browser.mjs
           fi
+      - name: Run production Chromium auth acceptance
+        if: inputs.operation == 'auth-web-verify'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        working-directory: apps/web
+        run: |
+          set -euo pipefail
+          umask 077
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          export AUTH_WEB_MODE=production AUTH_WEB_EMAIL="cfmeet_auth_web_$GITHUB_RUN_ID@example.invalid"
+          export AUTH_WEB_SSH_TARGET="$VPS_USER@$VPS_HOST" AUTH_WEB_RUN_ID="$GITHUB_RUN_ID"
+          export AUTH_WEB_REMOTE="/opt/cfmeet-core/production-releases/$GITHUB_SHA"
+          raw="$(mktemp)"
+          trap 'rm -f -- "$raw"' EXIT
+          status=0
+          node --test tests/auth-session.browser.mjs >"$raw" 2>&1 || status=$?
+          # Playwright's detailed error output can include fixture form inputs.
+          grep -E '^(ok|not ok) [0-9]+ - (orphaned hint|OTP persists|refresh outage|revoked refresh|Google exchange|production Google)' "$raw" || true
+          exit "$status"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

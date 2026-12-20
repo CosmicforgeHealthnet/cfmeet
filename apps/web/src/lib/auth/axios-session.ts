@@ -2,7 +2,7 @@ import type { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from "axio
 import { accountSession, SessionEndedError } from "./session";
 import { storageStore } from "@/store";
 
-type RetriableConfig = InternalAxiosRequestConfig & { _sessionRetried?: boolean };
+type RetriableConfig = InternalAxiosRequestConfig & { _sessionRetried?: boolean; _sessionVersion?: number };
 
 /** Endpoints whose 401 means "wrong credentials", never "refresh and retry". */
 const AUTH_ENDPOINT = /\/auth\/(login|register|refresh|oauth\/google\/exchange)(\/|$|\?)/;
@@ -13,13 +13,17 @@ const AUTH_ENDPOINT = /\/auth\/(login|register|refresh|oauth\/google\/exchange)(
  * single-flight and cross-tab serialized inside `accountSession`.
  */
 export function attachAccountSession(instance: AxiosInstance): void {
-  instance.interceptors.request.use(async (config) => {
+  instance.interceptors.request.use(async (config: RetriableConfig) => {
+    const version = config._sessionVersion ?? accountSession.version();
+    if (version !== accountSession.version()) throw new SessionEndedError();
     let token: string | null;
     try {
       token = await accountSession.getAccessToken();
     } catch {
       token = accountSession.peekAccessToken();
     }
+    if (version !== accountSession.version()) throw new SessionEndedError();
+    config._sessionVersion = version;
     if (token) config.headers.Authorization = `Bearer ${token}`;
     return config;
   });
@@ -30,6 +34,7 @@ export function attachAccountSession(instance: AxiosInstance): void {
       error.response?.status !== 401 ||
       !original ||
       original._sessionRetried ||
+      original._sessionVersion !== accountSession.version() ||
       AUTH_ENDPOINT.test(original.url ?? "") ||
       !accountSession.hasSession()
     ) {
@@ -42,7 +47,7 @@ export function attachAccountSession(instance: AxiosInstance): void {
       return instance(original);
     } catch (refreshError) {
       if (refreshError instanceof SessionEndedError) storageStore.clearUser();
-      throw error;
+      throw refreshError;
     }
   });
 }

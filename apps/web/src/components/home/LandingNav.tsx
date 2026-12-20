@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
-import { storageStore } from "@/store";
-import { accountSession } from "@/lib/auth/session";
+import { useProfile } from "@/hooks/useUser";
 
 const links = [
   { label: "Product", href: "#product" },
@@ -16,9 +15,8 @@ const links = [
 
 export default function LandingNav() {
   const [menuOpen, setMenuOpen] = useState(false);
-  // Read after mount (storage only exists in the browser) so the server render matches.
-  const [signedIn, setSignedIn] = useState(false);
-  useEffect(() => { setSignedIn(!!storageStore.getUser() && accountSession.hasSession()); }, []);
+  const { data: user } = useProfile();
+  const signedIn = !!user;
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-md">

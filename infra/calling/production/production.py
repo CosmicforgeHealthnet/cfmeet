@@ -829,6 +829,9 @@ if __name__ == '__main__':
         elif operation == 'rtc-web-verify':
             import web_journey
             web_journey.prepare(run_id, include_user=True)
+        elif operation == 'auth-web-verify':
+            identity()
+            print('Production authentication browser fixture ready', flush=True)
         elif operation.startswith('messaging-'):
             import messaging_release
             messaging_release.run(operation, sha, run_id)

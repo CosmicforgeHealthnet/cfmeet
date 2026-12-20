@@ -60,7 +60,11 @@ if (browser() && typeof BroadcastChannel !== "undefined") {
   channel = new BroadcastChannel(CHANNEL);
   channel.onmessage = (event: MessageEvent) => {
     if (event.data === "signed-out") accountSession.forget();
+    if (event.data === "signed-in") accountSession.replaceFromAnotherTab();
   };
+  accountSession.subscribe((_signedIn, change) => {
+    if (change === "signed_in") channel?.postMessage("signed-in");
+  });
 }
 
 /** Ends this browser's session state everywhere in this browser (all tabs). */

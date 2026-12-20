@@ -4,30 +4,41 @@ import { accountService } from "@/services/account.service";
 import type { UpdateProfileRequest } from "@/types/user";
 import { AxiosError } from "axios";
 import { ApiErrorResponse } from "@/types/auth";
+import { useSyncExternalStore } from "react";
 
 import { storageStore } from "@/store";
-import { accountSession } from "@/lib/auth/session";
+import { accountSession, SessionEndedError } from "@/lib/auth/session";
 
 export function useProfile() {
-  // Only fetch profile for authenticated users (not guests)
-  // Guests have tokens but no stored user info
-  const isAuthenticatedUser =
-    typeof window !== "undefined" &&
-    !!storageStore.getUser() &&
-    accountSession.hasSession();
+  const sessionVersion = useSyncExternalStore(
+    accountSession.subscribe,
+    accountSession.version,
+    serverSessionVersion,
+  );
 
   return useQuery({
-    queryKey: ["user-profile"],
-    queryFn: () => userService.getProfile(),
-    staleTime: Infinity, // never becomes stale
-    gcTime: 1000 * 60 * 10, // keep cache for 10 mins
-    refetchOnWindowFocus: false, // User switched tabs? Don't refetch.
-    refetchOnReconnect: false, // User switched tabs? Don't refetch.
-    refetchOnMount: false, // Component remounted? Don't refetch
-    enabled: isAuthenticatedUser,
+    queryKey: ["user-profile", sessionVersion],
+    queryFn: async ({ signal }) => {
+      // The hint only starts recovery. A valid account profile comes from the API.
+      if (!(await accountSession.getAccessToken())) return null;
+      try {
+        const user = await userService.getProfile(signal);
+        if (sessionVersion === accountSession.version()) {
+          storageStore.setUser({ id: user.id, username: user.username, role: user.role, status: user.status });
+        }
+        return user;
+      } catch (error) {
+        if (error instanceof SessionEndedError || (error as AxiosError | undefined)?.response?.status === 401) return null;
+        throw error;
+      }
+    },
+    enabled: sessionVersion >= 0,
+    staleTime: 60_000,
     retry: false,
   });
 }
+
+const serverSessionVersion = () => -1;
 
 export function useUpdateProfile() {
   const queryClient = useQueryClient();

@@ -172,6 +172,35 @@ test("forget (another tab signed out) drops the token without a network call", a
   assert.deepEqual(events, ["signed_out_elsewhere"]);
 });
 
+test("logout orders cookie deletion after a pending rotation and discards its access token", async () => {
+  let release;
+  let started;
+  const requested = new Promise((resolve) => { started = resolve; });
+  const rotation = new Promise((resolve) => { release = resolve; });
+  const { manager, calls } = harness({
+    responses: [async () => { started(); return rotation; }, reply(204)],
+  });
+  const pending = manager.refreshAccessToken();
+  const rejected = assert.rejects(pending, SessionEndedError);
+  await requested;
+  const logout = manager.clear();
+  release(reply(200, { access_token: fresh() }));
+  await Promise.all([logout, rejected]);
+  assert.deepEqual(calls.map(({ init }) => init.method), ["POST", "DELETE"]);
+  assert.equal(manager.peekAccessToken(), null);
+  assert.equal(await manager.getAccessToken(), null);
+});
+
+test("a sign-in in another tab cannot reuse the previous account's token or profile key", async () => {
+  const { manager } = harness({ responses: [reply(200), reply(200, { access_token: fresh(2) })] });
+  await manager.establish(fresh(), fresh(3), true);
+  const previous = manager.version();
+  manager.replaceFromAnotherTab();
+  assert.ok(manager.version() > previous);
+  assert.equal(manager.peekAccessToken(), null);
+  assert.equal(await manager.getAccessToken(), fresh(2));
+});
+
 test("legacy JS-readable cookies are migrated once into the httpOnly model, then erased", async () => {
   const legacyRefresh = fresh(7);
   const legacyAccess = fresh(8);
@@ -186,6 +215,19 @@ test("legacy JS-readable cookies are migrated once into the httpOnly model, then
   assert.deepEqual(JSON.parse(calls[0].init.body), { refresh_token: legacyRefresh, remember: true });
   assert.equal(state.legacy, null, "legacy cookies removed after the move");
   assert.equal(manager.peekAccessToken(), legacyAccess);
+});
+
+test("parallel profile and API requests wait for the same legacy migration", async () => {
+  let release;
+  const rotation = new Promise((resolve) => { release = resolve; });
+  const { manager, calls } = harness({
+    hint: null, legacy: { accessToken: fresh(), refreshToken: fresh(2), remember: true },
+    responses: [async () => rotation],
+  });
+  const results = Promise.all([manager.getAccessToken(), manager.getAccessToken()]);
+  release(reply(200));
+  assert.deepEqual(await results, [fresh(), fresh()]);
+  assert.equal(calls.length, 1);
 });
 
 test("garbage legacy cookies are erased without being sent anywhere", async () => {

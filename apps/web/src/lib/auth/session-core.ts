@@ -107,7 +107,7 @@ export function jwtExpiry(token: string): number | null {
  * clear()), `ended` (the refresh cookie was rejected: expired, revoked, password changed),
  * `signed_out_elsewhere` (another tab signed out).
  */
-export type SessionChange = "signed_in" | "signed_out" | "ended" | "signed_out_elsewhere";
+export type SessionChange = "signed_in" | "signed_in_elsewhere" | "signed_out" | "ended" | "signed_out_elsewhere";
 export type SessionListener = (signedIn: boolean, change: SessionChange) => void;
 
 export function createSessionManager(options: SessionManagerOptions) {
@@ -115,6 +115,10 @@ export function createSessionManager(options: SessionManagerOptions) {
   const now = options.now ?? (() => Date.now());
   let accessToken: string | null = null;
   let inflight: Promise<string> | null = null;
+  let migration: Promise<void> | null = null;
+  let version = 0;
+  let ended = false;
+  let localWrites = Promise.resolve();
   let legacyChecked = !options.legacy;
   const listeners = new Set<SessionListener>();
 
@@ -128,6 +132,8 @@ export function createSessionManager(options: SessionManagerOptions) {
   });
 
   const notify = (signedIn: boolean, change: SessionChange) => {
+    version += 1;
+    inflight = null;
     for (const listener of listeners) {
       try {
         listener(signedIn, change);
@@ -140,10 +146,18 @@ export function createSessionManager(options: SessionManagerOptions) {
   const usable = (token: string | null): token is string => {
     if (!token) return false;
     const exp = jwtExpiry(token);
-    return exp === null || exp * 1000 - now() > ACCESS_TOKEN_SKEW_MS;
+    return exp !== null && exp * 1000 - now() > ACCESS_TOKEN_SKEW_MS;
   };
 
-  async function establish(access: string | null, refreshToken: string, remember: boolean): Promise<void> {
+  function writeSession<T>(run: () => Promise<T>): Promise<T> {
+    const locks = options.locks?.() ?? null;
+    if (locks) return locks.request(REFRESH_LOCK_NAME, run);
+    const result = localWrites.then(run);
+    localWrites = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  async function storeSession(access: string | null, refreshToken: string, remember: boolean): Promise<void> {
     if (!looksLikeJwt(refreshToken)) throw new SessionUnavailableError(0);
     let response;
     try {
@@ -153,30 +167,47 @@ export function createSessionManager(options: SessionManagerOptions) {
     }
     if (!response.ok) throw new SessionUnavailableError(response.status);
     accessToken = looksLikeJwt(access) ? access : null;
-    notify(true, "signed_in");
+    ended = false;
+  }
+
+  async function establish(access: string | null, refreshToken: string, remember: boolean): Promise<void> {
+    await writeSession(async () => {
+      await storeSession(access, refreshToken, remember);
+      options.legacy?.clear();
+      legacyChecked = true;
+      notify(true, "signed_in");
+    });
   }
 
   /** Moves pre-Section 17 JS-readable cookies into the httpOnly model once. */
   async function migrateLegacy(): Promise<void> {
+    if (migration) return migration;
     if (legacyChecked || !options.legacy) return;
     legacyChecked = true;
     const old = options.legacy.read();
     if (!old) return;
-    if (!looksLikeJwt(old.refreshToken)) {
+    const refresh = old.refreshToken;
+    if (!looksLikeJwt(refresh)) {
       options.legacy.clear();
       return;
     }
-    try {
-      await establish(old.accessToken ?? null, old.refreshToken, old.remember);
-      options.legacy.clear();
-    } catch {
+    migration = writeSession(async () => {
+      if (ended) return;
+      if (!options.readHint()) await storeSession(old.accessToken ?? null, refresh, old.remember);
+      options.legacy?.clear();
+    }).catch((error: unknown) => {
       legacyChecked = false; // retry on the next request; the old cookies stay until then
-    }
+      throw error;
+    }).finally(() => { migration = null; });
+    return migration;
   }
 
   function refreshAccessToken(): Promise<string> {
+    if (ended) return Promise.reject(new SessionEndedError());
     if (inflight) return inflight;
+    const started = version;
     const run = async (): Promise<string> => {
+      if (ended || version !== started) throw new SessionEndedError();
       let response;
       try {
         const deviceProof = options.refreshProof ? await options.refreshProof().catch(() => null) : null;
@@ -184,7 +215,9 @@ export function createSessionManager(options: SessionManagerOptions) {
       } catch {
         throw new SessionUnavailableError(0);
       }
+      if (ended || version !== started) throw new SessionEndedError();
       if (response.status === 401) {
+        ended = true;
         accessToken = null;
         notify(false, "ended");
         throw new SessionEndedError();
@@ -192,19 +225,21 @@ export function createSessionManager(options: SessionManagerOptions) {
       if (!response.ok) throw new SessionUnavailableError(response.status);
       const body = (await response.json().catch(() => null)) as { access_token?: unknown } | null;
       if (!body || !looksLikeJwt(body.access_token)) throw new SessionUnavailableError(response.status);
+      if (ended || version !== started) throw new SessionEndedError();
       accessToken = body.access_token;
       return accessToken;
     };
-    const locks = options.locks?.() ?? null;
-    inflight = (locks ? locks.request(REFRESH_LOCK_NAME, run) : run()).finally(() => {
-      inflight = null;
+    const pending = writeSession(run).finally(() => {
+      if (inflight === pending) inflight = null;
     });
-    return inflight;
+    inflight = pending;
+    return pending;
   }
 
   return {
     /** Synchronous: is there (probably) a signed-in account session in this browser? */
     hasSession(): boolean {
+      if (ended) return false;
       if (accessToken) return true;
       if (options.readHint()) return true;
       if (!legacyChecked && options.legacy) return looksLikeJwt(options.legacy.read()?.refreshToken);
@@ -216,7 +251,9 @@ export function createSessionManager(options: SessionManagerOptions) {
     },
     /** A usable access token, refreshing through the session cookie when needed; null when signed out. */
     async getAccessToken(): Promise<string | null> {
+      if (ended) return null;
       await migrateLegacy();
+      if (ended) return null;
       if (usable(accessToken)) return accessToken;
       if (!options.readHint()) {
         accessToken = null;
@@ -234,20 +271,33 @@ export function createSessionManager(options: SessionManagerOptions) {
     establish,
     /** Ends the browser side of the session (the API session is ended separately by /auth/logout). */
     async clear(): Promise<void> {
+      ended = true;
       accessToken = null;
-      try {
-        await options.fetchImpl(base, request("DELETE"));
-      } catch {
-        /* the cookies expire anyway; the API session was ended by the caller */
-      }
-      options.legacy?.clear();
-      notify(false, "signed_out");
+      await writeSession(async () => {
+        try {
+          await options.fetchImpl(base, request("DELETE"));
+        } catch {
+          // Keep this tab signed out even if the cookie deletion request could not finish.
+        } finally {
+          ended = true;
+          accessToken = null;
+          options.legacy?.clear();
+          notify(false, "signed_out");
+        }
+      });
     },
     /** Drops the in-memory token without a network call (another tab signed out). */
     forget(): void {
+      ended = true;
       accessToken = null;
       notify(false, "signed_out_elsewhere");
     },
+    replaceFromAnotherTab(): void {
+      ended = false;
+      accessToken = null;
+      notify(true, "signed_in_elsewhere");
+    },
+    version: () => version,
     subscribe(listener: SessionListener): () => void {
       listeners.add(listener);
       return () => listeners.delete(listener);

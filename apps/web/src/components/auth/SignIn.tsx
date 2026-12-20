@@ -11,7 +11,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { authService, MfaRequired } from "@/services/auth.service";
 import { accountService } from "@/services/account.service";
-import { accountSession } from "@/lib/auth/session";
+import { useProfile } from "@/hooks/useUser";
 import { signInNotice } from "@/lib/account/account-core";
 import { safeReturnPath } from "@/lib/organizations/organization-core";
 import { getErrorMessage } from "@/utils/error";
@@ -44,8 +44,11 @@ export default function SignIn({ mode = "signin" }: { mode?: "signin" | "signup"
   const [mfaCode, setMfaCode] = useState("");
   const search = useSyncExternalStore(noSubscription, () => window.location.search, () => "");
   const notice = signInNotice(new URLSearchParams(search).get("reason"));
+  const { data: user, isSuccess, isFetching } = useProfile();
 
-  useEffect(() => { if (accountSession.hasSession() && step === "email") router.push(returnPath()); }, [router, step]);
+  useEffect(() => {
+    if (step === "email" && isSuccess && !isFetching && user) router.replace(returnPath());
+  }, [router, step, user, isSuccess, isFetching]);
   useEffect(() => {
     if (cooldown <= 0) return;
     const t = setTimeout(() => setCooldown((c) => c - 1), 1000);

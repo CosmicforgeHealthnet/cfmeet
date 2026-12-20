@@ -4,10 +4,15 @@ const USER_KEY = "cosmic_user_info";
 const PARTICIPANT_TOKEN_KEY = "cosmic_participant_token";
 const V2_JOIN_DATA_KEY = "cosmic_v2_join_data";
 
+// Browser privacy settings can block storage even though the session cookie works.
+function dropUserSummary() {
+  try { localStorage.removeItem(USER_KEY); } catch { /* optional UI cache */ }
+}
+
 export const storageStore = {
   setUser(user: UserInfo) {
     if (typeof window !== "undefined") {
-      localStorage.setItem(USER_KEY, JSON.stringify(user));
+      try { localStorage.setItem(USER_KEY, JSON.stringify(user)); } catch { /* optional UI cache */ }
     }
   },
 
@@ -17,7 +22,7 @@ export const storageStore = {
         const savedUser = localStorage.getItem(USER_KEY);
         return savedUser ? JSON.parse(savedUser) : null;
       } catch {
-        localStorage.removeItem(USER_KEY);
+        dropUserSummary();
         return null;
       }
     }
@@ -26,7 +31,7 @@ export const storageStore = {
 
   clearUser() {
     if (typeof window !== "undefined") {
-      localStorage.removeItem(USER_KEY);
+      dropUserSummary();
     }
   },
 
