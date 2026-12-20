@@ -48,7 +48,7 @@ def accounts_file(run_id):
     return p.SECRETS / ('cfmeet-web-journey-' + run_id + '.json')
 
 
-def prepare(run_id, include_user=False):
+def prepare(run_id, include_user=False, include_messaging=False):
     import app_acceptance
     people = app_acceptance.accounts('web-journey-' + run_id, count=3)
     for person in people:
@@ -69,6 +69,11 @@ def prepare(run_id, include_user=False):
         person['labels'] = {x['cfMeetId']: ((x.get('alias') or '').strip() or (x.get('displayName') or '').strip()
                                             or x['cfMeetId'])
                             for x in contacts if x.get('relationship') == 'CONNECTED'}
+    if include_messaging:
+        audience = hub(a['token'], '/contact-lists', 'POST', {'name': 'Browser acceptance'}, key=str(uuid.uuid4()))
+        contact = next(x for x in hub(a['token'], '/contacts')['data'] if x['cfMeetId'] == c['cfMeetId'])
+        hub(a['token'], '/contact-lists/' + audience['listId'] + '/members/' + contact['contactId'],
+            'PUT', key=str(uuid.uuid4()))
     assert b['cfMeetId'] in a['labels'] and c['cfMeetId'] in a['labels'], 'contacts are connected'
     assert a['cfMeetId'] in b['labels'] and a['cfMeetId'] in c['labels'], 'connections are mutual'
     # The API sign-ins used for the setup are ended; the browser signs in on its own.
@@ -81,6 +86,8 @@ def prepare(run_id, include_user=False):
         person['refreshToken'] = app_acceptance.refresh_token_for(person)
     keys = ('email', 'refreshToken', 'cfMeetId', 'labels') + (('user',) if include_user else ())
     fixtures = [{k: person[k] for k in keys} for person in people]
+    if include_messaging:
+        fixtures[0]['additionalRefreshTokens'] = [app_acceptance.refresh_token_for(a) for _ in range(2)]
     p.write_private(accounts_file(run_id), json.dumps(fixtures))
     print(json.dumps({'webJourneyFixtures': {'accounts': 3, 'emailVerified': True,
                                              'contactConnections': ['A-B', 'A-C'],

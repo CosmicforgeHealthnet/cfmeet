@@ -109,6 +109,6 @@ def run(operation, sha, run_id):
     elif operation == 'messaging-web-verify':
         # Fixtures for the real-website journey that the runner drives next (web_journey.py).
         import web_journey
-        web_journey.prepare(run_id)
+        web_journey.prepare(run_id, include_user=True, include_messaging=True)
     else:
         raise AssertionError('Unsupported Messaging operation')
