@@ -15,6 +15,7 @@ const pathways = [
   ["session", /^\/api\/session(?:\/refresh)?$/],
   ["account", /^\/api\/v1\/(?:auth|users)\//],
   ["entitlements", /capabilit|entitlement/],
+  ["meeting-join", /^\/api\/v2\/conferences\/[^/]+\/join$/],
   ["meetings", /\/api\/v2\/(?:meeting-spaces|conferences)/],
   ["contact-call-launch", /^\/api\/v2\/communications\/contacts\/[^/]+\/calls$/],
   ["hub-call-history", /^\/api\/v2\/communications\/calls\/history$/],
@@ -66,7 +67,7 @@ async function openProfile(fixture, label) {
   page.on("response", (response) => {
     const type = category(response.url());
     if (!type || (response.status() < 400 && ![
-      "session", "calling-identity", "calling-endpoints", "signaling-credentials",
+      "session", "meeting-join", "calling-identity", "calling-endpoints", "signaling-credentials",
       "incoming-offers", "offer-acknowledgment", "offer-accept", "calling-media-credentials",
     ].includes(type))) return;
     const key = `${label}:${type}:${response.request().method()}:${response.status()}`;
@@ -134,6 +135,16 @@ function button(page, name) {
   return page.getByRole("button", { name, exact: typeof name === "string" });
 }
 
+function failureKind(error) {
+  const message = error?.message ?? "";
+  if (message.includes("intercepts pointer events")) return "pointer-intercepted";
+  if (message.includes("element is not stable")) return "element-moving";
+  if (message.includes("element is not enabled")) return "element-disabled";
+  if (message.includes("element is not visible")) return "element-hidden";
+  if (message.includes("element was detached")) return "element-detached";
+  return null;
+}
+
 async function check(name, run) {
   try {
     await run();
@@ -144,6 +155,8 @@ async function check(name, run) {
     evidence.checks[name] = error?.name === "TimeoutError" ? "TIMEOUT" : "FAIL";
     console.log(`${evidence.checks[name]} ${name} (${phase})`);
     (evidence.failureStages ??= {})[name] = phase;
+    const kind = failureKind(error);
+    if (kind) (evidence.browserActionFailures ??= {})[name] = kind;
     process.exitCode = 1;
     return false;
   }
@@ -200,7 +213,18 @@ try {
         await button(a, "Leave call").waitFor();
         phase = "guest pre-join";
         await b.bringToFront();
-        await button(b, "Join now").click();
+        const joined = b.waitForResponse((response) =>
+          category(response.url()) === "meeting-join" && response.request().method() === "POST",
+        );
+        const [response] = await Promise.all([joined, button(b, "Join now").click()]);
+        phase = "guest Meeting admission";
+        const body = await response.json().catch(() => null);
+        const admission = body?.participant?.admissionState;
+        evidence.guestAdmission = { status: response.status(), hasMediaCredentials: !!body?.rtc?.credential };
+        if (typeof admission === "string" && /^[A-Z_]{1,32}$/.test(admission)) {
+          evidence.guestAdmission.state = admission;
+        }
+        assert.ok(response.ok(), "guest Meeting join failed");
         phase = "live room controls";
         await Promise.all([button(a, "Leave call").waitFor(), button(b, "Leave call").waitFor()]);
       });
@@ -262,13 +286,23 @@ try {
           assert.ok(response.ok(), "contact call launch failed");
           phase = `${kind} incoming call dialog`;
           const accept = b.getByRole("alertdialog").getByRole("button", { name: "Accept", exact: true });
-          await accept.waitFor();
+          const acceptLabel = accept.getByText("Accept", { exact: true });
+          await acceptLabel.waitFor();
           await b.bringToFront();
+          const target = await acceptLabel.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            return {
+              buttonEnabled: !element.closest("button")?.disabled,
+              pointerReachesButton: !!hit && hit.closest("button") === element.closest("button"),
+            };
+          });
+          (evidence.acceptTargets ??= {})[kind] = target;
           phase = `${kind} incoming call click`;
           const answered = b.waitForResponse((response) =>
             category(response.url()) === "offer-accept" && response.request().method() === "POST",
           );
-          const clicked = accept.click().then(() => { phase = `${kind} incoming call answer response`; });
+          const clicked = acceptLabel.click({ timeout: 8_000 }).then(() => { phase = `${kind} incoming call answer response`; });
           const [answer] = await Promise.all([answered, clicked]);
           assert.ok(answer.ok(), "incoming call was not accepted");
         });
