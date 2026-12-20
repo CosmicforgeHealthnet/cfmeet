@@ -115,6 +115,17 @@ test("the chat list never shows a blank bar for a private message", () => {
 // Production: one encrypted group answered 409 to the same commit on every page load. A 409
 // now leads to the current group state, and from there to joining again, catching up or
 // stopping; a commit the server is certain to refuse is never built or sent.
+test("a newly signed-in browser waits for the removal commit before joining a private chat", () => {
+  const hasRevokedDevice = { mlsEpoch: 7, pendingRemovals: [{ deviceId: dev(1) }], groupInfo: "current", groupInfoEpoch: 7 };
+  const joinedBrowser = { external: false, localEpoch: 7, state: hasRevokedDevice, removes: [dev(1)] };
+  assert.equal(mayCommit(joinedBrowser), true, "an existing device can commit the removal");
+  for (const refusedAt of [undefined, mlsStateFingerprint(hasRevokedDevice)]) {
+    assert.equal(mayCommit({ external: true, localEpoch: null, state: hasRevokedDevice, refusedAt }), false);
+  }
+  const rekeyed = { mlsEpoch: 8, pendingRemovals: [], groupInfo: "after removal", groupInfoEpoch: 8 };
+  assert.equal(mayCommit({ external: true, localEpoch: null, state: rekeyed }), true);
+});
+
 test("a refused MLS commit is never retried blindly", () => {
   const state = (extra = {}) => ({ mlsEpoch: 7, pendingRemovals: [], groupInfo: "GI", groupInfoEpoch: 7, ...extra });
   const pending = state({ pendingRemovals: [{ deviceId: "dev-old" }] });

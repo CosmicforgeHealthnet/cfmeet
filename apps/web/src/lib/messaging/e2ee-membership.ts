@@ -99,10 +99,10 @@ export function mlsStateFingerprint(state: MlsGroupStateLike): string {
  *
  * * `refusedAt`: the fingerprint at which this chat's last commit was refused; the same
  *   state means the same answer, so nothing is sent until the group moves on.
- * * An external commit (`external`: this device joins by itself) needs the current
- *   epoch's GroupInfo. (Pending removals do not stop the first attempt: the server drops
- *   those of devices outside the GroupInfo's tree; any other refuses the join, and that
- *   refusal is remembered through `refusedAt`.)
+ * * An external commit needs the current epoch's GroupInfo and no pending removals.
+ *   The server prunes removals for devices outside the published tree when it records
+ *   them. A remaining removal needs a current member to commit it before another
+ *   device can join.
  * * A member's commit must be made in the server's current epoch (a device whose local
  *   group is behind, e.g. stuck after a commit it could not process, never commits) and
  *   must carry every pending removal.
@@ -118,7 +118,10 @@ export function mayCommit(input: {
   if (!state) return false;
   if (refusedAt && refusedAt === mlsStateFingerprint(state)) return false;
   const pendingCovered = state.pendingRemovals.every((p) => removes.includes(p.deviceId));
-  if (external) return !!state.groupInfo && (state.groupInfoEpoch == null || state.groupInfoEpoch === state.mlsEpoch);
+  if (external) {
+    return state.pendingRemovals.length === 0 && !!state.groupInfo &&
+      (state.groupInfoEpoch == null || state.groupInfoEpoch === state.mlsEpoch);
+  }
   return localEpoch !== null && localEpoch === state.mlsEpoch && pendingCovered;
 }
 
