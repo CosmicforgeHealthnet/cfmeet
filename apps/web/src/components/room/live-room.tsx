@@ -42,7 +42,7 @@ import Sidebar from "@/components/room/sidebar";
 import FooterControls, { mediaErrorText } from "@/components/room/footer-controls";
 import { toast } from "@/components/ui/toast";
 import { DeviceRecordingProvider } from "@/components/recording/DeviceRecording";
-import { roomJoinData, type RoomJoinData } from "@/lib/prejoin";
+import { replacementRoomJoinData, type RoomJoinData } from "@/lib/prejoin";
 import type { JoinConferenceResponse } from "@/types/generated/meeting-service";
 import { useRouter } from "next/navigation";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -162,11 +162,16 @@ export default function LiveRoom({ joinData, initialVideo = true, initialAudio =
         displayName: me.data?.displayName || undefined,
         previousSessionId: joinData.participantSessionId,
       });
-      if (recoveryStopped()) return;
-      if (response.participantToken) storageStore.setParticipantToken(response.participantToken);
-      storageStore.setV2JoinData(response);
-      const next = roomJoinData(response as unknown as JoinConferenceResponse, joinData.isGuest);
-      if (next?.participantSessionId && next.participantSessionId !== joinData.participantSessionId && onRejoin) {
+      const next = replacementRoomJoinData(response as unknown as JoinConferenceResponse, joinData);
+      if (recoveryStopped()) {
+        // Leave can win while admission is in flight. Close the newly issued session
+        // too, without updating this browser's session state after it has left.
+        if (next?.participantSessionId) await conferencesService.leave(joinData.conferenceId, { participantSessionId: next.participantSessionId }).catch(() => {});
+        return;
+      }
+      if (next && onRejoin) {
+        if (response.participantToken) storageStore.setParticipantToken(response.participantToken);
+        storageStore.setV2JoinData(response);
         replaced.current = true;
         onRejoin(next, wantedMedia);
         return;

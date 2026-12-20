@@ -44,7 +44,9 @@ export const MANAGING_ROLES: Role[] = ["OWNER", "HOST", "CO_HOST"];
  * Maps a join response: room data when media credentials were issued, `null` when the caller
  * waits for admission (`rtcStatus: NOT_ISSUED_WAITING`), an error otherwise.
  */
-export function roomJoinData(response: Pick<JoinConferenceResponse, "conference" | "participant" | "participantSession" | "permissions" | "mediaContext" | "rtc" | "rtcStatus">, isGuest: boolean): RoomJoinData | null {
+type RoomAdmission = Pick<JoinConferenceResponse, "conference" | "participant" | "participantSession" | "permissions" | "mediaContext" | "rtc" | "rtcStatus">;
+
+export function roomJoinData(response: RoomAdmission, isGuest: boolean): RoomJoinData | null {
   if (!response.rtc) {
     if (response.rtcStatus === "NOT_ISSUED_WAITING" && response.participant.admissionState === "WAITING") return null;
     throw new Error("Media access is unavailable for this conference.");
@@ -61,6 +63,14 @@ export function roomJoinData(response: Pick<JoinConferenceResponse, "conference"
     rtcToken: response.rtc.credential,
     rtcUrl: response.rtc.url,
   };
+}
+
+/** Full transport recovery needs a new session for the same meeting participant. */
+export function replacementRoomJoinData(response: RoomAdmission, previous: RoomJoinData): RoomJoinData | null {
+  const next = roomJoinData(response, previous.isGuest);
+  if (!next?.participantSessionId || next.participantSessionId === previous.participantSessionId ||
+      next.conferenceId !== previous.conferenceId || next.participantId !== previous.participantId) return null;
+  return next;
 }
 
 export interface PreJoinRequirements {

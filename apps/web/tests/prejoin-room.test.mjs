@@ -93,6 +93,12 @@ test("room data comes only from a v2 join response; waiting returns null", () =>
   });
   assert.equal(prejoin.roomJoinData({ ...response, rtc: null, rtcStatus: "NOT_ISSUED_WAITING", participant: { ...response.participant, admissionState: "WAITING" } }, false), null);
   assert.throws(() => prejoin.roomJoinData({ ...response, rtc: null, rtcStatus: "PROVIDER_CONTROL_DISABLED" }, false), /Media access/);
+  const previous = prejoin.roomJoinData(response, true);
+  const updated = { ...response, participantSession: { id: "ps2" } };
+  assert.equal(prejoin.replacementRoomJoinData(updated, previous).participantSessionId, "ps2");
+  assert.equal(prejoin.replacementRoomJoinData(response, previous), null, "the prior session cannot recover a terminal disconnect");
+  assert.equal(prejoin.replacementRoomJoinData({ ...updated, participant: { ...updated.participant, id: "p2" } }, previous), null);
+  assert.equal(prejoin.replacementRoomJoinData({ ...updated, conference: { ...updated.conference, id: "c2" } }, previous), null);
   assert.equal(prejoin.roomPhase("LIVE"), "live");
   assert.equal(prejoin.roomPhase("ENDED"), "closed");
   assert.equal(prejoin.roomPhase("WAITING"), "not-started");
