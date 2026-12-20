@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BellRing } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useCalling } from "@/context/CallingContext";
 import { MessagingEngine } from "@/lib/messaging/engine";
 import { enableWebPush, webPushAvailable, webPushEnabled, webPushSupported } from "@/lib/messaging/web-push";
 import { loadRecord, neverAgain, reminderView, saveRecord, snooze, type ReminderView } from "@/lib/push-reminder";
@@ -16,6 +17,7 @@ const RECHECK_MS = 10 * 60 * 1000;
  * 24 hours after "Not now", again if push is turned off later, never after "Don't show again".
  */
 export function PushReminder({ signedIn }: { signedIn: boolean }) {
+  const calling = useCalling();
   const [view, setView] = useState<ReminderView>({ show: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +52,9 @@ export function PushReminder({ signedIn }: { signedIn: boolean }) {
     };
   }, [check]);
 
-  if (!view.show) return null;
+  // A modal locks pointer and keyboard input outside it, including the call controls.
+  const callInProgress = calling?.placing || calling?.media || calling?.device.invitations.some((offer) => offer.actionable);
+  if (!view.show || callInProgress) return null;
 
   const later = () => { saveRecord(snooze(loadRecord(), Date.now())); setError(null); setView({ show: false }); };
   const never = () => { saveRecord(neverAgain(loadRecord())); setError(null); setView({ show: false }); };
