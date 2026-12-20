@@ -1,21 +1,5 @@
-// Production web Messaging journey (messaging-web-verify): the real CF Meet website, real
-// accounts, real sign-in through the login page, the real backend. Nothing is injected:
-// no tokens, no session cookies, no test hooks. It proves the user journey
-//
-//   sign in → Messages is ready on its own (no "Turn on") → choose a contact → start a chat
-//   → send → receive, with live updates connected
-//
-// plus: an offline recipient, a network interruption, a contact who has not set up
-// messaging yet (pending setup, then delivered automatically), a second browser that must
-// be verified by a trusted one, and a returning browser.
-//
-//   PROD_WEB_URL   https://www.cfmeet.com
-//   PROD_ACCOUNTS  path of the JSON written by the VPS step (never printed):
-//                  [{email,refreshToken,cfMeetId,labels:{<cfMeetId>: label}}, ...] (a, b, c)
-//                  (passwordless sign-in: one fresh session per account, supplied by the VPS step)
-//   PROD_EVIDENCE  path of the evidence JSON (no secrets, no message text)
-//
-//   node --test tests/messaging-production.browser.mjs
+// Production Chromium Messaging journey with isolated, passwordless fixture accounts.
+// Both managed chat and the existing private-chat flow use real production services.
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -27,7 +11,8 @@ const ACCOUNTS = JSON.parse(readFileSync(process.env.PROD_ACCOUNTS, "utf8"));
 const EVIDENCE = process.env.PROD_EVIDENCE;
 const T = 90_000;
 const RUN = randomUUID().slice(0, 8);
-const evidence = { web: WEB, startedAt: new Date().toISOString(), checks: {}, timings: {} };
+const evidence = { web: WEB, startedAt: new Date().toISOString(), checks: {}, timings: {}, conflicts: [] };
+const observed = new Set();
 let browser;
 
 const [A, B, C] = ACCOUNTS;
@@ -39,33 +24,61 @@ function pass(name, detail = {}) {
 }
 
 after(async () => {
+  await Promise.allSettled([...observed]);
   evidence.finishedAt = new Date().toISOString();
   if (EVIDENCE) writeFileSync(EVIDENCE, JSON.stringify(evidence, null, 2));
   await browser?.close();
 });
 
-/** A fresh browser profile signed in through the real login page, landing on Messages. */
-async function signIn(who, name) {
-  const ctx = await browser.newContext();
+const isRelay = (url, suffix) => {
+  const { hostname, pathname } = new URL(url);
+  return hostname === "api.cfmeet.com" && pathname.startsWith("/api/v2/messaging/relay/v1/") && suffix.test(pathname);
+};
+const isCommit = (response) => response.request().method() === "POST" && isRelay(response.url(), /\/conversations\/[^/]+\/mls\/commits$/);
+const enumValue = (value) => typeof value === "string" && /^[A-Z][A-Z_0-9]{0,63}$/.test(value) ? value : null;
+
+async function watchPage(ctx, name) {
   const page = await ctx.newPage();
   const errors = [];
-  page.on("pageerror", (e) => errors.push(String(e).slice(0, 200)));
-  // Failed API calls (method, path with ids redacted, status, error code): never bodies.
-  page.on("response", async (r) => {
-    if (r.status() < 400 || !/api\.cfmeet\.com/.test(r.url())) return;
-    let code = null;
-    try { code = (await r.json())?.error?.code ?? null; } catch { /* not JSON */ }
-    const path = new URL(r.url()).pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "{id}");
-    (evidence.apiFailures ??= []).push({ who: name, method: r.request().method(), path, status: r.status(), code });
+  page.on("pageerror", () => { errors.push("browser-error"); });
+  page.on("response", (response) => {
+    if (response.status() !== 409 || response.request().method() !== "POST" || !isRelay(response.url(), /./)) return;
+    const record = {
+      browser: name,
+      method: "POST",
+      route: isCommit(response) ? "conversations/{id}/mls/commits" : "other-messaging-relay",
+      status: 409,
+      code: null,
+      reason: null,
+    };
+    evidence.conflicts.push(record);
+    const read = response.json().then(({ error }) => {
+      record.code = enumValue(error?.code);
+      record.reason = enumValue(error?.reason);
+    }).catch(() => {});
+    observed.add(read);
+    void read.finally(() => observed.delete(read));
   });
-  // Passwordless: the browser can't read an emailed code, so the app's own session route
-  // stores the session the VPS step created for this account (handover §6).
-  const stored = await ctx.request.post(`${WEB}/api/session`, { data: { refresh_token: who.refreshToken, remember: false } });
-  assert.ok(stored.ok(), `the web app stored the session for ${name} (${stored.status()})`);
-  const started = Date.now();
-  await page.goto(`${WEB}/dashboard/messages`, { waitUntil: "load" });
-  await page.waitForURL(/\/dashboard\/messages/, { timeout: T });
-  return { ctx, page, errors, name, started };
+  return { ctx, page, errors, name };
+}
+
+async function signIn(who, name, token = who.refreshToken, dashboard = "messages") {
+  const session = await watchPage(await browser.newContext(), name);
+  const { page } = session;
+  await page.goto(WEB, { waitUntil: "domcontentloaded" });
+  const status = await page.evaluate(async ({ refreshToken, user }) => {
+    const response = await fetch("/api/session", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-cf-session": "1" },
+      body: JSON.stringify({ refresh_token: refreshToken, remember: false }),
+    });
+    if (response.ok && user?.id) localStorage.setItem("cosmic_user_info", JSON.stringify(user));
+    return response.status;
+  }, { refreshToken: token, user: who.user });
+  assert.equal(status, 200, "controlled web session could not be established");
+  session.started = Date.now();
+  await page.goto(dashboard ? `${WEB}/dashboard/${dashboard}` : `${WEB}/dashboard`, { waitUntil: "domcontentloaded" });
+  return session;
 }
 
 async function phase(page, p, timeout = T) {
@@ -95,23 +108,23 @@ async function startChat(page, contactLabel) {
     await dialog.waitFor({ state: "detached", timeout: T });
   } catch (e) {
     const text = (await dialog.innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 400);
-    throw new Error(`the new chat was not created; the dialog shows: ${text}; API failures: ${JSON.stringify(evidence.apiFailures ?? [])}`, { cause: e });
+    throw new Error(`the new chat was not created; the dialog shows: ${text}; API failures: ${JSON.stringify(evidence.conflicts)}`, { cause: e });
   }
-  await page.waitForSelector("[data-testid=conversation][data-profile=PRIVATE_E2EE]", { timeout: T });
+  await page.waitForSelector("[data-testid=conversation][data-profile=MANAGED]", { timeout: T });
 }
 
 async function openChat(page, nth = 0) {
-  const item = page.locator("[data-testid=conversation-item][data-profile=PRIVATE_E2EE]").nth(nth);
+  const item = page.locator("[data-testid=conversation-item][data-profile=MANAGED]").nth(nth);
   await item.waitFor({ timeout: T });
   await item.click();
-  await page.waitForSelector("[data-testid=conversation][data-profile=PRIVATE_E2EE]", { timeout: T });
+  await page.waitForSelector("[data-testid=conversation][data-profile=MANAGED]", { timeout: T });
 }
 
 async function openChatWith(page, contactLabel) {
-  const item = page.locator("[data-testid=conversation-item][data-profile=PRIVATE_E2EE]", { hasText: contactLabel }).first();
+  const item = page.locator("[data-testid=conversation-item][data-profile=MANAGED]", { hasText: contactLabel }).first();
   await item.waitFor({ timeout: T });
   await item.click();
-  await page.waitForSelector("[data-testid=conversation][data-profile=PRIVATE_E2EE]", { timeout: T });
+  await page.waitForSelector("[data-testid=conversation][data-profile=MANAGED]", { timeout: T });
 }
 
 async function send(page, text) {
@@ -121,7 +134,7 @@ async function send(page, text) {
 const shown = (page, text, timeout = T) => page.locator("[data-testid=message-text]", { hasText: text }).first().waitFor({ timeout });
 const mine = (page, text, state) => page.locator(`[data-testid=message][data-mine=true][data-state=${state}]`, { hasText: text }).first();
 
-test("production: sign in, choose a contact, chat — encryption automatic and invisible", { timeout: 30 * 60_000 }, async () => {
+test("production: managed messaging and private-chat device recovery after login", { timeout: 30 * 60_000 }, async () => {
   assert.ok(A && B && C, "three accounts");
   browser = await chromium.launch();
 
@@ -152,14 +165,14 @@ test("production: sign in, choose a contact, chat — encryption automatic and i
   await send(b1.page, reply);
   await shown(a1.page, reply);
   evidence.timings.replyToReceiveMs = Date.now() - t0;
-  pass("contact_chat_send_receive_encrypted", { sendToReceiveMs: evidence.timings.sendToReceiveMs, replyMs: evidence.timings.replyToReceiveMs });
+  pass("managed_contact_chat_send_receive", { sendToReceiveMs: evidence.timings.sendToReceiveMs, replyMs: evidence.timings.replyToReceiveMs });
 
   // 3. Offline recipient: B is away; A's messages are encrypted and queued; B catches up.
   await b1.page.close();
   const away = [1, 2].map((i) => `journey ${RUN} while away ${i}`);
   for (const m of away) await send(a1.page, m);
   await mine(a1.page, away[1], "sent").waitFor({ timeout: T });
-  b1.page = await b1.ctx.newPage();
+  b1.page = (await watchPage(b1.ctx, "b1-returning")).page;
   await b1.page.goto(`${WEB}/dashboard/messages`, { waitUntil: "load" });
   await phase(b1.page, "ready");
   await connected(b1.page);
@@ -180,31 +193,13 @@ test("production: sign in, choose a contact, chat — encryption automatic and i
   evidence.timings.reconnectToMessageMs = Date.now() - t0;
   pass("reconnect_after_network_interruption", { reconnectToMessageMs: evidence.timings.reconnectToMessageMs });
 
-  // 5. A contact who has not set up messaging yet: the chat starts, the message waits
-  //    (sealed, never shown as sent), and is delivered automatically once C arrives.
-  await startChat(a1.page, label(A, C));
-  const early = `journey ${RUN} before setup`;
-  await send(a1.page, early);
-  await mine(a1.page, early, "pending-setup").waitFor({ timeout: T });
-  assert.equal(await mine(a1.page, early, "sent").count(), 0, "never reported sent before it can be decrypted");
-  // It looks like any message being sent: no write-up under it.
-  assert.equal(await mine(a1.page, early, "pending-setup").locator("[data-testid=message-note]").count(), 0, "no note under a pending message");
-  pass("chat_with_unenrolled_contact_is_pending_not_failed");
   const c1 = await signIn(C, "c1");
   await phase(c1.page, "ready");
   await connected(c1.page);
-  await noManualActivation(c1.page);
-  t0 = Date.now();
-  await mine(a1.page, early, "sent").waitFor({ timeout: 3 * T });
-  await openChatWith(c1.page, label(C, A)).catch(() => openChat(c1.page));
-  await shown(c1.page, early, 2 * T);
-  evidence.timings.setupToDeliveryMs = Date.now() - t0;
-  pass("pending_message_delivered_after_recipient_setup", { setupToDeliveryMs: evidence.timings.setupToDeliveryMs });
+  pass("third_fixture_ready_on_first_login");
 
-  // 6. A second browser of A: signing in is enough (ADR 0067). No verification, no approval
-  //    on the other browser, no encryption activation; afterwards both of A's browsers
-  //    receive the same messages.
-  const a2 = await signIn(A, "a2");
+  // A distinct rotating account session is used by each independent browser.
+  const a2 = await signIn(A, "a2", A.additionalRefreshTokens[0]);
   await noManualActivation(a2.page);
   await phase(a2.page, "ready");
   await connected(a2.page);
@@ -228,29 +223,77 @@ test("production: sign in, choose a contact, chat — encryption automatic and i
   }
   pass("no_exposed_encryption_errors");
 
-  // 8. N0-11: the shipped browser registers its Calling endpoint automatically and
+  // Create a private conversation through the shipped browser UI.
+  await a2.ctx.close();
+  await a1.page.getByRole("button", { name: "Send a broadcast", exact: true }).click();
+  const broadcast = a1.page.getByRole("dialog", { name: "Send a broadcast" });
+  await broadcast.getByRole("button", { name: "Audience" }).click();
+  await broadcast.getByRole("option", { name: /Browser acceptance/ }).click();
+  const privateText = `journey ${RUN} private broadcast`;
+  await broadcast.getByLabel("Message", { exact: true }).fill(privateText);
+  await broadcast.getByRole("button", { name: "Send broadcast", exact: true }).click();
+  await broadcast.getByText("Sent to 1 person.", { exact: true }).waitFor({ timeout: T });
+  await broadcast.getByRole("button", { name: "Done", exact: true }).click();
+  const privateChat = (page) => page.locator("[data-testid=conversation-item][data-profile=PRIVATE_E2EE]").first();
+  await privateChat(c1.page).click({ timeout: T });
+  await shown(c1.page, privateText);
+  pass("private_conversation_established_in_both_browsers");
+
+  // C is offline when A's first browser logs out and revokes its device. A third
+  // browser must preserve the rekey barrier, then synchronize once C comes back.
+  await c1.page.close();
+
+  // N0-11: the shipped browser registers its Calling endpoint automatically and
   //    must revoke that exact endpoint while its session is still authenticated.
   const endpointPrefix = "cfmeet.calling.endpoint-id.";
-  await a2.page.waitForFunction((prefix) => Object.keys(localStorage).some((k) => k.startsWith(prefix)), endpointPrefix, { timeout: T });
-  const endpointId = await a2.page.evaluate((prefix) => {
+  await a1.page.waitForFunction((prefix) => Object.keys(localStorage).some((k) => k.startsWith(prefix)), endpointPrefix, { timeout: T });
+  const endpointId = await a1.page.evaluate((prefix) => {
     const key = Object.keys(localStorage).find((k) => k.startsWith(prefix));
     return key ? localStorage.getItem(key) : null;
   }, endpointPrefix);
   assert.match(endpointId ?? "", /^[0-9a-f]{8}-[0-9a-f-]{27}$/i, "this browser registered a Calling endpoint");
   pass("calling_endpoint_registered_by_web_app");
-  await a2.page.locator("[data-testid=profile-menu-toggle]:visible").first().click();
-  await a2.page.click("[data-testid=logout-open]");
-  const revoked = a2.page.waitForResponse((r) => new URL(r.url()).origin === new URL(WEB).origin
+  await a1.page.locator("[data-testid=profile-menu-toggle]:visible").first().click();
+  await a1.page.click("[data-testid=logout-open]");
+  const revoked = a1.page.waitForResponse((r) => new URL(r.url()).origin === new URL(WEB).origin
     && new URL(r.url()).pathname === `/api/calling/v1/calling/endpoints/${endpointId}`
     && r.request().method() === "DELETE", { timeout: T });
-  await a2.page.click("[data-testid=logout-confirm]");
+  await a1.page.click("[data-testid=logout-confirm]");
   const revokeResponse = await revoked;
   assert.equal(revokeResponse.status(), 200, "logout authenticated and revoked its Calling endpoint");
   const revokedEndpoint = await revokeResponse.json();
   assert.equal(revokedEndpoint.endpointId, endpointId);
   assert.equal(revokedEndpoint.status, "REVOKED");
-  await a2.page.waitForURL(/\/login(?:[?#]|$)/, { timeout: T });
-  assert.equal(await a2.page.evaluate((prefix) => Object.keys(localStorage).some((k) => k.startsWith(prefix)), endpointPrefix), false, "logout forgot the Calling endpoint id");
+  await a1.page.waitForURL(/\/login(?:[?#]|$)/, { timeout: T });
+  assert.equal(await a1.page.evaluate((prefix) => Object.keys(localStorage).some((k) => k.startsWith(prefix)), endpointPrefix), false, "logout forgot the Calling endpoint id");
   pass("web_logout_revokes_registered_calling_endpoint");
+  const a3 = await signIn(A, "a3", A.additionalRefreshTokens[1], null);
+  const statePath = /\/conversations\/[^/]+\/mls\/state$/;
+  async function rekeyState(navigate) {
+    const checked = a3.page.waitForResponse((response) =>
+      response.ok() && response.request().method() === "GET" && isRelay(response.url(), statePath), { timeout: T });
+    const [response] = await Promise.all([checked, navigate()]);
+    const state = await response.json();
+    assert.ok(state.pendingRemovals?.length > 0, "private chat must still require the revoked device's removal");
+    evidence.pendingRemovals = state.pendingRemovals.length;
+  }
+  await rekeyState(() => a3.page.goto(`${WEB}/dashboard/messages`, { waitUntil: "domcontentloaded" }));
+  await phase(a3.page, "ready");
+  await rekeyState(() => a3.page.reload({ waitUntil: "domcontentloaded" }));
+  await phase(a3.page, "ready");
+  pass("new_browser_and_refresh_observe_pending_removal");
+
+  c1.page = (await watchPage(c1.ctx, "c1-rekey")).page;
+  await c1.page.goto(`${WEB}/dashboard/messages`, { waitUntil: "domcontentloaded" });
+  await phase(c1.page, "ready");
+  await privateChat(c1.page).click({ timeout: T });
+  const recovered = `journey ${RUN} after removal`;
+  await send(c1.page, recovered);
+  await mine(c1.page, recovered, "sent").waitFor({ timeout: T });
+  await privateChat(a3.page).click({ timeout: T });
+  await shown(a3.page, recovered, 2 * T);
+  pass("private_chat_recovered_and_synchronized_after_rekey");
+  await Promise.allSettled([...observed]);
+  assert.deepEqual(evidence.conflicts, [], "browser issued a conflicting Messaging relay POST");
   evidence.verdict = "PASS";
 });

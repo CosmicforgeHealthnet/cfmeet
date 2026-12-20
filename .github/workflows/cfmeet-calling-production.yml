@@ -186,7 +186,7 @@ jobs:
             "cat '/opt/cfmeet-core/secrets/cfmeet-web-journey-$GITHUB_RUN_ID.json'" > "$accounts"
           # Passwordless sign-in: each fixture carries a fresh session's refresh token.
           python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert len(v)==3 and all(x["email"] and x["refreshToken"] for x in v)' "$accounts"
-          for p in $(python3 -c 'import json,sys; print(" ".join(x["refreshToken"] for x in json.load(open(sys.argv[1]))))' "$accounts"); do echo "::add-mask::$p"; done
+          for p in $(python3 -c 'import json,sys; print(" ".join(t for x in json.load(open(sys.argv[1])) for t in [x["refreshToken"], *x.get("additionalRefreshTokens", [])]))' "$accounts"); do echo "::add-mask::$p"; done
           cd apps/web
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
