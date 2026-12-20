@@ -85,6 +85,8 @@ def inspect_runtime(sha, run_id):
 def run(operation, sha, run_id):
     if operation == 'messaging-inspect':
         inspect_runtime(sha, run_id)
+        import messaging_conflict_evidence
+        messaging_conflict_evidence.report()
     elif operation == 'messaging-configure':
         import messaging_runtime
         messaging_runtime.configure(sha, run_id)
