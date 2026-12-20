@@ -177,11 +177,19 @@ async function endMeeting() {
   await a.waitForURL(/\/dashboard/, { timeout: 15_000 });
 }
 
-async function endCall() {
-  const dock = a.getByRole("region", { name: "Active call", exact: true });
-  const end = dock.getByRole("button", { name: /^(End call|Leave|Cancel call|Cancel)$/ });
-  if (!(await end.isVisible())) return;
-  await end.click({ timeout: 8_000 });
+async function endCall(accepted) {
+  const page = accepted ? b : a;
+  const dock = page.getByRole("region", { name: "Active call", exact: true });
+  if (accepted) {
+    const ended = page.waitForResponse((response) =>
+      /\/api\/calling\/v1\/calls\/[^/]+\/end$/.test(new URL(response.url()).pathname) &&
+      response.request().method() === "POST" && response.ok(),
+    );
+    await Promise.all([ended, dock.getByRole("button", { name: "End call", exact: true }).click()]);
+  } else {
+    const cancel = dock.getByRole("button", { name: /^(Cancel call|Cancel)$/ });
+    if (await cancel.isVisible()) await cancel.click({ timeout: 8_000 });
+  }
   await dock.waitFor({ state: "hidden", timeout: 15_000 });
 }
 
@@ -253,8 +261,9 @@ try {
 
     for (const video of [false, true]) {
       const kind = video ? "Video" : "Voice";
+      let accepted = false;
       try {
-        const accepted = await check(`${kind} call rang and was accepted in the browser`, async () => {
+        accepted = await check(`${kind} call rang and was accepted in the browser`, async () => {
           phase = "open Contacts and Calls dashboards";
           const ready = b.waitForResponse((response) =>
             category(response.url()) === "incoming-offers" && response.ok(),
@@ -335,7 +344,7 @@ try {
         });
       } finally {
         (evidence.callBrowserState ??= {})[kind] = await browserState(b);
-        await check(`${kind} call fixture ended`, endCall);
+        await check(`${kind} call fixture ended`, () => endCall(accepted));
       }
     }
   }
