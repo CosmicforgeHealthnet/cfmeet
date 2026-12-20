@@ -57,6 +57,11 @@ async function openProfile(fixture, label) {
     });
   });
   const page = await context.newPage();
+  await page.addLocatorHandler(page.getByTestId("push-reminder"), async (reminder) => {
+    await reminder.getByRole("button", { name: "Not now", exact: true }).click();
+    const dismissals = (evidence.notificationPromptDismissals ??= {});
+    dismissals[label] = (dismissals[label] ?? 0) + 1;
+  });
   page.on("websocket", (socket) => {
     const url = new URL(socket.url());
     if (url.hostname !== "api.cfmeet.com" || !url.pathname.includes("signaling")) return;
@@ -295,6 +300,7 @@ try {
             return {
               buttonEnabled: !element.closest("button")?.disabled,
               pointerReachesButton: !!hit && hit.closest("button") === element.closest("button"),
+              notificationPromptOpen: !!document.querySelector('[data-testid="push-reminder"]'),
             };
           });
           (evidence.acceptTargets ??= {})[kind] = target;
