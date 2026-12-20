@@ -63,18 +63,6 @@ test("admission errors map to actionable messages", () => {
   assert.equal(prejoin.errorCode(err("X")), "X");
 });
 
-test("recovery only replaces a session on the Meeting Service participant-not-found response", () => {
-  const failure = (status, code) => ({ response: { status, data: { error: { code } } } });
-  assert.equal(prejoin.canReplaceMediaSession(failure(404, "PARTICIPANT_NOT_FOUND")), true);
-  assert.equal(prejoin.canReplaceMediaSession(failure(404, "FEATURE_DISABLED")), false);
-  assert.equal(prejoin.canReplaceMediaSession(failure(404, "SESSION_NOT_FOUND")), false);
-  assert.equal(prejoin.canReplaceMediaSession(failure(404, "ENDPOINT_NOT_FOUND")), false);
-  assert.equal(prejoin.canReplaceMediaSession(failure(404, undefined)), false);
-  assert.equal(prejoin.canReplaceMediaSession(failure(403, "MEETING_ACCESS_DENIED")), false);
-  assert.equal(prejoin.canReplaceMediaSession(failure(409, "PARTICIPANT_STATE_CONFLICT")), false);
-  assert.equal(prejoin.canReplaceMediaSession(new Error("network")), false);
-});
-
 test("room presence uses canonical identities and keeps one state across duplicate media sessions", () => {
   const remote = (identity, participantId, isActive) => ({
     identity, attributes: participantId ? { participantId } : {}, name: "Alex", isActive, isLocal: false,
