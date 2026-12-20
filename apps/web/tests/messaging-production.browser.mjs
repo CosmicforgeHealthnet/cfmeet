@@ -67,7 +67,25 @@ async function watchPage(ctx, name) {
 
 async function signIn(who, name, token = who.refreshToken, dashboard = "messages") {
   const session = await watchPage(await browser.newContext(), name);
-  const { page } = session;
+  const { ctx, page } = session;
+  // This diagnostic reaches the rekey scenario on a production revision that still
+  // requests more contact-list members than the API supports. Regular acceptance
+  // goes through the browser's own requests.
+  if (process.env.PROD_LEGACY_AUDIENCE_PROBE === "true") {
+    await ctx.route((url) => url.hostname === "api.cfmeet.com" &&
+      /^\/api\/v2\/communications\/contact-lists\/[a-f0-9-]{36}$/.test(url.pathname) &&
+      url.searchParams.get("limit") === "200", async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        const original = await route.fetch();
+        const body = await original.json().catch(() => null);
+        const probe = { status: original.status(), code: enumValue(body?.error?.code) };
+        (evidence.audiencePageProbes ??= []).push(probe);
+        if (original.status() !== 400) return route.fulfill({ response: original });
+        const url = new URL(route.request().url());
+        url.searchParams.set("limit", "100");
+        await route.continue({ url: url.href });
+      });
+  }
   await page.goto(WEB, { waitUntil: "domcontentloaded" });
   const status = await page.evaluate(async ({ refreshToken, user }) => {
     const response = await fetch("/api/session", {
@@ -235,7 +253,16 @@ test("production: managed messaging and private-chat device recovery after login
   await a1.page.getByRole("button", { name: "Send a broadcast", exact: true }).click();
   const broadcast = a1.page.getByRole("dialog", { name: "Send a broadcast" });
   await broadcast.getByRole("button", { name: "Audience" }).click();
-  await broadcast.getByRole("option", { name: /Browser acceptance/ }).click();
+  const audience = a1.page.waitForResponse((response) =>
+    new URL(response.url()).hostname === "api.cfmeet.com" &&
+    /\/communications\/contact-lists\/[^/]+$/.test(new URL(response.url()).pathname) &&
+    response.request().method() === "GET", { timeout: T });
+  const [audienceResponse] = await Promise.all([
+    audience,
+    broadcast.getByRole("option", { name: /Browser acceptance/ }).getByRole("button").click(),
+  ]);
+  assert.equal(audienceResponse.status(), 200, "contact-list audience query failed");
+  assert.equal((await audienceResponse.json()).members?.length, 1, "fixture audience should contain exactly one contact");
   const privateText = `journey ${RUN} private broadcast`;
   await broadcast.getByLabel("Message", { exact: true }).fill(privateText);
   await broadcast.getByRole("button", { name: "Send broadcast", exact: true }).click();
