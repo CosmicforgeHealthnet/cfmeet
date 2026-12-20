@@ -27,10 +27,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createSignalingService, endpointsService } from "@/services/calling";
 import { callingErrorMessage } from "@/lib/calling/errors";
 import { renewalDelay } from "@/lib/calling/runtime-guard";
-import { mayReregister, offersToAcknowledge, signalingFailure } from "@/lib/calling/signaling-auth";
+import { mayReregister, offersToAcknowledge, signalingFailure, versionAfterOfferReceipt } from "@/lib/calling/signaling-auth";
 import { forgetEndpointId, isSigningOut, rememberEndpointId, type KeyValueStorage } from "@/lib/calling/endpoint-signout";
 import { callingKeys } from "./useCalls";
-import type { Endpoint, RecoveredInvitation } from "@/types/calling";
+import type { AcknowledgeResult, Endpoint, RecoveredInvitation } from "@/types/calling";
 
 export type DeviceStatus = "disabled" | "offline" | "connecting" | "online" | "reconnecting";
 
@@ -57,8 +57,7 @@ export function useCallingDevice(principalId?: string) {
   const registering = useRef(false);
   /** When this browser last re-registered after a rejected credential (C4). */
   const lastReregister = useRef<number | null>(null);
-  /** Offers already acknowledged by this browser (C1). */
-  const acknowledged = useRef<Set<string>>(new Set());
+  const receipts = useRef(new Map<string, Promise<AcknowledgeResult | null>>());
 
   const register = useCallback(async () => {
     if (!principalId || registering.current) return;
@@ -128,6 +127,8 @@ export function useCallingDevice(principalId?: string) {
     let renewal: ReturnType<typeof setTimeout> | undefined;
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     let attempts = 0;
+    let recoveries = 0;
+    let appliedRecovery = 0;
     /** The credential in use was refused (C4): never send it again. */
     const credentialRefused = (e: unknown): boolean => {
       const failure = signalingFailure(e);
@@ -153,24 +154,33 @@ export function useCallingDevice(principalId?: string) {
       }
       return true;
     };
-    const acknowledge = (offers: RecoveredInvitation[]) => {
-      for (const id of offersToAcknowledge(offers, acknowledged.current)) {
-        acknowledged.current.add(id);
-        void service.current?.acknowledge(id).catch((e) => {
+    const acknowledge = (current: NonNullable<typeof service.current>, offers: RecoveredInvitation[]) => {
+      for (const id of offersToAcknowledge(offers, receipts.current)) {
+        const receipt = current.acknowledge(id).catch((e) => {
           // A refused credential is handled once; an offer that just ended needs nothing.
-          if (!credentialRefused(e) && signalingFailure(e) === "transient") acknowledged.current.delete(id);
+          if (service.current === current && !credentialRefused(e) && receipts.current.get(id) === receipt) {
+            receipts.current.delete(id);
+          }
+          return null;
         });
+        receipts.current.set(id, receipt);
       }
     };
     const recover = async () => {
       // No credential (refused, or being re-minted): nothing to poll with.
       const current = service.current;
       if (!current) return;
+      const request = ++recoveries;
       try {
         const result = await current.invitations();
-        if (!stopped && result) {
+        if (!stopped && service.current === current && request > appliedRecovery) {
+          appliedRecovery = request;
+          const live = new Set(result.data.filter((offer) => offer.actionable).map((offer) => offer.invitationId));
+          for (const id of receipts.current.keys()) {
+            if (!live.has(id)) receipts.current.delete(id);
+          }
+          acknowledge(current, result.data);
           setInvitations(result.data);
-          acknowledge(result.data);
         }
       } catch (e) { if (!stopped && !credentialRefused(e)) setError(callingErrorMessage(e)); }
     };
@@ -232,14 +242,20 @@ export function useCallingDevice(principalId?: string) {
       stopped = true; clearTimeout(reconnect); clearTimeout(renewal);
       clearInterval(heartbeat); clearInterval(recovery);
       socket?.close(); service.current = null;
+      receipts.current.clear();
     };
   }, [endpoint, principalId, queryClient, generation]);
 
   const answer = useCallback(async (invitation: RecoveredInvitation, accept: boolean) => {
-    if (!service.current) throw new Error("This browser is still connecting to calling. Try again in a moment.");
+    const current = service.current;
+    if (!current) throw new Error("This browser is still connecting to calling. Try again in a moment.");
+    // The automatic acknowledgement can change the version under this same button click.
+    const expectedVersion = await versionAfterOfferReceipt(invitation, receipts.current.get(invitation.invitationId));
+    if (service.current !== current) throw new Error("This browser is still connecting to calling. Try again in a moment.");
     const result = accept
-      ? await service.current.accept(invitation.invitationId, { expectedVersion: invitation.callVersion })
-      : await service.current.decline(invitation.invitationId, { expectedVersion: invitation.callVersion });
+      ? await current.accept(invitation.invitationId, { expectedVersion })
+      : await current.decline(invitation.invitationId, { expectedVersion });
+    receipts.current.delete(invitation.invitationId);
     setInvitations((current) => current.filter((i) => i.invitationId !== invitation.invitationId));
     await queryClient.invalidateQueries({ queryKey: callingKeys.all });
     return result;

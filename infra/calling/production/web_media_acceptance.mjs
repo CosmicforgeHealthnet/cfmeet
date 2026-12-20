@@ -314,29 +314,14 @@ try {
             };
           });
           (evidence.acceptTargets ??= {})[kind] = target;
-          const answerCall = async () => {
-            phase = `${kind} incoming call click`;
-            const answered = b.waitForResponse((response) =>
-              category(response.url()) === "offer-accept" && response.request().method() === "POST",
-            );
-            const clicked = acceptLabel.click({ timeout: 8_000 }).then(() => { phase = `${kind} incoming call answer response`; });
-            const [answer] = await Promise.all([answered, clicked]);
-            return answer;
-          };
-          let answer = await answerCall();
-          const failure = answer.status() === 409 ? await answer.json().catch(() => null) : null;
-          if (failure?.error?.code === "STALE_CALL_VERSION") {
-            (evidence.answerRetries ??= {})[kind] = "STALE_CALL_VERSION";
-            phase = `${kind} refresh ringing offer`;
-            await b.waitForResponse(async (response) => {
-              if (category(response.url()) !== "incoming-offers" || !response.ok()) return false;
-              const { data } = await response.json().catch(() => ({}));
-              return Array.isArray(data) && data.some((offer) =>
-                offer.callId === body?.callId && offer.status === "RINGING" && offer.actionable);
-            });
-            answer = await answerCall();
-          }
-          assert.ok(answer.ok(), "incoming call was not accepted");
+          phase = `${kind} incoming call click`;
+          const answered = b.waitForResponse((response) =>
+            category(response.url()) === "offer-accept" && response.request().method() === "POST",
+          );
+          const clicked = acceptLabel.click({ timeout: 8_000 }).then(() => { phase = `${kind} first answer response`; });
+          const [answer] = await Promise.all([answered, clicked]);
+          (evidence.firstAnswers ??= {})[kind] = answer.status();
+          assert.ok(answer.ok(), "the first answer must succeed");
         });
         if (accepted) await check(`${kind} call bidirectional browser ${video ? "audio and decoded video" : "audio"}`, async () => {
           phase = `${kind} call receiving tracks`;
