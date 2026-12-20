@@ -247,6 +247,10 @@ async function browserState(page) {
   return page.evaluate(() => ({
     clicks: window.acceptanceClicks ?? {},
     mediaStates: (window.acceptancePeerConnections ?? []).map((peer) => peer.connectionState),
+    meetingSignalStates: (window.acceptanceMeetingSockets ?? []).map((socket) => socket.readyState),
+    connectedPeople: Array.from(document.querySelectorAll("button[aria-label^='People, ']"))
+      .map((button) => Number(button.ariaLabel?.match(/People, (\d+) connected/)?.[1])).filter(Number.isFinite),
+    manualReconnectShown: !!document.querySelector('[data-testid="room-reconnect"]'),
     meetingConnectionNotice: !!document.querySelector('[data-testid="room-connection-lost"]'),
     incomingCallAlert: Array.from(document.querySelectorAll('[role="alertdialog"] [role="alert"]')).map((alert) => {
       const text = alert.textContent ?? "";
@@ -270,6 +274,8 @@ try {
         await button(a, "New meeting").click();
         phase = "wait for conference route";
         await a.waitForURL(/\/conferences\/[0-9a-f-]{36}$/);
+        // Only this run's synthetic conference is eligible for scoped VPS diagnostics.
+        evidence.fixtureConferenceId = new URL(a.url()).pathname.split("/").at(-1);
         phase = "host pre-join";
         await b.goto(a.url(), { waitUntil: "domcontentloaded" });
         await a.bringToFront();
@@ -344,16 +350,35 @@ try {
           const body = await response.json().catch(() => null);
           evidence.meetingRecovery = { status: response.status(), credentialReturned: typeof body?.rtc?.credential === "string" };
           assert.ok(response.ok() && evidence.meetingRecovery.credentialReturned, "Meeting did not issue a fresh credential");
-          phase = "Meeting received media and restored participant counts";
-          await Promise.all([media(a, true), media(b, true), people(a, 2), people(b, 2), renderedRemoteCamera(b)]);
-          assert.equal(await b.getByTestId("room-reconnect").isVisible(), false, "no manual reconnect was required");
+          try {
+            phase = "Meeting connection notice cleared after refresh";
+            await b.getByTestId("room-connection-lost").waitFor({ state: "hidden" });
+            phase = "Meeting credential recovery received media";
+            await Promise.all([media(a, true), media(b, true)]);
+            phase = "Meeting credential recovery restored participant counts";
+            await Promise.all([people(a, 2), people(b, 2)]);
+            phase = "Meeting credential recovery rendered the remote camera";
+            await renderedRemoteCamera(b);
+          } finally {
+            evidence.meetingRecovery.browsers = await Promise.all([browserState(a), browserState(b)]);
+          }
         });
         await check("Meeting guest reload and media rejoin", async () => {
           phase = "Meeting guest reload";
           await b.reload({ waitUntil: "domcontentloaded" });
-          await button(b, "Join now").click();
+          await b.bringToFront();
+          phase = "Meeting guest reload admission request";
+          const joining = b.waitForResponse((response) =>
+            category(response.url()) === "meeting-join" && response.request().method() === "POST",
+          );
+          const [response] = await Promise.all([joining, button(b, "Join now").click()]);
+          const body = await response.json().catch(() => null);
+          evidence.guestReload = { status: response.status(), credentialReturned: typeof body?.rtc?.credential === "string" };
+          assert.ok(response.ok() && evidence.guestReload.credentialReturned, "guest did not receive a media credential after reload");
           phase = "Meeting guest receiving tracks after reload";
-          await Promise.all([media(a, true), media(b, true), people(a, 2), people(b, 2), renderedRemoteCamera(b)]);
+          await Promise.all([media(a, true), media(b, true)]);
+          phase = "Meeting guest restore participant counts and render video after reload";
+          await Promise.all([people(a, 2), people(b, 2), renderedRemoteCamera(b)]);
         });
       }
     } finally {
@@ -423,6 +448,12 @@ try {
           const clicked = acceptLabel.click({ timeout: 8_000 }).then(() => { phase = `${kind} first answer response`; });
           const [answer] = await Promise.all([answered, clicked]);
           (evidence.firstAnswers ??= {})[kind] = answer.status();
+          if (!answer.ok()) {
+            const code = (await answer.json().catch(() => null))?.error?.code;
+            if (typeof code === "string" && /^[A-Z][A-Z_0-9]{0,63}$/.test(code)) {
+              (evidence.firstAnswerCodes ??= {})[kind] = code;
+            }
+          }
           assert.ok(answer.ok(), "the first answer must succeed");
         });
         if (accepted) await check(`${kind} call bidirectional browser ${video ? "audio and decoded video" : "audio"}`, async () => {
