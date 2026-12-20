@@ -20,6 +20,10 @@ on:
         description: 'Optional Calling recording UUID for redacted media-diagnose evidence'
         type: string
         required: false
+      messaging_legacy_audience_probe:
+        description: 'Messaging diagnostic only: record the old contact-list limit rejection, then use a valid page size to reach the separate rekey test'
+        type: boolean
+        default: false
 
 permissions: { contents: read, packages: read }
 concurrency:
@@ -176,6 +180,7 @@ jobs:
         env:
           OPERATION: ${{ inputs.operation }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
+          PROD_LEGACY_AUDIENCE_PROBE: ${{ inputs.messaging_legacy_audience_probe }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
           set -euo pipefail

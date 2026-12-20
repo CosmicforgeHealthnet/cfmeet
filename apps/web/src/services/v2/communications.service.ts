@@ -145,7 +145,7 @@ export const communicationsService = {
 
   // ---- contact lists ("Family", "Work"…; private to you)
   contactLists: () => call<{ data: ContactList[]; limit: number }>("GET", "/contact-lists"),
-  contactList: (listId: string, cursor?: string) => call<ContactList & { members: Contact[]; nextCursor: string | null }>("GET", `/contact-lists/${seg(listId)}${q({ limit: 200, cursor })}`),
+  contactList: (listId: string, cursor?: string) => call<ContactList & { members: Contact[]; nextCursor: string | null }>("GET", `/contact-lists/${seg(listId)}${q({ limit: 100, cursor })}`),
   createContactList: (name: string) => call<ContactList>("POST", "/contact-lists", { name }),
   renameContactList: (listId: string, name: string, expectedVersion: number) => call<ContactList>("PATCH", `/contact-lists/${seg(listId)}`, { name, expectedVersion }),
   deleteContactList: (listId: string, expectedVersion: number) => call<unknown>("DELETE", `/contact-lists/${seg(listId)}`, { expectedVersion }),
