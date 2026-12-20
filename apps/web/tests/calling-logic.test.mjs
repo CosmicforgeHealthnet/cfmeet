@@ -9,6 +9,29 @@ import { CallingConfigurationError, callingBaseUrl, callingRuntimeMode, renewalD
 import { callerLabel, offerHeadline, ringingOffers } from "../src/lib/calling/incoming-call.ts";
 import { signalingSocketUrl } from "../src/lib/calling/origin.mjs";
 import { endedCallText, launchStep } from "../src/lib/calling/launch.ts";
+import { versionAfterOfferReceipt } from "../src/lib/calling/signaling-auth.ts";
+
+test("answer waits for the browser's receipt before using the ringing version", async () => {
+  const offer = { invitationId: "offer", callId: "call", callState: "DIALING", callVersion: 4, status: "PENDING" };
+  let release;
+  const receipt = new Promise((resolve) => { release = resolve; });
+  let acceptedVersion;
+  const answer = versionAfterOfferReceipt(offer, receipt).then((value) => { acceptedVersion = value; });
+  await Promise.resolve();
+  assert.equal(acceptedVersion, undefined);
+  release({ ...offer, status: "RINGING", callState: "RINGING", callVersion: 5 });
+  await answer;
+  assert.equal(acceptedVersion, 5);
+});
+
+test("a receipt cannot rebase an answer on a different offer or an unrelated call change", async () => {
+  const offer = { invitationId: "offer", callId: "call", callState: "DIALING", callVersion: 4, status: "PENDING" };
+  const receipt = { ...offer, status: "RINGING", callState: "RINGING", callVersion: 5 };
+  for (const result of [null, { ...receipt, invitationId: "other" }, { ...receipt, callId: "other" },
+    { ...receipt, callVersion: 6 }, { ...receipt, callState: "ANSWERED" }]) {
+    assert.equal(await versionAfterOfferReceipt(offer, Promise.resolve(result)), 4);
+  }
+});
 
 const me = "me";
 const call = (overrides = {}) => ({
